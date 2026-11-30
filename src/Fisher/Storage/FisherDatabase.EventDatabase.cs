@@ -1085,6 +1085,129 @@ public partial class FisherDatabase : IEventDatabase
     }
 
     /// <summary>
+    ///     jasperfx#1312 (fisher#700): for each range, how many live events this file holds with
+    ///     <c>After &lt; seq_id &lt;= UpTo</c>. What lets a monitoring console report backlog, progress, rate
+    ///     and ETA in events rather than in sequence distance, which overstates progress across holes.
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         <b><see cref="FetchFirstEventTimestampsAfterAsync" />'s shape, a count instead of a seek.</b>
+    ///         The ranges go in as one JSON array of <c>[after, upTo, tenant]</c> triples that <c>json_each</c>
+    ///         unpacks, and each gets a correlated <c>count(*)</c>. One connection and one command for the whole
+    ///         list, with no parameter limit to chunk around. Each answer is matched back by its index in the
+    ///         list, so a duplicate range gets its own answer and the order is the caller's.
+    ///     </para>
+    ///     <para>
+    ///         <b>Each count is a range over the <c>(is_archived, seq_id)</c> index</b> the event loader pages
+    ///         through, so no new index. Without a tenant term the index covers the count and the table is not
+    ///         read at all; with one, each event in the range is looked up for its tenant. Either way the cost
+    ///         grows with the events in the range, not with the table. <c>event_range_counts.each_count_is_an_index_range</c>
+    ///         pins the plan. Archived events do not count because the daemon never loads them, so they are never work.
+    ///     </para>
+    ///     <para>
+    ///         <b>The tenant is a predicate only under conjoined tenancy</b>, as in
+    ///         <see cref="FetchFirstEventTimestampsAfterAsync" />. Under a database per tenant this file already
+    ///         is the tenant, and under single tenancy there is no tenant to filter by. A null tenant means every
+    ///         tenant. A zero-width or inverted range counts 0, and is echoed as asked. A file with no event table
+    ///         counts 0 everywhere, like the other diagnostic reads (fisher#332).
+    ///     </para>
+    /// </remarks>
+    public async Task<IReadOnlyList<EventRangeCount>> CountEventsInRangesAsync(
+        IReadOnlyList<(string? TenantId, long After, long UpTo)> ranges, CancellationToken token = default)
+    {
+        ArgumentNullException.ThrowIfNull(ranges);
+
+        if (ranges.Count == 0)
+        {
+            return Array.Empty<EventRangeCount>();
+        }
+
+        var counts = await ReadWhenStorageExistsAsync(async ct =>
+        {
+            await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
+            await using var command = connection.CreateCommand();
+            command.CommandText = EventsInRangesSql();
+            command.Parameters.AddWithValue("@ranges", WriteRanges(ranges));
+
+            var found = new long[ranges.Count];
+
+            await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            while (await reader.ReadAsync(ct).ConfigureAwait(false))
+            {
+                found[reader.GetInt32(0)] = reader.GetInt64(1);
+            }
+
+            return found;
+        }, new long[ranges.Count], token).ConfigureAwait(false);
+
+        var answers = new EventRangeCount[ranges.Count];
+        for (var i = 0; i < ranges.Count; i++)
+        {
+            var (tenantId, after, upTo) = ranges[i];
+            answers[i] = new EventRangeCount(tenantId, after, upTo, counts[i]);
+        }
+
+        return answers;
+    }
+
+    /// <summary>
+    ///     The statement behind <see cref="CountEventsInRangesAsync" />. Each row is a range's index in the
+    ///     list and the number of live events in it.
+    /// </summary>
+    internal string EventsInRangesSql()
+    {
+        var tenantFilter = _events.TenancyStyle == JasperFx.MultiTenancy.TenancyStyle.Conjoined
+            ? " and (r.tenant_id is null or e.tenant_id = r.tenant_id)"
+            : "";
+
+        return $"""
+                select r.position, (
+                    select count(*) from {_events.EventsTableName} e
+                    where e.is_archived = 0 and e.seq_id > r.after and e.seq_id <= r.up_to{tenantFilter})
+                from (
+                    select key as position, json_extract(value, '$[0]') as after, json_extract(value, '$[1]') as up_to,
+                        json_extract(value, '$[2]') as tenant_id
+                    from json_each(@ranges)) r
+                """;
+    }
+
+    /// <summary>
+    ///     The ranges as a JSON array of <c>[after, upTo, tenant]</c> triples, a null tenant as JSON null.
+    ///     <see cref="Utf8JsonWriter" /> for Native AOT, as <see cref="WritePositions" /> is.
+    /// </summary>
+    private static string WriteRanges(IReadOnlyList<(string? TenantId, long After, long UpTo)> ranges)
+    {
+        var buffer = new System.Buffers.ArrayBufferWriter<byte>();
+
+        using (var writer = new Utf8JsonWriter(buffer))
+        {
+            writer.WriteStartArray();
+
+            foreach (var (tenantId, after, upTo) in ranges)
+            {
+                writer.WriteStartArray();
+                writer.WriteNumberValue(after);
+                writer.WriteNumberValue(upTo);
+
+                if (tenantId is null)
+                {
+                    writer.WriteNullValue();
+                }
+                else
+                {
+                    writer.WriteStringValue(tenantId);
+                }
+
+                writer.WriteEndArray();
+            }
+
+            writer.WriteEndArray();
+        }
+
+        return System.Text.Encoding.UTF8.GetString(buffer.WrittenSpan);
+    }
+
+    /// <summary>
     ///     jasperfx#1282 (fisher#678): this database's streams counted by aggregate type, read from
     ///     <c>fi_streams</c> alone in one round trip. One command carries the grouped count (with a conditional
     ///     count per length threshold) and, unless <see cref="AggregateStreamStatsRequest.LongestStreams" /> is

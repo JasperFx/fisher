@@ -628,6 +628,16 @@ public class FisherComplianceFixture : EventStoreComplianceFixture<IDocumentSess
     public override bool SupportsPendingEventAges => true;
 
     /// <summary>
+    ///     jasperfx#1312 / fisher#700 — <c>CountEventsInRangesAsync</c>, the live events in each sequence range.
+    /// </summary>
+    /// <remarks>
+    ///     The pending event ages' shape: one statement over <c>json_each</c> for the whole list, each range a
+    ///     count over the <c>(is_archived, seq_id)</c> index. See the remarks on
+    ///     <c>FisherDatabase.CountEventsInRangesAsync</c>.
+    /// </remarks>
+    public override bool SupportsEventRangeCounts => true;
+
+    /// <summary>
     ///     fisher#42 — Fisher subclasses JasperFx's projection scenario harness and exposes it on
     ///     <c>Advanced.EventProjectionScenarioAsync</c>.
     /// </summary>

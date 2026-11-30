@@ -8,8 +8,8 @@ namespace Fisher.Tests.Compliance;
  * Fisher's session pair through FisherComplianceFixture. Marten and Polecat enroll the same way, so
  * these tests cannot drift between the products.
  *
- * Suites were added one at a time as Fisher grew into them, and seventy-four are enrolled from
- * JasperFx.Events.ComplianceTests 3.18.1, which itself ships seventy-six concrete suites. The two left out are
+ * Suites were added one at a time as Fisher grew into them, and seventy-five are enrolled from
+ * JasperFx.Events.ComplianceTests 3.19.0, which itself ships seventy-seven concrete suites. The two left out are
  * excused in compliance_suite_inventory: BackfillCompliance (3.7.0) until the backfill half of fisher#643, and
  * CompositeKeepUnchangedMembersCompliance (3.15.1, jasperfx#684) until fisher#109. MultiDatabaseExplorerCompliance is one file holding two arms.
  *
@@ -663,6 +663,16 @@ public class projection_floor_compliance
 
 public class pending_event_age_compliance
     : PendingEventAgeCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>;
+
+/*
+ * jasperfx#1312 (JasperFx 3.19.0), fisher#700 — IEventDatabase.CountEventsInRangesAsync, the live events in each
+ * (After, UpTo] sequence range, so backlog and rate are counted in events rather than in sequence distance. The
+ * same json_each statement as the pending event ages, each range a count over the (is_archived, seq_id) index;
+ * event_range_counts pins the plan and the single-tenancy and missing-table answers the suite does not reach.
+ */
+
+public class event_range_count_compliance
+    : EventRangeCountCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>;
 
 /*
  * jasperfx#785 (JasperFx 2.93.0), fisher#471 — the soft-delete operators and the metadata a store stamps
