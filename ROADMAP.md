@@ -7,7 +7,8 @@ Status: **four open issues: two for 2.1 and two intermittent tests.** 2.0.0-rc.4
 JasperFx 3.20.0. It adds the CritterWatch 2.0 diagnostics: a `DcbConcurrencyException` that names the event and the
 tag values that moved the boundary ([#706](https://github.com/JasperFx/fisher/issues/706)), DCB tags on events read
 back ([#707](https://github.com/JasperFx/fisher/issues/707)), a tag's values listed by value ([#709](https://github.com/JasperFx/fisher/issues/709)), and
-`DescribeIndexUsageAsync` ([#705](https://github.com/JasperFx/fisher/issues/705)). It also ships the storage for
+`DescribeIndexUsageAsync` ([#705](https://github.com/JasperFx/fisher/issues/705)), and the store-agnostic
+single-stream rebuild ([#710](https://github.com/JasperFx/fisher/issues/710)). It also ships the storage for
 rebuilding a projection by identity, which nothing uses yet ([#708](https://github.com/JasperFx/fisher/issues/708)).
 2.0.0-rc.2 was the release candidate on JasperFx 3.15.1, Weasel 10.0.0 and the .NET 11 GA packages, bundling the 3.15.1 source
 generator so applications get the natural key analyzers ([#690](https://github.com/JasperFx/fisher/issues/690)). It carries the port of
@@ -944,7 +945,7 @@ Test counts keep understating the suites that matter. `AsyncDaemonCompliance` is
 the whole daemon; `FlatTableProjectionCompliance` is eight that demand an upsert generator, a
 migration hook and rebuild teardown.
 
-Being green on all seventy-eight is not the same as being feature-complete against Marten. The suites
+Being green on all seventy-nine is not the same as being feature-complete against Marten. The suites
 cover what is portable across stores; the deliberate gaps listed in HANDOFF.md are still gaps.
 
 ## Filed follow-ups
