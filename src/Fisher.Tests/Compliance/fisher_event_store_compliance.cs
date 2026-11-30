@@ -726,6 +726,15 @@ public class identity_rebuild_compliance
     : IdentityRebuildCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>;
 
 /*
+ * fisher#710 / jasperfx#1322 (JasperFx 3.20.0) — IEventStore.RebuildSingleStreamAsync by document type or projection
+ * name, so a store-agnostic console can reach Advanced.RebuildSingleStreamAsync<T>: the same three paths, inline and
+ * live projections included.
+ */
+
+public class single_stream_rebuild_compliance
+    : SingleStreamRebuildCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>;
+
+/*
  * JasperFx 3.7.0 (jasperfx#1215 / #1222): the event-range marks on IEventDatabase, over fi_event_range_marks,
  * and the stored-event rewrite built on them (fisher#643). BackfillCompliance, the other suite built on the
  * marks, is excused in compliance_suite_inventory until Fisher has the backfill seam.

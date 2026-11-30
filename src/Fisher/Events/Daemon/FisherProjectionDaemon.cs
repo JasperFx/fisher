@@ -25,6 +25,7 @@ public class FisherProjectionDaemon
         : base(store, database, logger, detector, store.Options.Projections)
     {
         _store = store;
+        store.TrackDaemon(this);
     }
 
     internal FisherProjectionDaemon(DocumentStore store, FisherDatabase database, ILoggerFactory loggerFactory,
@@ -32,6 +33,7 @@ public class FisherProjectionDaemon
         : base(store, database, loggerFactory, detector, store.Options.Projections)
     {
         _store = store;
+        store.TrackDaemon(this);
     }
 
     private readonly DocumentStore _store;

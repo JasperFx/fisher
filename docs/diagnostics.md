@@ -162,6 +162,17 @@ var metadata = await eventStore.GetStreamMetadataAsync(streamId);
 Re-exposing one through it would undo the point of implementing them explicitly.
 :::
 
+### Rebuilding one stream's projection document
+
+`IEventStore.RebuildSingleStreamAsync(documentType, streamIdentity, tenantId)` and its projection-name overload
+(fisher#710, JasperFx 3.20) reach `Advanced.RebuildSingleStreamAsync<T>` from code that knows the document type only
+as a `Type`, such as a monitoring console. `SupportsSingleStreamRebuild` is true. The path is the generic method's:
+through a daemon of this store in this process when one runs the projection's shard, refused with
+`IdentityRebuildRefusedException` when the shard is live somewhere the store cannot reach, and otherwise aggregated
+and stored here. A type no projection produces, or an unknown name, is an `ArgumentException`; a projection that is
+not a single-stream aggregation is an `InvalidOperationException`; an identity that is not the store's stream
+identity type is an `ArgumentOutOfRangeException`. A null tenant means the default tenant.
+
 ### The explorer reads have three scopes
 
 `GetRecentStreamsAsync`, `ReadStreamAsync` and `GetStreamMetadataAsync` each come in three overloads,

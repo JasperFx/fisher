@@ -46,6 +46,9 @@ Polecat 6 and Wolverine 7.
   the boundary, events read back can carry all their DCB tags, a tag's values can be listed by value, and
   `DescribeIndexUsageAsync` lists a document type's indexes. See [Dynamic Consistency Boundary](/events/dcb) and
   [the document tooling surface](/diagnostics#the-document-tooling-surface).
+- **`IEventStore.RebuildSingleStreamAsync(Type | projection name, …)`**: the store-agnostic route to
+  `Advanced.RebuildSingleStreamAsync<T>` (fisher#710), so a console can rebuild one stream's projection document on
+  any store.
 - **Storage for rebuilding a projection by identity.** The plan and queue tables, and `mode` and
   `rebuild_threshold` on the progression table, ship now so the schema change lands with the major. Nothing uses
   them yet. See [below](#storage-for-rebuilding-by-identity).
@@ -720,12 +723,13 @@ In Fisher 1, `Advanced.RebuildSingleStreamAsync<T>(id)` always aggregated the st
 own connection, whether or not a daemon was running that projection. If the daemon was running, the two could
 race. Now Fisher picks one of three paths:
 
-1. A daemon this process hosts (`AddAsyncDaemon()`) is running the projection: the rebuild goes through it,
+1. A daemon of this store in this process is running the projection, hosted by `AddAsyncDaemon()` or built with
+   `BuildProjectionDaemonAsync()` (fisher#710, as Marten does): the rebuild goes through it,
    `IProjectionDaemon.RebuildIdentityAsync`, and commits with the shard's next batch. Nothing races.
 2. The projection's progression row was written by a running agent in the last 30 seconds, and Fisher cannot
    reach that agent: the call throws `IdentityRebuildRefusedException` with
-   `Reason == IdentityRebuildRefusal.ShardLiveOnAnotherNode`. That is a daemon you built yourself with
-   `BuildProjectionDaemonAsync()`, one running as Wolverine agents, or a second process on the same file.
+   `Reason == IdentityRebuildRefusal.ShardLiveOnAnotherNode`. That is a daemon of another store object, or a
+   second process on the same file.
    Rebuild through that daemon instead:
 
    ```cs
@@ -735,8 +739,8 @@ race. Now Fisher picks one of three paths:
 3. Otherwise the stream is rebuilt offline, as before. That is only safe when no daemon is running the
    projection.
 
-The refusal is the behaviour change. Code that called `RebuildSingleStreamAsync` next to a hand-built daemon
-used to succeed and now throws. Without extended progression tracking, an idle shard stops rewriting its row, so
+The refusal is the behaviour change. Code that called `RebuildSingleStreamAsync` next to a daemon another store
+object runs used to succeed and now throws. Without extended progression tracking, an idle shard stops rewriting its row, so
 it reads as stopped after 30 seconds and the offline path runs. With it on, a stopped agent writes `Stopped` and
 the offline path runs straight away.
 

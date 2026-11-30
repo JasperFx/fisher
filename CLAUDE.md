@@ -6862,7 +6862,7 @@ tests with a real implementation rather than a test-only shim; `DcbTagQueryAndCo
 has no opt-out flag, so declining would have cost all 26 of its tests. Implemented without statement
 coalescing on purpose. Do not present it as a performance feature.
 
-### CritterWatch 2.0 diagnostics and rebuild storage — fisher#705–#709, jasperfx#1316–#1319, #1321
+### CritterWatch 2.0 diagnostics and rebuild storage — fisher#705–#710, jasperfx#1316–#1319, #1321, #1322
 
 JasperFx 3.20.0's diagnostics members, and the rebuild-by-identity storage that ships ahead of its rebuild.
 
@@ -6888,6 +6888,11 @@ JasperFx 3.20.0's diagnostics members, and the rebuild-by-identity storage that 
   `rebuild_threshold` (INTEGER default 0) on `fi_event_progression`, in step with marten#6212 / polecat#1167. Nothing
   reads or writes them until jasperfx#1321's rebuild is built. `DeleteAllEventDataAsync` clears both tables.
   `rebuild_by_identity_storage` migrates an rc.3-shaped file.
+- **`IEventStore.RebuildSingleStreamAsync(Type | name, …)`** (fisher#710, jasperfx#1322,
+  `DocumentStore.SingleStreamRebuild.cs`): the contract's refusals up front, then `Advanced.RebuildSingleStreamAsync<T>`
+  closed over the type. ⚠️ The store now tracks every `FisherProjectionDaemon` it builds (a `ConditionalWeakTable`, as
+  Marten's `TrackDaemon`), so a rebuild beside a daemon built by hand with `BuildProjectionDaemonAsync` goes through
+  it instead of refusing as live elsewhere; only another store object's daemon, or another process, is refused.
 
 ### Compliance suites
 

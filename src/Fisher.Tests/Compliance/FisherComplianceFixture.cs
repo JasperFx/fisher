@@ -657,6 +657,12 @@ public class FisherComplianceFixture : EventStoreComplianceFixture<IDocumentSess
     public override bool SupportsTagValueListing => true;
 
     /// <summary>
+    ///     fisher#710 / jasperfx#1322 — the store-agnostic single-stream rebuild, forwarding to
+    ///     <c>Advanced.RebuildSingleStreamAsync&lt;T&gt;</c> after the contract's refusals.
+    /// </summary>
+    public override bool SupportsSingleStreamRebuild => true;
+
+    /// <summary>
     ///     fisher#42 — Fisher subclasses JasperFx's projection scenario harness and exposes it on
     ///     <c>Advanced.EventProjectionScenarioAsync</c>.
     /// </summary>
