@@ -12,11 +12,20 @@ equivalent for and never will.
 [CLAUDE.md](CLAUDE.md) has the architecture and the SQLite traps. This document is the compliance
 scoreboard and the things that are true right now but not obvious from either.
 
-**4347 tests green on net10.0 and 4374 on net11.0** — 4268 (net10.0) / 4295 (net11.0) in `Fisher.Tests`, 47 in
+**4357 tests green on net10.0 and 4384 on net11.0** — 4278 (net10.0) / 4305 (net11.0) in `Fisher.Tests`, 47 in
 `Fisher.AspNetCore.Tests` and 32 in `Fisher.EntityFrameworkCore.Tests`. 994 of
 them are shared cross-store compliance tests — 760 event sourcing and 234 document.
 The 27 tests only net11.0 runs are `Fisher.Tests.Unions`: C# 15 union types compile there alone.
-On JasperFx **3.15.1** / Weasel **10.0.0**, and the .NET 11 GA (11.0.0) Microsoft packages on net11.0.
+On JasperFx **3.18.1** / Weasel **10.0.0**, and the .NET 11 GA (11.0.0) Microsoft packages on net11.0.
+
+## JasperFx 3.18.1, and `SubscribeFromPriorVersionMark()` refused on a version-bumped aggregate (fisher#696)
+
+The JasperFx Fisher 2.0 GA goes out on (from 3.15.1, spanning 3.16.0–3.18.0; 3.15.2 was never published). No
+compliance suite changed and nothing broke the build. It brings `AsyncOptions.StartsFromPriorVersionMark`
+(jasperfx#1293/#1295), which the port of marten#6186 reads: a version-bumped async single-stream or multi-stream
+projection, or a composite projecting one, that starts from the prior version's mark is refused when the store is
+built, because Fisher runs no backfills (fisher#643) and the new version's table would be built without the history
+below the mark. Reproduced before the fix: a Version 2 tally read 1 where 4 events existed.
 
 ## JasperFx 3.15.1 and Weasel 10.0.0 (fisher#690)
 
@@ -1464,7 +1473,7 @@ Three of the seven turned up a real defect or a wrong premise, which is the usef
 
 ## Where we are against the compliance suites
 
-`JasperFx.Events.ComplianceTests` 3.15.1 ships 76 suites; Fisher enrolls **74 of them, 994 tests**.
+`JasperFx.Events.ComplianceTests` 3.18.1 ships 76 suites; Fisher enrolls **74 of them, 994 tests**.
 Fisher passes **994 of them, across all
 74 suites**. Every suite compiles; every one is also subclassed and running. The five that did not
 pass on the 2.65.0 pin were the upstream ones described at the top of this file, and 2.66.0 closed

@@ -110,6 +110,9 @@ public partial class DocumentStore : IDocumentStore
         // fisher#692: after AssertValidity, which resolves the mapped keys this reads.
         options.Projections.AssertNaturalKeysAreNotStreamIdentities();
 
+        // fisher#696: Fisher runs no backfills, so a version-bumped aggregate cannot start from the prior mark.
+        options.Projections.AssertNoPriorVersionMarkOnVersionedAggregates();
+
         // Built once here rather than per session: BuildForInline compiles each projection.
         options.Projections.BuildInlineProjections();
 

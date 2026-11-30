@@ -263,6 +263,27 @@ await database.SetProjectionFloorAsync("OrderSummary", null, 5_000, token); // o
 A stored floor wins over a code-configured `SubscribeFromSequence` or `SubscribeFromTime`, which is what
 lets one database be fixed without a deploy. Neither setting nor clearing reprocesses anything by itself.
 
+### Starting a new version from the prior version's mark
+
+`AsyncOptions.SubscribeFromPriorVersionMark(backfillName)` starts a new `Version` of a projection where the
+prior version left off, at an event-range mark stored in `fi_event_range_marks`, and leaves every event up
+to that mark to a backfill job of the same name. **Fisher does not run projection backfills yet**
+([fisher#643](https://github.com/JasperFx/fisher/issues/643)), so nothing would ever apply those events.
+
+That matters for an aggregate projection, because its new version writes to a new, empty table (`_2` on the
+alias for Version 2). Started from the mark, it would build every document from the events after the mark
+only. So the store refuses it when it is built, with an `InvalidProjectionException` naming the projection
+([fisher#696](https://github.com/JasperFx/fisher/issues/696), as Marten 10 does), for:
+
+- an async single-stream or multi-stream projection above `Version` 1 that calls
+  `SubscribeFromPriorVersionMark()`, and
+- a composite above `Version` 1 that calls it and projects an aggregate.
+
+Remove `SubscribeFromPriorVersionMark()` to let the new version catch up over the whole event history, or
+rebuild it. Left alone: an event projection (the documented use: a new version that works on the documents
+the prior version wrote), `Version` 1 (with no prior version, the mark is the projection's own progress)
+and an inline projection (the daemon never starts one).
+
 ## Rebuilds
 
 ```cs
