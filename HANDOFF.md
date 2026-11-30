@@ -12,11 +12,31 @@ equivalent for and never will.
 [CLAUDE.md](CLAUDE.md) has the architecture and the SQLite traps. This document is the compliance
 scoreboard and the things that are true right now but not obvious from either.
 
-**4357 tests green on net10.0 and 4384 on net11.0** — 4278 (net10.0) / 4305 (net11.0) in `Fisher.Tests`, 47 in
-`Fisher.AspNetCore.Tests` and 32 in `Fisher.EntityFrameworkCore.Tests`. 994 of
-them are shared cross-store compliance tests — 760 event sourcing and 234 document.
+**4373 tests green on net10.0 and 4400 on net11.0** — 4294 (net10.0) / 4321 (net11.0) in `Fisher.Tests`, 47 in
+`Fisher.AspNetCore.Tests` and 32 in `Fisher.EntityFrameworkCore.Tests`. 1006 of
+them are shared cross-store compliance tests — 772 event sourcing and 234 document.
 The 27 tests only net11.0 runs are `Fisher.Tests.Unions`: C# 15 union types compile there alone.
-On JasperFx **3.18.1** / Weasel **10.0.0**, and the .NET 11 GA (11.0.0) Microsoft packages on net11.0.
+On JasperFx **3.19.0** / Weasel **10.0.0**, and the .NET 11 GA (11.0.0) Microsoft packages on net11.0.
+
+## JasperFx 3.19.0: counting the events in sequence ranges (fisher#700)
+
+From JasperFx 3.18.1. `IEventDatabase.CountEventsInRangesAsync` (jasperfx#1312) ships with a throwing default and a
+fixture gate that defaults off, so the bump alone breaks nothing. Fisher implements it and turns
+`SupportsEventRangeCounts` on, so `EventRangeCountCompliance` is enrolled, 12 of 12 green and none skipped: its
+archived facts run because Fisher archives, its tenant fact because Fisher has conjoined event tenancy. CritterWatch
+counts a lagging shard's pending work with it, `(tenant, shard sequence, high-water mark)`, and its events processed
+between two observations, so backlog, rate and ETA are in events rather than in sequence distance, which reads 69.9%
+where the real progress is 30.3% on a store with archived ranges (CritterWatch#1711).
+
+- **The pending event ages' shape, a count instead of a seek.** The ranges are one JSON array of
+  `[after, upTo, tenant]` triples that `json_each` unpacks, and each gets a correlated
+  `count(*) where is_archived = 0 and seq_id > after and seq_id <= upTo`. One connection, one command:
+  `event_range_counts.a_long_list_is_answered_in_one_call` asks about 40,000 ranges.
+- **Each count is a range over `ix_fi_events_archived_seq` `(is_archived, seq_id)`**, so no new index. Without a
+  tenant term the index covers the count and the table is never read; with the conjoined tenant term each event in
+  the range is looked up for its tenant. `event_range_counts.each_count_is_an_index_range` pins both plans.
+- **The tenant is a predicate only under conjoined tenancy**, as for the pending event ages. A file with no event
+  table counts 0 everywhere (fisher#332), and results echo every range in the order given, duplicates included.
 
 ## JasperFx 3.18.1, and `SubscribeFromPriorVersionMark()` refused on a version-bumped aggregate (fisher#696)
 
@@ -1473,11 +1493,14 @@ Three of the seven turned up a real defect or a wrong premise, which is the usef
 
 ## Where we are against the compliance suites
 
-`JasperFx.Events.ComplianceTests` 3.18.1 ships 76 suites; Fisher enrolls **74 of them, 994 tests**.
-Fisher passes **994 of them, across all
-74 suites**. Every suite compiles; every one is also subclassed and running. The five that did not
+`JasperFx.Events.ComplianceTests` 3.19.0 ships 77 suites; Fisher enrolls **75 of them, 1006 tests**.
+Fisher passes **1006 of them, across all
+75 suites**. Every suite compiles; every one is also subclassed and running. The five that did not
 pass on the 2.65.0 pin were the upstream ones described at the top of this file, and 2.66.0 closed
 all five.
+
+**3.19.0 added `EventRangeCountCompliance`, 12 tests, and cost one `IEventDatabase` member**
+(jasperfx#1312). See "JasperFx 3.19.0" at the top of this file.
 
 **2.102.0 added `PendingEventAgeCompliance`, 12 tests, and cost one `IEventDatabase` member**
 (jasperfx#1150). See "The JasperFx 2.102.0 bump" at the top of this file.
@@ -1630,9 +1653,9 @@ naming.
 **Green on all fifty-nine is not the same as feature-complete.** The suites cover what is portable
 across stores; "Deliberate gaps" below is still the honest list of what Fisher does not do.
 
-### Green — 74 suites, 994 tests
+### Green — 75 suites, 1006 tests
 
-Event sourcing — 60 suites, 760 tests:
+Event sourcing — 61 suites, 772 tests:
 
 | Suite | Tests |
 |---|---|
@@ -1663,6 +1686,7 @@ Event sourcing — 60 suites, 760 tests:
 | `StreamQueryPlanCompliance` | 13 |
 | `FetchLatestCompliance` | 12 |
 | `PendingEventAgeCompliance` | 12 |
+| `EventRangeCountCompliance` | 12 |
 | `AlwaysEnforceConsistencyCompliance` | 11 |
 | `ConjoinedEventTenancyCompliance` | 22 |
 | `EventDataMaskingCompliance` | 13 |

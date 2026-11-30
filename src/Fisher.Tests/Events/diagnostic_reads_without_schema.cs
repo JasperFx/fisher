@@ -105,6 +105,16 @@ public class diagnostic_reads_without_schema : IAsyncLifetime
         ages.ShouldAllBe(x => x.IsCaughtUp);
     }
 
+    /// <remarks>jasperfx#1312. A file with no events has nothing in any range, so every range counts 0.</remarks>
+    [Fact]
+    public async Task event_range_counts_answer_zero()
+    {
+        var counts = await _store.Database.CountEventsInRangesAsync([(null, 0, 100), ("acme", 3, 9)], Token);
+
+        counts.Select(x => (x.TenantId, x.After, x.UpTo)).ShouldBe([(null, 0L, 100L), ("acme", 3L, 9L)]);
+        counts.ShouldAllBe(x => x.Count == 0);
+    }
+
     [Fact]
     public async Task dead_letter_reads_answer_nothing()
     {
