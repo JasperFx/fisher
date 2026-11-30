@@ -11,7 +11,7 @@ Polecat 6 and Wolverine 7.
 
 - **Targets `net10.0` and `net11.0`.** `net9.0` is dropped. The `net11.0` build is compiled with runtime-async and
   uses the .NET 11 GA packages.
-- **Dependencies:** JasperFx 3.15.1, Weasel.Sqlite and Weasel.Storage 10.0.0, and on `net11.0`
+- **Dependencies:** JasperFx 3.18.1, Weasel.Sqlite and Weasel.Storage 10.0.0, and on `net11.0`
   `Microsoft.Data.Sqlite` 11.0.0. The new `Fisher.Aspire.Hosting` package is the AppHost side of
   [Aspire](/configuration/aspire).
 - **A failing async projection identity is parked** instead of skipping its event, with a health check that names
@@ -421,7 +421,7 @@ themselves.
 
 ### JasperFx 3 and Weasel 10
 
-Fisher 2 requires JasperFx 3.15.1 and Weasel.Sqlite / Weasel.Storage 10.0.0. An
+Fisher 2 requires JasperFx 3.18.1 and Weasel.Sqlite / Weasel.Storage 10.0.0. An
 application referencing either directly has to move them together; mixing a 2.x JasperFx with Fisher 2 does not
 restore. Weasel.Sqlite 10 depends on `Microsoft.Data.Sqlite` 10.0.15 on `net10.0` and 11.0.0 on `net11.0`, the same
 versions Fisher uses, so the two never pull different SQLite providers into one application. JasperFx's own
@@ -473,7 +473,7 @@ version's row in `fi_event_progression`, which the version-qualified shard name 
 `Quest:V1:All`) already keeps apart. A projection whose `Version` never changes, or that starts from the
 present, behaves exactly as before.
 
-**Opting out** is per projection, on the projection's options:
+**Opting out** is per projection, on the projection:
 
 ```cs
 public class QuestProjection : SingleStreamProjection<Quest, Guid>
@@ -524,6 +524,13 @@ will not fill the new table on its own: rebuild the projection (`RebuildProjecti
 upgrade. The old table stays where it is with its data; drop it yourself once nothing reads it. Under `AutoCreate.None`, apply the migration first to create the new table. Code that reads the table by
 name in raw SQL needs the new name. Projections at version 1, and documents that no projection writes, keep
 their tables.
+
+Because the new table starts empty and Fisher runs no projection backfills (fisher#643), an async single-stream or
+multi-stream projection above `Version` 1 that calls `Options.SubscribeFromPriorVersionMark()`, or a composite above
+`Version` 1 that calls it and projects an aggregate, is refused with an `InvalidProjectionException` when the store is
+built (fisher#696, as Marten 10). The method is new in JasperFx 3.7, so only an application that adopted it on a 2.0
+preview meets this. Remove the call so the new version catches up over the whole history. See
+[starting a new version from the prior version's mark](/events/projections/async-daemon#starting-a-new-version-from-the-prior-version-s-mark).
 
 ### Store defaults that follow Marten 10, and `RestoreV1Defaults()`
 
@@ -624,6 +631,8 @@ Landed in 2.0.0-alpha.1 (fisher#465 via #538, fisher#530 via #544), and `StreamL
 
 That includes `StreamLockedException`: `Fisher.Exceptions.StreamLockedException` is gone and Fisher throws
 `JasperFx.Events.StreamLockedException`, whose `StreamIds` lists every stream in the unit of work (jasperfx#1172).
+It derives from `JasperFx.ConcurrencyException` now (jasperfx#1169), so a `catch (ConcurrencyException)` also catches
+a write-lock timeout.
 The mechanical change is a `using` and, for the exceptions, a `catch` of the JasperFx type; members are unchanged.
 No table or column is involved.
 
@@ -870,9 +879,9 @@ No table or column is involved: a mapped key reads its source's existing `fi_nat
 
 ### Smaller behaviour changes
 
-- **The order of the commit hooks.** `SaveChangesAsync` runs the message outbox's `BeforeCommitAsync` after every
-  transaction participant, Fisher's own and the shared ones, as the projection batch already did. Fisher 1 ran it
-  first (fisher#581). The session also implements the shared contract's `StoreObjects`,
+- **The order of the commit hooks.** `SaveChangesAsync` and the async daemon's projection batch run the message
+  outbox's `BeforeCommitAsync` after every transaction participant, Fisher's own and the shared ones. Fisher 1 ran it
+  first in both (fisher#464, fisher#581). The session also implements the shared contract's `StoreObjects`,
   `AddTransactionParticipant(IDbTransactionParticipant)` and `AddSaveListener`, which threw
   `NotSupportedException` in Fisher 1 when Wolverine called them.
 - **`AdvancedSql` with an `object` result** returns the provider's own value: `long`, `double`, `string`, `byte[]`
@@ -885,6 +894,10 @@ No table or column is involved: a mapped key reads its source's existing `fi_nat
   longer has to come after `ApplyAllDatabaseChangesOnStartup()`: seeding always runs after the schema step.
 - **One `ActivitySource` and one `Meter` per store.** Fisher 1 built a second of each for the event store, so a
   listener on `Fisher` heard both.
+- **A `Func` masking rule reaches a hierarchy.** A rule from `AddMaskingRuleForProtectedInformation<T>(Func<T, T>)`
+  registered against an interface or base class now masks every event body implementing it, as the `Action`
+  overload already did (fisher#574). Fisher 1 applied it to `T` exactly. It has to return something the event can
+  hold, or the masking pass fails. See [both overloads reach a hierarchy](/events/rewriting#both-overloads-reach-a-hierarchy).
 - **Generated Guid ids** come from JasperFx's `SequentialGuid` in PostgreSQL `uuid` order, not from
   `Guid.CreateVersion7()`. Both are time-ordered, and existing ids are untouched.
 - **Batched queries.** `EventsExist` and `FetchForWritingByTags` in a batch fault their own item when the read
