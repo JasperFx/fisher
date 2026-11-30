@@ -8,8 +8,8 @@ namespace Fisher.Tests.Compliance;
  * Fisher's session pair through FisherComplianceFixture. Marten and Polecat enroll the same way, so
  * these tests cannot drift between the products.
  *
- * Suites were added one at a time as Fisher grew into them, and seventy-five are enrolled from
- * JasperFx.Events.ComplianceTests 3.19.0, which itself ships seventy-seven concrete suites. The two left out are
+ * Suites were added one at a time as Fisher grew into them, and seventy-nine are enrolled from
+ * JasperFx.Events.ComplianceTests 3.20.0, which itself ships eighty-one concrete suites. The two left out are
  * excused in compliance_suite_inventory: BackfillCompliance (3.7.0) until the backfill half of fisher#643, and
  * CompositeKeepUnchangedMembersCompliance (3.15.1, jasperfx#684) until fisher#109. MultiDatabaseExplorerCompliance is one file holding two arms.
  *
@@ -675,6 +675,19 @@ public class event_range_count_compliance
     : EventRangeCountCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>;
 
 /*
+ * jasperfx#1318 (JasperFx 3.20.0), fisher#707 — EventQuery.IncludeTags and QueryByTagsAsync(query, includeTags): the
+ * events read back carry every DCB tag they hold, one statement per registered tag type keyed on the page's sequences.
+ * jasperfx#1317 — IEventDatabase.FetchTagValuesAsync, a tag type's values paged by value, a keyset range scan over
+ * the tag table's primary key.
+ */
+
+public class event_tag_read_compliance
+    : EventTagReadCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>;
+
+public class tag_value_listing_compliance
+    : TagValueListingCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>;
+
+/*
  * jasperfx#785 (JasperFx 2.93.0), fisher#471 — the soft-delete operators and the metadata a store stamps
  * without being asked. The soft-delete seam is Fisher's own SoftDeletedExtensions markers in one Where() plus
  * UndoDeleteWhere / HardDeleteWhere; the tracking facts need ITracked's three members mapped onto the
@@ -686,6 +699,14 @@ public class soft_delete_compliance
 
 public class document_metadata_compliance
     : DocumentMetadataCompliance<FisherDocumentComplianceFixture>;
+
+/*
+ * jasperfx#1319 (JasperFx 3.20.0), fisher#705 — DescribeIndexUsageAsync. SQLite keeps no index usage statistics, so
+ * Fisher lists the table's indexes with null scans, last use and writes, and says so in the note.
+ */
+
+public class document_index_usage_compliance
+    : DocumentIndexUsageCompliance<FisherDocumentComplianceFixture>;
 
 /// <summary>
 ///     The shared step-through (jasperfx#1049), which Fisher's three <c>IEventStore</c> step-through members
@@ -703,6 +724,15 @@ public class projection_step_through_compliance
 
 public class identity_rebuild_compliance
     : IdentityRebuildCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>;
+
+/*
+ * fisher#710 / jasperfx#1322 (JasperFx 3.20.0) — IEventStore.RebuildSingleStreamAsync by document type or projection
+ * name, so a store-agnostic console can reach Advanced.RebuildSingleStreamAsync<T>: the same three paths, inline and
+ * live projections included.
+ */
+
+public class single_stream_rebuild_compliance
+    : SingleStreamRebuildCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>;
 
 /*
  * JasperFx 3.7.0 (jasperfx#1215 / #1222): the event-range marks on IEventDatabase, over fi_event_range_marks,

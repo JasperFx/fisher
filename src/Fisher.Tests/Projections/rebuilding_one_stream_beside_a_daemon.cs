@@ -105,16 +105,43 @@ public class rebuilding_one_stream_beside_a_daemon : IAsyncLifetime
         await host.StopAsync(Token);
     }
 
+    /// <remarks>
+    ///     fisher#710, as Marten tracks its daemons (marten#6071): a daemon this store built by hand is in this process
+    ///     too, so the rebuild goes through it rather than finding its shard live and refusing.
+    /// </remarks>
     [Fact]
-    public async Task a_daemon_the_store_does_not_host_makes_the_rebuild_refuse()
+    public async Task a_daemon_the_store_built_by_hand_rebuilds_the_stream_inside_its_shard()
     {
         await using var store = DocumentStore.For(configure);
         await store.ApplyAllConfiguredChangesToDatabaseAsync(Token);
 
         var id = await aRosterAsync(store, 2);
 
-        // Built by hand, so the store cannot reach it: it might as well be in another process
         using var daemon = await store.BuildProjectionDaemonAsync();
+        await daemon.StartAllAsync();
+        await store.Database.WaitForNonStaleProjectionDataAsync(DaemonWait.Timeout);
+
+        await corruptAsync(store, id);
+
+        await store.Advanced.RebuildSingleStreamAsync<RebuiltRoster>(id, token: Token);
+
+        (await membersAsync(store, id)).ShouldBe(2);
+
+        await daemon.StopAllAsync();
+    }
+
+    [Fact]
+    public async Task a_daemon_of_another_store_makes_the_rebuild_refuse()
+    {
+        await using var store = DocumentStore.For(configure);
+        await store.ApplyAllConfiguredChangesToDatabaseAsync(Token);
+
+        var id = await aRosterAsync(store, 2);
+
+        // Another store object over the same file: this store cannot reach its daemon, so it might as well be
+        // another process
+        await using var other = DocumentStore.For(configure);
+        using var daemon = await other.BuildProjectionDaemonAsync();
         await daemon.StartAllAsync();
         await store.Database.WaitForNonStaleProjectionDataAsync(DaemonWait.Timeout);
 

@@ -638,6 +638,31 @@ public class FisherComplianceFixture : EventStoreComplianceFixture<IDocumentSess
     public override bool SupportsEventRangeCounts => true;
 
     /// <summary>
+    ///     fisher#706 / jasperfx#1316 — a failed boundary says where it moved: the first event past what it read (its
+    ///     sequence and type, from the same statement that detects the violation) and which of the query's tag values
+    ///     the events past it carry, read only on the failure path.
+    /// </summary>
+    public override bool SupportsDcbConflictDetails => true;
+
+    /// <summary>
+    ///     fisher#707 / jasperfx#1318 — <c>EventQuery.IncludeTags</c> and <c>QueryByTagsAsync(query, includeTags)</c>
+    ///     read every tag of the returned events back, one statement per tag type keyed on the page's sequences.
+    /// </summary>
+    public override bool SupportsReadingEventTags => true;
+
+    /// <summary>
+    ///     jasperfx#1317 — <c>FetchTagValuesAsync</c>, a keyset range scan over the tag table's <c>(value, seq_id)</c>
+    ///     primary key joined to its events for the archived flag and the tenant.
+    /// </summary>
+    public override bool SupportsTagValueListing => true;
+
+    /// <summary>
+    ///     fisher#710 / jasperfx#1322 — the store-agnostic single-stream rebuild, forwarding to
+    ///     <c>Advanced.RebuildSingleStreamAsync&lt;T&gt;</c> after the contract's refusals.
+    /// </summary>
+    public override bool SupportsSingleStreamRebuild => true;
+
+    /// <summary>
     ///     fisher#42 — Fisher subclasses JasperFx's projection scenario harness and exposes it on
     ///     <c>Advanced.EventProjectionScenarioAsync</c>.
     /// </summary>

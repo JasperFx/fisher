@@ -24,7 +24,7 @@ internal sealed record TrackedBoundary(
     int RowsRead)
 {
     /// <summary>
-    ///     Whether what the boundary read has changed, checked inside the save's write transaction.
+    ///     What changed since the boundary read, checked inside the save's write transaction, or null when nothing did.
     /// </summary>
     /// <remarks>
     ///     <para>
@@ -36,19 +36,25 @@ internal sealed record TrackedBoundary(
     ///         any more and a missing row then reads as the 0 that was captured.
     ///     </para>
     /// </remarks>
-    public async Task<bool> HasMovedAsync(SqliteConnection connection, SqliteTransaction transaction,
-        CancellationToken token)
+    public async Task<BoundaryConflict?> FindConflictAsync(SqliteConnection connection,
+        SqliteTransaction transaction, CancellationToken token)
     {
-        if (await Events.AnyMatchingEventBeyondAsync(Query, LastSeenSequence, connection, transaction, token)
-                .ConfigureAwait(false))
+        var first = await Events.FirstMatchingEventBeyondAsync(Query, LastSeenSequence, connection, transaction,
+            token).ConfigureAwait(false);
+
+        if (first is { } row)
         {
-            return true;
+            // Only the failure path reads which of the OR'd conditions moved (fisher#706).
+            var tags = await Events.ConditionsMatchedBeyondAsync(Query, LastSeenSequence, connection, transaction,
+                token).ConfigureAwait(false);
+
+            return new BoundaryConflict(row.Sequence, row.EventType, tags);
         }
 
         if (await Events.TagVersionsMovedAsync(Query, TagVersions, connection, transaction, token)
                 .ConfigureAwait(false))
         {
-            return true;
+            return BoundaryConflict.NoNewEvent;
         }
 
         if (RowsRead > 0 && TagVersions.Any(x => x.Version == 0))
@@ -56,9 +62,22 @@ internal sealed record TrackedBoundary(
             var count = await Events.CountMatchingEventsUpToAsync(Query, LastSeenSequence, connection,
                 transaction, token).ConfigureAwait(false);
 
-            return count != RowsRead;
+            if (count != RowsRead) return BoundaryConflict.NoNewEvent;
         }
 
-        return false;
+        return null;
     }
+}
+
+/// <summary>
+///     Why a boundary failed (fisher#706, jasperfx#1316): the first event appended past what it read and the query's
+///     tag values the events past it carry. A boundary broken by a tombstone, archive, un-archive, tag assignment or
+///     compaction moved without a new matching event, so it has neither.
+/// </summary>
+internal sealed record BoundaryConflict(
+    long? Sequence,
+    string? EventType,
+    IReadOnlyList<JasperFx.Events.EventTag> Tags)
+{
+    public static readonly BoundaryConflict NoNewEvent = new(null, null, []);
 }

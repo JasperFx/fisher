@@ -3,8 +3,14 @@
 Where Fisher is, what comes next, and why in this order. See [CLAUDE.md](CLAUDE.md) for
 architecture and the SQLite-specific decisions.
 
-Status: **two open issues, both for 2.1.** 2.0.0-rc.2 is
-the release candidate, on JasperFx 3.15.1, Weasel 10.0.0 and the .NET 11 GA packages, bundling the 3.15.1 source
+Status: **four open issues: two for 2.1 and two intermittent tests.** 2.0.0-rc.4 is the release candidate, on
+JasperFx 3.20.0. It adds the CritterWatch 2.0 diagnostics: a `DcbConcurrencyException` that names the event and the
+tag values that moved the boundary ([#706](https://github.com/JasperFx/fisher/issues/706)), DCB tags on events read
+back ([#707](https://github.com/JasperFx/fisher/issues/707)), a tag's values listed by value ([#709](https://github.com/JasperFx/fisher/issues/709)), and
+`DescribeIndexUsageAsync` ([#705](https://github.com/JasperFx/fisher/issues/705)), and the store-agnostic
+single-stream rebuild ([#710](https://github.com/JasperFx/fisher/issues/710)). It also ships the storage for
+rebuilding a projection by identity, which nothing uses yet ([#708](https://github.com/JasperFx/fisher/issues/708)).
+2.0.0-rc.2 was the release candidate on JasperFx 3.15.1, Weasel 10.0.0 and the .NET 11 GA packages, bundling the 3.15.1 source
 generator so applications get the natural key analyzers ([#690](https://github.com/JasperFx/fisher/issues/690)). It carries the port of
 Marten 10.0's burn-down: event and document metadata back to opt-in ([#682](https://github.com/JasperFx/fisher/issues/682)),
 aggregate stream stats ([#678](https://github.com/JasperFx/fisher/issues/678)), the null natural key rule and the
@@ -452,7 +458,11 @@ lock until the commit (#689).
      holds this region to the real set at release prep (fisher#265). What a release FINISHED belongs
      in the Status block too — just outside these markers. -->
 
-What is left is two items, both for 2.1.
+What is left is two items for 2.1, and two intermittent tests.
+
+[#703](https://github.com/JasperFx/fisher/issues/703) and [#704](https://github.com/JasperFx/fisher/issues/704): an
+identity rebuild compliance fact refused as "shard has not committed anything yet", and the logging seam's
+zero-allocation fact measuring allocations, each seen once.
 
 [#643](https://github.com/JasperFx/fisher/issues/643): the projection backfill seam JasperFx 3.7.0 added to
 `IEventStore`. The event-range marks and the stored-event rewrite are done. The backfill itself is deferred: Jeremy is
@@ -935,7 +945,7 @@ Test counts keep understating the suites that matter. `AsyncDaemonCompliance` is
 the whole daemon; `FlatTableProjectionCompliance` is eight that demand an upsert generator, a
 migration hook and rebuild teardown.
 
-Being green on all seventy-five is not the same as being feature-complete against Marten. The suites
+Being green on all seventy-nine is not the same as being feature-complete against Marten. The suites
 cover what is portable across stores; the deliberate gaps listed in HANDOFF.md are still gaps.
 
 ## Filed follow-ups

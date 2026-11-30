@@ -162,6 +162,17 @@ var metadata = await eventStore.GetStreamMetadataAsync(streamId);
 Re-exposing one through it would undo the point of implementing them explicitly.
 :::
 
+### Rebuilding one stream's projection document
+
+`IEventStore.RebuildSingleStreamAsync(documentType, streamIdentity, tenantId)` and its projection-name overload
+(fisher#710, JasperFx 3.20) reach `Advanced.RebuildSingleStreamAsync<T>` from code that knows the document type only
+as a `Type`, such as a monitoring console. `SupportsSingleStreamRebuild` is true. The path is the generic method's:
+through a daemon of this store in this process when one runs the projection's shard, refused with
+`IdentityRebuildRefusedException` when the shard is live somewhere the store cannot reach, and otherwise aggregated
+and stored here. A type no projection produces, or an unknown name, is an `ArgumentException`; a projection that is
+not a single-stream aggregation is an `InvalidOperationException`; an identity that is not the store's stream
+identity type is an `ArgumentOutOfRangeException`. A null tenant means the default tenant.
+
 ### The explorer reads have three scopes
 
 `GetRecentStreamsAsync`, `ReadStreamAsync` and `GetStreamMetadataAsync` each come in three overloads,
@@ -358,6 +369,14 @@ database, so an unknown tenant is refused as it is on a save.
 `DocumentTypesAsync` reports each type's delete style in `DocumentTypeRef.IsSoftDeleted` (jasperfx#1070,
 JasperFx 2.94), so a console can say before a delete whether it is permanent. A sub-class reports its
 root's style, because its rows are in the root's table.
+
+`DescribeIndexUsageAsync` (fisher#705, jasperfx#1319, JasperFx 3.20) lists the indexes on a document type's
+table: the primary key, every declared and duplicated-field index, each with its definition, whether it is unique,
+and its size where the SQLite build has the `dbstat` table. **SQLite keeps no index usage statistics**, so `Scans`,
+`LastUsed`, `WritesSinceWindowStart` and `WindowStart` are always null, which means "not counted" rather than zero,
+and `Note` says so. Use `ExplainDocumentQueryAsync` to see which index a particular query reads through. A type
+whose table does not exist yet is reported with no indexes and a note, and nothing is created. Under
+database-per-tenant the default database is read.
 
 Several things in that surface are worth knowing:
 

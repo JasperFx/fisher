@@ -995,7 +995,8 @@ public class AdvancedOperations
     ///     </para>
     ///     <list type="number">
     ///         <item>
-    ///             A daemon this process hosts (<c>AddAsyncDaemon</c>) is running the projection's shard: the
+    ///             A daemon of this store in this process (hosted by <c>AddAsyncDaemon</c>, or built by hand with
+    ///             <c>BuildProjectionDaemonAsync</c>, fisher#710) is running the projection's shard: the
     ///             rebuild goes through it, <c>IProjectionDaemon.RebuildIdentityAsync</c>, and is bound to the
     ///             shard's next batch. The stream is re-folded inside the shard and committed with its
     ///             progression, so it cannot race the shard. This returns when that batch commits.
@@ -1004,8 +1005,8 @@ public class AdvancedOperations
     ///             Otherwise, when the shard's progression row was written within the last 30 seconds by a
     ///             running agent, the rebuild is refused with <see cref="IdentityRebuildRefusedException" />
     ///             (<see cref="IdentityRebuildRefusal.ShardLiveOnAnotherNode" />). Something this store cannot
-    ///             reach is advancing the shard: a daemon built by hand with <c>BuildProjectionDaemonAsync</c>,
-    ///             one run as Wolverine agents, or a second process over the same file, which Fisher does not
+    ///             reach is advancing the shard: a daemon of another store object, one run as Wolverine agents
+    ///             through another store, or a second process over the same file, which Fisher does not
     ///             support (fisher#402). Rebuild through that daemon instead.
     ///         </item>
     ///         <item>
@@ -1128,23 +1129,32 @@ public class AdvancedOperations
             .Where(x => x.Name == name && (x.TenantId is null || x.TenantId == tenantId))
             .ToArray();
 
+        // Hosted daemons, and any this store built by hand in this process (fisher#710, as Marten does)
+        var daemons = new List<Events.Daemon.FisherProjectionDaemon>(_store.DaemonsInThisProcess());
         if (_store.RunningDaemons is { } coordinator)
         {
-            foreach (var daemon in await coordinator.AllDaemonsAsync().ConfigureAwait(false))
+            foreach (var hosted in await coordinator.AllDaemonsAsync().ConfigureAwait(false))
             {
-                if (daemon is not Events.Daemon.FisherProjectionDaemon fisherDaemon
-                    || !string.Equals(fisherDaemon.Database.Identifier, database.Identifier, StringComparison.OrdinalIgnoreCase)
-                    || !shards.Any(x => daemon.StatusFor(x.Identity) == JasperFx.AgentStatus.Running))
+                if (hosted is Events.Daemon.FisherProjectionDaemon fisher && !daemons.Contains(fisher))
                 {
-                    continue;
+                    daemons.Add(fisher);
                 }
-
-                var identity = Storage.AggregateIdentity.ProjectedIdentityFor(
-                    ((JasperFx.Events.Aggregation.IAggregateProjection)projection).IdentityType, streamId);
-
-                await fisherDaemon.RebuildIdentityAsync(name, tenantId, identity, token).ConfigureAwait(false);
-                return true;
             }
+        }
+
+        foreach (var fisherDaemon in daemons)
+        {
+            if (!string.Equals(fisherDaemon.Database.Identifier, database.Identifier, StringComparison.OrdinalIgnoreCase)
+                || !shards.Any(x => fisherDaemon.StatusFor(x.Identity) == JasperFx.AgentStatus.Running))
+            {
+                continue;
+            }
+
+            var identity = Storage.AggregateIdentity.ProjectedIdentityFor(
+                ((JasperFx.Events.Aggregation.IAggregateProjection)projection).IdentityType, streamId);
+
+            await fisherDaemon.RebuildIdentityAsync(name, tenantId, identity, token).ConfigureAwait(false);
+            return true;
         }
 
         var now = DateTimeOffset.UtcNow;

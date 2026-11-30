@@ -156,6 +156,15 @@ public class FisherDocumentComplianceFixture : DocumentStorageComplianceFixture
                     .AddFullTextIndex(chains, Fisher.Storage.FullText.FullTextTokenizer.Porter);
             }
 
+            // jasperfx#1319: plain computed indexes, so DocumentIndexUsageCompliance finds a declared one. Fisher's
+            // Index(...) / UniqueIndex(...) are SQLite expression indexes over the member's locator.
+            foreach (var declaration in config.Indexes)
+            {
+                options.Schema.MappingFor(declaration.DocumentType).Index(
+                    [MemberChainFor(declaration.DocumentType, declaration.MemberName)], null,
+                    declaration.IsUnique);
+            }
+
             // jasperfx#819. Replayed onto the SAME non-generic mapping the loop above just resolved,
             // which is the shipped registration route rather than a test-only one —
             // Schema.For<T>().UseOptimisticConcurrency(true) and .UseNumericRevisions() set exactly
@@ -374,6 +383,12 @@ public class FisherDocumentComplianceFixture : DocumentStorageComplianceFixture
     ///     same page statement <c>QueryDocumentsAsync</c> runs. No row counts — SQLite gives none.
     /// </summary>
     public override bool SupportsDocumentQueryExplain => true;
+
+    /// <summary>
+    ///     <c>DescribeIndexUsageAsync</c> (fisher#705, jasperfx#1319): the table's indexes from
+    ///     <c>pragma_index_list</c>, with null usage counts, because SQLite keeps none.
+    /// </summary>
+    public override bool SupportsDocumentIndexUsage => true;
 
     /// <summary>
     ///     The two deliberate escapes from tenant scoping — <c>AnyTenant()</c> and

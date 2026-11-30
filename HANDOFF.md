@@ -12,11 +12,33 @@ equivalent for and never will.
 [CLAUDE.md](CLAUDE.md) has the architecture and the SQLite traps. This document is the compliance
 scoreboard and the things that are true right now but not obvious from either.
 
-**4380 tests green on net10.0 and 4407 on net11.0** — 4301 (net10.0) / 4328 (net11.0) in `Fisher.Tests`, 47 in
-`Fisher.AspNetCore.Tests` and 32 in `Fisher.EntityFrameworkCore.Tests`. 1006 of
-them are shared cross-store compliance tests — 772 event sourcing and 234 document.
+**4448 tests green on net10.0 and 4475 on net11.0** — 4369 (net10.0) / 4396 (net11.0) in `Fisher.Tests`, 47 in
+`Fisher.AspNetCore.Tests` and 32 in `Fisher.EntityFrameworkCore.Tests`. 1063 of
+them are shared cross-store compliance tests — 819 event sourcing and 244 document.
 The 27 tests only net11.0 runs are `Fisher.Tests.Unions`: C# 15 union types compile there alone.
-On JasperFx **3.19.0** / Weasel **10.0.0**, and the .NET 11 GA (11.0.0) Microsoft packages on net11.0.
+On JasperFx **3.20.0** / Weasel **10.0.0**, and the .NET 11 GA (11.0.0) Microsoft packages on net11.0.
+
+## JasperFx 3.20.0: the CritterWatch 2.0 diagnostics (fisher#705–#710) and rebuild storage (fisher#708)
+
+From JasperFx 3.19.0. Five new members, each with a throwing or null default and a fixture gate that defaults off,
+so the bump alone breaks nothing. Fisher implements all four and turns every gate on:
+
+- `SupportsDcbConflictDetails`: `DcbTagQueryAndConsistencyCompliance` went from 28 to 33. A failed boundary names the
+  first conflicting event (read by the statement that detects the violation, so success costs the same) and the
+  query's tag values the conflicting events carry (read only on the failure path).
+- `SupportsReadingEventTags`: `EventTagReadCompliance`, 10 tests. `EventQuery.IncludeTags` and
+  `QueryByTagsAsync(query, includeTags)`, one statement per tag type keyed on the page's sequences.
+- `SupportsTagValueListing`: `TagValueListingCompliance`, 20 tests. `FetchTagValuesAsync` is a keyset range scan
+  over the tag table's `(value, seq_id)` key.
+- `SupportsDocumentIndexUsage`: `DocumentIndexUsageCompliance`, 10 tests. `DescribeIndexUsageAsync` lists the
+  indexes; SQLite counts no index use, so every count is null and the note says so. The fixture replays
+  `DocumentComplianceConfig.Indexes` as declared expression indexes.
+- `SupportsSingleStreamRebuild`: `SingleStreamRebuildCompliance`, 12 tests. `IEventStore.RebuildSingleStreamAsync`
+  by type or projection name forwards to `Advanced.RebuildSingleStreamAsync<T>`. The store now tracks every daemon it
+  builds, as Marten does, so the suite's hand-built daemon takes the rebuild instead of it being refused.
+
+fisher#708 adds `fi_rebuild_plan`, `fi_rebuild_queue`, and `mode` / `rebuild_threshold` on `fi_event_progression`,
+in step with marten#6212 and polecat#1167. Nothing reads or writes them until jasperfx#1321's rebuild is built.
 
 ## JasperFx 3.19.0: counting the events in sequence ranges (fisher#700)
 
@@ -1493,11 +1515,16 @@ Three of the seven turned up a real defect or a wrong premise, which is the usef
 
 ## Where we are against the compliance suites
 
-`JasperFx.Events.ComplianceTests` 3.19.0 ships 77 suites; Fisher enrolls **75 of them, 1006 tests**.
-Fisher passes **1006 of them, across all
-75 suites**. Every suite compiles; every one is also subclassed and running. The five that did not
+`JasperFx.Events.ComplianceTests` 3.20.0 ships 81 suites; Fisher enrolls **79 of them, 1063 tests**.
+Fisher passes **1063 of them, across all
+79 suites**. Every suite compiles; every one is also subclassed and running. The five that did not
 pass on the 2.65.0 pin were the upstream ones described at the top of this file, and 2.66.0 closed
 all five.
+
+**3.20.0 added `EventTagReadCompliance` (10), `TagValueListingCompliance` (20), `SingleStreamRebuildCompliance`
+(12) and `DocumentIndexUsageCompliance` (10), five facts to `DcbTagQueryAndConsistencyCompliance`, and cost five
+members** (jasperfx#1316–#1319, #1322). See
+"JasperFx 3.20.0" at the top of this file.
 
 **3.19.0 added `EventRangeCountCompliance`, 12 tests, and cost one `IEventDatabase` member**
 (jasperfx#1312). See "JasperFx 3.19.0" at the top of this file.
@@ -1653,14 +1680,14 @@ naming.
 **Green on all fifty-nine is not the same as feature-complete.** The suites cover what is portable
 across stores; "Deliberate gaps" below is still the honest list of what Fisher does not do.
 
-### Green — 75 suites, 1006 tests
+### Green — 79 suites, 1063 tests
 
-Event sourcing — 61 suites, 772 tests:
+Event sourcing — 64 suites, 819 tests:
 
 | Suite | Tests |
 |---|---|
 | `EventQueryCompliance` | 53 |
-| `DcbTagQueryAndConsistencyCompliance` | 28 |
+| `DcbTagQueryAndConsistencyCompliance` | 33 |
 | `DcbAppendConditionCompliance` | 24 |
 | `ProjectionScenarioCompliance` | 20 |
 | `IdentityRebuildCompliance` | 18 |
@@ -1687,6 +1714,9 @@ Event sourcing — 61 suites, 772 tests:
 | `FetchLatestCompliance` | 12 |
 | `PendingEventAgeCompliance` | 12 |
 | `EventRangeCountCompliance` | 12 |
+| `TagValueListingCompliance` | 20 |
+| `EventTagReadCompliance` | 10 |
+| `SingleStreamRebuildCompliance` | 12 |
 | `AlwaysEnforceConsistencyCompliance` | 11 |
 | `ConjoinedEventTenancyCompliance` | 22 |
 | `EventDataMaskingCompliance` | 13 |
@@ -1721,7 +1751,7 @@ Event sourcing — 61 suites, 772 tests:
 | `EventProjectionRegistrationCompliance` | 9 |
 | `AutoDiscoveredAggregateCompliance` | 2 |
 
-Documents — 14 suites, 234 tests, through `FisherDocumentComplianceFixture`:
+Documents — 15 suites, 244 tests, through `FisherDocumentComplianceFixture`:
 
 | Suite | Tests |
 |---|---|
@@ -1739,6 +1769,7 @@ Documents — 14 suites, 234 tests, through `FisherDocumentComplianceFixture`:
 | `DocumentSessionCompliance` | 7 |
 | `DocumentSessionEventsCompliance` | 5 |
 | `GuidOptimisticConcurrencyCompliance` | 10 |
+| `DocumentIndexUsageCompliance` | 10 |
 
 ### Nothing in the fixture throws any more
 

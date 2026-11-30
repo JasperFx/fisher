@@ -107,6 +107,14 @@ public partial class EventGraph : EventRegistry, IAggregationSourceFactory<IQuer
     internal string EventRangeMarksTableName =>
         FisherTableNaming.QuotedTableName(DatabaseSchemaName, Schema.EventRangeMarksTable.TableSuffix);
 
+    /// <summary><c>fi_rebuild_plan</c> (fisher#708). See <see cref="Schema.RebuildPlanTable" />.</summary>
+    internal string RebuildPlanTableName =>
+        FisherTableNaming.QuotedTableName(DatabaseSchemaName, Schema.RebuildPlanTable.TableSuffix);
+
+    /// <summary><c>fi_rebuild_queue</c> (fisher#708). See <see cref="Schema.RebuildQueueTable" />.</summary>
+    internal string RebuildQueueTableName =>
+        FisherTableNaming.QuotedTableName(DatabaseSchemaName, Schema.RebuildQueueTable.TableSuffix);
+
     internal string DeadLetterTableName =>
         FisherTableNaming.QuotedTableName(DatabaseSchemaName, Schema.DeadLetterTable.TableSuffix);
 
@@ -464,6 +472,10 @@ public partial class EventGraph : EventRegistry, IAggregationSourceFactory<IQuer
     internal EventRangeMarksTable BuildEventRangeMarksTable() => new(this);
 
     internal ParkedIdentitiesTable BuildParkedIdentitiesTable() => new(this);
+
+    internal RebuildPlanTable BuildRebuildPlanTable() => new(this);
+
+    internal RebuildQueueTable BuildRebuildQueueTable() => new(this);
 
     /// <summary>
     ///     The registered async aggregation projections that keep a slice index (<c>UseSliceIndex()</c>), with the

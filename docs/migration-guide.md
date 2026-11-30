@@ -11,7 +11,7 @@ Polecat 6 and Wolverine 7.
 
 - **Targets `net10.0` and `net11.0`.** `net9.0` is dropped. The `net11.0` build is compiled with runtime-async and
   uses the .NET 11 GA packages.
-- **Dependencies:** JasperFx 3.19.0, Weasel.Sqlite and Weasel.Storage 10.0.0, and on `net11.0`
+- **Dependencies:** JasperFx 3.20.0, Weasel.Sqlite and Weasel.Storage 10.0.0, and on `net11.0`
   `Microsoft.Data.Sqlite` 11.0.0. The new `Fisher.Aspire.Hosting` package is the AppHost side of
   [Aspire](/configuration/aspire).
 - **A failing async projection identity is parked** instead of skipping its event, with a health check that names
@@ -41,6 +41,17 @@ Polecat 6 and Wolverine 7.
 - **The exclusive methods lock.** `FetchForExclusiveWriting`, `AppendExclusive` and `WriteExclusivelyToAggregate`
   hold the database's write lock until the commit, so a competing writer waits instead of failing. See
   [exclusive writes](/events/appending#exclusive-writes).
+
+- **CritterWatch diagnostics** (JasperFx 3.20): a `DcbConcurrencyException` says which event and which tag moved
+  the boundary, events read back can carry all their DCB tags, a tag's values can be listed by value, and
+  `DescribeIndexUsageAsync` lists a document type's indexes. See [Dynamic Consistency Boundary](/events/dcb) and
+  [the document tooling surface](/diagnostics#the-document-tooling-surface).
+- **`IEventStore.RebuildSingleStreamAsync(Type | projection name, …)`**: the store-agnostic route to
+  `Advanced.RebuildSingleStreamAsync<T>` (fisher#710), so a console can rebuild one stream's projection document on
+  any store.
+- **Storage for rebuilding a projection by identity.** The plan and queue tables, and `mode` and
+  `rebuild_threshold` on the progression table, ship now so the schema change lands with the major. Nothing uses
+  them yet. See [below](#storage-for-rebuilding-by-identity).
 
 Some of this changes behaviour in an existing application. [Upgrading from Fisher 1 to Fisher 2](#upgrading-from-fisher-1-to-fisher-2)
 says what, what it does to an existing database file, and how to opt out.
@@ -421,7 +432,7 @@ themselves.
 
 ### JasperFx 3 and Weasel 10
 
-Fisher 2 requires JasperFx 3.19.0 and Weasel.Sqlite / Weasel.Storage 10.0.0. An
+Fisher 2 requires JasperFx 3.20.0 and Weasel.Sqlite / Weasel.Storage 10.0.0. An
 application referencing either directly has to move them together; mixing a 2.x JasperFx with Fisher 2 does not
 restore. Weasel.Sqlite 10 depends on `Microsoft.Data.Sqlite` 10.0.15 on `net10.0` and 11.0.0 on `net11.0`, the same
 versions Fisher uses, so the two never pull different SQLite providers into one application. JasperFx's own
@@ -712,12 +723,13 @@ In Fisher 1, `Advanced.RebuildSingleStreamAsync<T>(id)` always aggregated the st
 own connection, whether or not a daemon was running that projection. If the daemon was running, the two could
 race. Now Fisher picks one of three paths:
 
-1. A daemon this process hosts (`AddAsyncDaemon()`) is running the projection: the rebuild goes through it,
+1. A daemon of this store in this process is running the projection, hosted by `AddAsyncDaemon()` or built with
+   `BuildProjectionDaemonAsync()` (fisher#710, as Marten does): the rebuild goes through it,
    `IProjectionDaemon.RebuildIdentityAsync`, and commits with the shard's next batch. Nothing races.
 2. The projection's progression row was written by a running agent in the last 30 seconds, and Fisher cannot
    reach that agent: the call throws `IdentityRebuildRefusedException` with
-   `Reason == IdentityRebuildRefusal.ShardLiveOnAnotherNode`. That is a daemon you built yourself with
-   `BuildProjectionDaemonAsync()`, one running as Wolverine agents, or a second process on the same file.
+   `Reason == IdentityRebuildRefusal.ShardLiveOnAnotherNode`. That is a daemon of another store object, or a
+   second process on the same file.
    Rebuild through that daemon instead:
 
    ```cs
@@ -727,8 +739,8 @@ race. Now Fisher picks one of three paths:
 3. Otherwise the stream is rebuilt offline, as before. That is only safe when no daemon is running the
    projection.
 
-The refusal is the behaviour change. Code that called `RebuildSingleStreamAsync` next to a hand-built daemon
-used to succeed and now throws. Without extended progression tracking, an idle shard stops rewriting its row, so
+The refusal is the behaviour change. Code that called `RebuildSingleStreamAsync` next to a daemon another store
+object runs used to succeed and now throws. Without extended progression tracking, an idle shard stops rewriting its row, so
 it reads as stopped after 30 seconds and the offline path runs. With it on, a stopped agent writes `Stopped` and
 the offline path runs straight away.
 
@@ -917,6 +929,22 @@ No table or column is involved: a mapped key reads its source's existing `fi_nat
   assembly is mapped** (fisher#677). Fisher 1 missed it when the base property was not virtual, so a Wolverine
   saga implementing `IRevisioned` over `Saga.Version` always loaded at revision 0.
 
+### Storage for rebuilding by identity
+
+Landed in fisher#708, beside marten#6212 and polecat#1167. JasperFx#1321 will add a resumable rebuild that folds a
+single-stream projection one identity at a time instead of replaying the whole event sequence. Its storage ships in
+Fisher 2.0, so the schema change comes with the major rather than a minor, but **nothing reads or writes it yet**:
+
+- `fi_rebuild_plan`, one row per (shard, tenant) being rebuilt: the ceiling sequence, identity counts, status and
+  timestamps.
+- `fi_rebuild_queue`, the identities still to fold, keyed by (shard, tenant, ordinal).
+- `mode` (TEXT, default `'none'`) and `rebuild_threshold` (INTEGER, default 0) on `fi_event_progression`, as Marten
+  has them.
+
+**Effect on an existing file.** The two tables are created with the event tables and stay empty, and the two
+columns are added with `ALTER TABLE ADD COLUMN`; existing progression rows keep their positions and read `'none'`
+and 0. Under `AutoCreate.None`, apply the migration before you deploy, as for the rest of the list below.
+
 ### What a Fisher 1 file gains on its first migration
 
 All of it is additive: new tables, and nullable columns added with `ALTER TABLE ADD COLUMN`. Under `AutoCreate.All`
@@ -929,6 +957,8 @@ the migration before you deploy.
 | The extended tracking columns and `parked_count` on `fi_event_progression` | always |
 | `correlation_id`, `causation_id`, `last_modified_by`, `headers` on a document table | when the type turns them on |
 | `fi_parked_identities` | always, with the event tables |
+| `mode` and `rebuild_threshold` on `fi_event_progression` | always |
+| `fi_rebuild_plan`, `fi_rebuild_queue` | always, with the event tables |
 | `fi_event_range_marks` | always, with the event tables |
 | `fi_dcb_tag_version`, `fi_dcb_tag_version_sequence` | when a tag type is registered |
 | `fi_slice_index_<projection>` | for a projection with `UseSliceIndex()` |

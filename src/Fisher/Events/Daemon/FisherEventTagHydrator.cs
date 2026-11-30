@@ -23,10 +23,48 @@ namespace Fisher.Events.Daemon;
 /// </remarks>
 internal static class FisherEventTagHydrator
 {
-    internal static async Task HydrateAsync(EventGraph events, SqliteConnection connection,
+    internal static Task HydrateAsync(EventGraph events, SqliteConnection connection,
         IReadOnlyList<IEvent> page, int commandTimeout, CancellationToken token)
+        => HydrateAsync(events, connection, null, page, commandTimeout, bySequenceList: false, token);
+
+    /// <summary>
+    ///     The read side's form (fisher#707, jasperfx#1318): an event query or a tag query that asked for tags.
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         Keyed on the page's own sequences (<c>seq_id in (select value from json_each(@seqs))</c>) rather than on
+    ///         its range, because a tag query's results span the whole store and a range would read every tag row
+    ///         between its first and last event. One statement per registered tag type, one bound parameter each.
+    ///     </para>
+    ///     <para>
+    ///         Tenant-correct with no tenant term: a tag row is keyed by the event's <c>seq_id</c>, which is unique in
+    ///         the file across every tenant, and the page is already the tenant's.
+    ///     </para>
+    /// </remarks>
+    internal static Task HydrateReadAsync(EventGraph events, SqliteConnection connection,
+        SqliteTransaction? transaction, IReadOnlyList<IEvent> page, int commandTimeout, CancellationToken token)
+        => HydrateAsync(events, connection, transaction, page, commandTimeout, bySequenceList: true, token);
+
+    private static async Task HydrateAsync(EventGraph events, SqliteConnection connection,
+        SqliteTransaction? transaction, IReadOnlyList<IEvent> page, int commandTimeout, bool bySequenceList,
+        CancellationToken token)
     {
-        if (page.Count == 0 || events.TagTypes.Count == 0) return;
+        if (page.Count == 0) return;
+
+        if (events.TagTypes.Count == 0)
+        {
+            // Asked for and none can exist: "read, and there are none" (jasperfx#1318).
+            if (bySequenceList)
+            {
+                foreach (var @event in page) @event.ReplaceTags([]);
+            }
+
+            return;
+        }
+
+        // The read path replaces each event's tags with exactly what is stored, so an event carrying none ends up with
+        // an empty list rather than null (jasperfx#1318). The daemon's path adds to what an event may already carry.
+        var read = bySequenceList ? new Dictionary<long, List<EventTag>>(page.Count) : null;
 
         var bySequence = new Dictionary<long, IEvent>(page.Count);
         var min = long.MaxValue;
@@ -41,11 +79,21 @@ internal static class FisherEventTagHydrator
         foreach (var registration in events.TagTypes)
         {
             await using var command = connection.CreateCommand();
+            command.Transaction = transaction;
             command.CommandTimeout = commandTimeout;
-            command.CommandText =
-                $"select seq_id, value from {events.TagTableName(registration)} where seq_id >= @min and seq_id <= @max";
-            command.Parameters.AddWithValue("@min", min);
-            command.Parameters.AddWithValue("@max", max);
+            if (bySequenceList)
+            {
+                command.CommandText =
+                    $"select seq_id, value from {events.TagTableName(registration)} where seq_id in (select value from json_each(@seqs))";
+                command.Parameters.AddWithValue("@seqs", "[" + string.Join(",", bySequence.Keys) + "]");
+            }
+            else
+            {
+                command.CommandText =
+                    $"select seq_id, value from {events.TagTableName(registration)} where seq_id >= @min and seq_id <= @max";
+                command.Parameters.AddWithValue("@min", min);
+                command.Parameters.AddWithValue("@max", max);
+            }
 
             await using var reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false);
             while (await reader.ReadAsync(token).ConfigureAwait(false))
@@ -53,6 +101,14 @@ internal static class FisherEventTagHydrator
                 if (!bySequence.TryGetValue(reader.GetInt64(0), out var @event)) continue;
 
                 var value = TagInstance(registration, reader.GetValue(1));
+
+                if (read is not null)
+                {
+                    if (!read.TryGetValue(@event.Sequence, out var tags)) read[@event.Sequence] = tags = [];
+                    tags.Add(new EventTag(registration.TagType, value));
+                    continue;
+                }
+
                 if (@event.Tags is { } existing && existing.Any(x => x.TagType == registration.TagType &&
                                                                       Equals(x.Value, value)))
                 {
@@ -61,6 +117,13 @@ internal static class FisherEventTagHydrator
 
                 @event.AddTag(new EventTag(registration.TagType, value));
             }
+        }
+
+        if (read is null) return;
+
+        foreach (var @event in page)
+        {
+            @event.ReplaceTags(read.TryGetValue(@event.Sequence, out var tags) ? tags : []);
         }
     }
 
