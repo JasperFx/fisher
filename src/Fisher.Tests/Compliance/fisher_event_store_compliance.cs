@@ -8,8 +8,8 @@ namespace Fisher.Tests.Compliance;
  * Fisher's session pair through FisherComplianceFixture. Marten and Polecat enroll the same way, so
  * these tests cannot drift between the products.
  *
- * Suites were added one at a time as Fisher grew into them, and seventy-five are enrolled from
- * JasperFx.Events.ComplianceTests 3.19.0, which itself ships seventy-seven concrete suites. The two left out are
+ * Suites were added one at a time as Fisher grew into them, and seventy-eight are enrolled from
+ * JasperFx.Events.ComplianceTests 3.20.0, which itself ships eighty concrete suites. The two left out are
  * excused in compliance_suite_inventory: BackfillCompliance (3.7.0) until the backfill half of fisher#643, and
  * CompositeKeepUnchangedMembersCompliance (3.15.1, jasperfx#684) until fisher#109. MultiDatabaseExplorerCompliance is one file holding two arms.
  *
