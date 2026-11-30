@@ -737,6 +737,15 @@ Fisher's, and the one decision in it is where the rows live.
   document type's name**, not the projection class's. `projection_start_floors` found that by waiting on
   the class name for thirty seconds.
 
+**`SubscribeFromPriorVersionMark()` on a version-bumped aggregate is refused at store build** (fisher#696, the port
+of marten#6186). The live version starts at the prior version's event-range mark and leaves the history below it to a
+backfill, which Fisher does not run (fisher#643); a new aggregate version writes to a new, empty `_2` table, so its
+documents would silently lack that history (reproduced: a v2 tally read 1 where 4 events existed).
+`FisherProjectionOptions.AssertNoPriorVersionMarkOnVersionedAggregates` refuses an async single-/multi-stream projection
+above Version 1 and a composite above Version 1 that projects an aggregate, reading JasperFx's public
+`AsyncOptions.StartsFromPriorVersionMark` (3.16.0, not Marten's reflective lookup). Event projections, Version 1 and
+inline are left alone. Remove the refusal only when backfills land.
+
 ### The store-agnostic high-water advance — fisher#470
 
 `IEventStore.PreviewHighWaterAdvanceAsync` / `AdvanceHighWaterMarkToLatestAsync` (jasperfx#1031), in

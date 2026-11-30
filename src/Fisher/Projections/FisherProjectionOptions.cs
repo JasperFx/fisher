@@ -3,6 +3,7 @@ using Fisher.Events;
 using JasperFx.Core.Reflection;
 using JasperFx.Events.Aggregation;
 using JasperFx.Events.Projections;
+using JasperFx.Events.Projections.Composite;
 using JasperFx.Events.Subscriptions;
 
 namespace Fisher.Projections;
@@ -467,6 +468,74 @@ public class FisherProjectionOptions : ProjectionGraph<IProjection, IDocumentSes
         if (messages.Length > 0)
         {
             throw new InvalidProjectionException(messages);
+        }
+    }
+
+    /// <summary>
+    ///     fisher#696, as Marten 10 (marten#6186): <c>SubscribeFromPriorVersionMark()</c> starts a new projection
+    ///     version where the prior version left off, on the understanding that a backfill of the same name applies
+    ///     the events up to that mark. Fisher runs no projection backfills (fisher#643), and a new <c>Version</c> of
+    ///     a single-stream or multi-stream projection writes to a new, empty table, so every document it built would
+    ///     be missing its history. Refused when the store is built rather than built silently.
+    /// </summary>
+    /// <remarks>
+    ///     Left alone: event projections (the documented use, a new version working on the documents the prior
+    ///     version wrote), <c>Version</c> 1 (no prior version, so the mark is the projection's own progress) and
+    ///     inline projections (the daemon never starts one, so the starting position is never read). A composite's
+    ///     members are judged through the composite, whose shard and options decide where they start.
+    /// </remarks>
+    internal void AssertNoPriorVersionMarkOnVersionedAggregates()
+    {
+        var messages = new List<string>();
+
+        foreach (var aggregate in All.OfType<IAggregateProjection>())
+        {
+            if (aggregate.Lifecycle != ProjectionLifecycle.Async || aggregate.Version <= 1) continue;
+            if (!aggregate.Options.StartsFromPriorVersionMark) continue;
+
+            messages.Add(PriorVersionMarkMessage(
+                $"Aggregate projection for {aggregate.AggregateType.FullNameInCode()}", aggregate.Version));
+        }
+
+        foreach (var composite in All.OfType<CompositeProjection<IDocumentSession, IQuerySession>>())
+        {
+            if (composite.Lifecycle != ProjectionLifecycle.Async || composite.Version <= 1) continue;
+            if (!composite.Options.StartsFromPriorVersionMark) continue;
+
+            var aggregates = AggregatesIn(composite).Select(x => x.AggregateType.FullNameInCode()).ToArray();
+            if (aggregates.Length == 0) continue;
+
+            messages.Add(PriorVersionMarkMessage(
+                $"Composite projection '{composite.Name}', which projects {string.Join(", ", aggregates)},",
+                composite.Version));
+        }
+
+        if (messages.Count > 0)
+        {
+            throw new InvalidProjectionException(messages.ToArray());
+        }
+    }
+
+    private static string PriorVersionMarkMessage(string subject, uint version) =>
+        $"{subject} is at Version {version} and calls Options.SubscribeFromPriorVersionMark(). A new version of an aggregate projection writes its documents to a new, empty table, and Fisher does not run projection backfills (https://github.com/JasperFx/fisher/issues/643), so the events before the prior version's mark would never be applied and every document would be built without its history. Remove SubscribeFromPriorVersionMark() to let the new version catch up over the whole event history, or rebuild it.";
+
+    private static IEnumerable<IAggregateProjection> AggregatesIn(
+        CompositeProjection<IDocumentSession, IQuerySession> composite)
+    {
+        foreach (var member in composite.AllProjections())
+        {
+            if (member is IAggregateProjection aggregate)
+            {
+                yield return aggregate;
+            }
+
+            if (member is CompositeProjection<IDocumentSession, IQuerySession> nested)
+            {
+                foreach (var inner in AggregatesIn(nested))
+                {
+                    yield return inner;
+                }
+            }
         }
     }
 
