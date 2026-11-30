@@ -359,6 +359,14 @@ database, so an unknown tenant is refused as it is on a save.
 JasperFx 2.94), so a console can say before a delete whether it is permanent. A sub-class reports its
 root's style, because its rows are in the root's table.
 
+`DescribeIndexUsageAsync` (fisher#705, jasperfx#1319, JasperFx 3.20) lists the indexes on a document type's
+table: the primary key, every declared and duplicated-field index, each with its definition, whether it is unique,
+and its size where the SQLite build has the `dbstat` table. **SQLite keeps no index usage statistics**, so `Scans`,
+`LastUsed`, `WritesSinceWindowStart` and `WindowStart` are always null, which means "not counted" rather than zero,
+and `Note` says so. Use `ExplainDocumentQueryAsync` to see which index a particular query reads through. A type
+whose table does not exist yet is reported with no indexes and a note, and nothing is created. Under
+database-per-tenant the default database is read.
+
 Several things in that surface are worth knowing:
 
 - **The store is identified as `fisher://{store name}`**, the same `Subject` the event side reports, not

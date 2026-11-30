@@ -108,6 +108,10 @@ internal sealed class FisherDocumentCleaner : IDocumentCleaner
         ordered.AddRange(events.SliceIndexedProjections()
             .Select(x => events.SliceIndexTableName(x.Name, x.Version)));
 
+        // fisher#708: a rebuild-by-identity plan and queue describe events that are gone too
+        ordered.Add(events.RebuildPlanTableName);
+        ordered.Add(events.RebuildQueueTableName);
+
         // fisher#635. The tag versions go with the events; their counter, fi_dcb_tag_version_sequence, stays so
         // that no version is ever handed out twice.
         if (events.TagTypes.Count > 0)

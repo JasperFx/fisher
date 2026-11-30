@@ -148,6 +148,38 @@ public partial class EventOperations
     }
 
     /// <summary>
+    ///     <see cref="QueryByTagsAsync(EventTagQuery, CancellationToken)" />, optionally reading back every tag each
+    ///     returned event carries (fisher#707, jasperfx#1318).
+    /// </summary>
+    /// <remarks>
+    ///     With <paramref name="includeTags" />, each event's <see cref="IEvent.Tags" /> holds all of its tags, not only the
+    ///     one that selected it, and is empty rather than null for an event with none. That costs one more statement per
+    ///     registered tag type, keyed on the returned events' sequences; without it, nothing changes.
+    /// </remarks>
+    public async Task<IReadOnlyList<IEvent>> QueryByTagsAsync(EventTagQuery query, bool includeTags,
+        CancellationToken cancellation = default)
+    {
+        var events = await QueryByTagsAsync(query, cancellation).ConfigureAwait(false);
+
+        if (includeTags)
+        {
+            await HydrateTagsAsync(events, cancellation).ConfigureAwait(false);
+        }
+
+        return events;
+    }
+
+    /// <summary>Read every stored tag back onto <paramref name="events" /> (jasperfx#1318).</summary>
+    internal async Task HydrateTagsAsync(IReadOnlyList<IEvent> events, CancellationToken token)
+    {
+        if (events.Count == 0) return;
+
+        var connection = await _session.EventConnectionAsync(token).ConfigureAwait(false);
+        await Daemon.FisherEventTagHydrator.HydrateReadAsync(Graph, connection, _session.ActiveTransaction, events,
+            _session.Options.CommandTimeout, token).ConfigureAwait(false);
+    }
+
+    /// <summary>
     ///     <see cref="QueryByTagsAsync" />, also counting the rows read, which includes an event whose type this
     ///     process cannot resolve and so is left out of the list.
     /// </summary>
@@ -251,24 +283,24 @@ public partial class EventOperations
     }
 
     /// <summary>
-    ///     Whether any event matching the query has a sequence above <paramref name="lastSeenSequence" />
-    ///     — the DCB consistency check.
+    ///     The first event past <paramref name="lastSeenSequence" /> matching the query, as its sequence and stored
+    ///     event type name, or null when there is none: the boundary's check, and the event that broke it (fisher#706,
+    ///     jasperfx#1316).
     /// </summary>
     /// <remarks>
-    ///     Takes the connection and transaction explicitly rather than reaching for the session's,
-    ///     because this runs inside <c>SaveChangesAsync</c>'s write transaction and must be enrolled in
-    ///     it. A command on the same connection but outside the transaction would not see the lock's
-    ///     guarantee.
+    ///     One statement either way. <c>order by seq_id limit 1</c> walks the primary key from
+    ///     <paramref name="lastSeenSequence" /> and stops at the first match, which is what the <c>exists</c> it
+    ///     replaced did, so the happy path (no row) costs the same and the failure path gets the row for free.
     /// </remarks>
-    internal async Task<bool> AnyMatchingEventBeyondAsync(EventTagQuery query, long lastSeenSequence,
-        SqliteConnection connection, SqliteTransaction transaction, CancellationToken token)
+    internal async Task<(long Sequence, string EventType)?> FirstMatchingEventBeyondAsync(EventTagQuery query,
+        long lastSeenSequence, SqliteConnection connection, SqliteTransaction transaction, CancellationToken token)
     {
         if (query.Conditions.Count == 0)
         {
-            return false;
+            return null;
         }
 
-        var sql = new StringBuilder("select exists (select 1 from ")
+        var sql = new StringBuilder("select seq_id, type from ")
             .Append(Graph.EventsTableName)
             .Append(" where ");
 
@@ -286,10 +318,62 @@ public partial class EventOperations
             command.Parameters.AddWithValue("@tenant_id", TenantId);
         }
 
-        sql.Append(')');
+        sql.Append(" order by seq_id limit 1");
         command.CommandText = sql.ToString();
 
-        return Convert.ToInt64(await command.ExecuteScalarAsync(token).ConfigureAwait(false)) != 0;
+        await using var reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false);
+        if (!await reader.ReadAsync(token).ConfigureAwait(false))
+        {
+            return null;
+        }
+
+        return (reader.GetInt64(0), reader.GetString(1));
+    }
+
+    /// <summary>
+    ///     The query's tag values that some event past <paramref name="lastSeenSequence" /> carries, condition by
+    ///     condition: which part of an OR'd boundary moved (fisher#706, jasperfx#1316).
+    /// </summary>
+    /// <remarks>
+    ///     Only ever run on the failure path, after <see cref="FirstMatchingEventBeyondAsync" /> found a row, so a
+    ///     statement per condition costs nothing a successful save pays for. Each condition keeps its own event type,
+    ///     so a tag value is reported only when an event of the type the condition names moved it.
+    /// </remarks>
+    internal async Task<IReadOnlyList<EventTag>> ConditionsMatchedBeyondAsync(EventTagQuery query,
+        long lastSeenSequence, SqliteConnection connection, SqliteTransaction transaction, CancellationToken token)
+    {
+        var matched = new List<EventTag>();
+
+        foreach (var condition in query.Conditions)
+        {
+            var sql = new StringBuilder("select exists (select 1 from ")
+                .Append(Graph.EventsTableName)
+                .Append(" where ");
+
+            await using var command = connection.CreateCommand();
+            command.Transaction = transaction;
+
+            AppendConditions(EventTagQuery.FromConditions([condition]), sql, command);
+
+            sql.Append(" and seq_id > @last_seen");
+            command.Parameters.AddWithValue("@last_seen", lastSeenSequence);
+
+            if (IsConjoined)
+            {
+                sql.Append(" and tenant_id = @tenant_id");
+                command.Parameters.AddWithValue("@tenant_id", TenantId);
+            }
+
+            sql.Append(')');
+            command.CommandText = sql.ToString();
+
+            if (Convert.ToInt64(await command.ExecuteScalarAsync(token).ConfigureAwait(false)) == 0) continue;
+
+            var tag = new EventTag(condition.TagType, condition.TagValue);
+            if (!matched.Contains(tag)) matched.Add(tag);
+        }
+
+        return matched;
     }
 
     /// <summary>

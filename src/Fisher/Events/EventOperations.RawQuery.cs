@@ -236,6 +236,12 @@ public partial class EventOperations
             }
         }
 
+        // Not a filter, so neither the count nor the page's where clause sees it (jasperfx#1318).
+        if (query.IncludeTags)
+        {
+            await HydrateTagsAsync(events, token).ConfigureAwait(false);
+        }
+
         return new PagedEvents
         {
             Events = events,

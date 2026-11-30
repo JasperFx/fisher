@@ -675,6 +675,19 @@ public class event_range_count_compliance
     : EventRangeCountCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>;
 
 /*
+ * jasperfx#1318 (JasperFx 3.20.0), fisher#707 — EventQuery.IncludeTags and QueryByTagsAsync(query, includeTags): the
+ * events read back carry every DCB tag they hold, one statement per registered tag type keyed on the page's sequences.
+ * jasperfx#1317 — IEventDatabase.FetchTagValuesAsync, a tag type's values paged by value, a keyset range scan over
+ * the tag table's primary key.
+ */
+
+public class event_tag_read_compliance
+    : EventTagReadCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>;
+
+public class tag_value_listing_compliance
+    : TagValueListingCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>;
+
+/*
  * jasperfx#785 (JasperFx 2.93.0), fisher#471 — the soft-delete operators and the metadata a store stamps
  * without being asked. The soft-delete seam is Fisher's own SoftDeletedExtensions markers in one Where() plus
  * UndoDeleteWhere / HardDeleteWhere; the tracking facts need ITracked's three members mapped onto the
@@ -686,6 +699,14 @@ public class soft_delete_compliance
 
 public class document_metadata_compliance
     : DocumentMetadataCompliance<FisherDocumentComplianceFixture>;
+
+/*
+ * jasperfx#1319 (JasperFx 3.20.0), fisher#705 — DescribeIndexUsageAsync. SQLite keeps no index usage statistics, so
+ * Fisher lists the table's indexes with null scans, last use and writes, and says so in the note.
+ */
+
+public class document_index_usage_compliance
+    : DocumentIndexUsageCompliance<FisherDocumentComplianceFixture>;
 
 /// <summary>
 ///     The shared step-through (jasperfx#1049), which Fisher's three <c>IEventStore</c> step-through members

@@ -45,6 +45,11 @@ internal class EventStoreFeatureSchema : FeatureSchemaBase
         // fisher#652 / marten#6003. Always created, like Marten's, and independent of the others.
         yield return _events.BuildParkedIdentitiesTable();
 
+        // fisher#708 / jasperfx#1321: the rebuild-by-identity plan and queue. Always created, empty until a rebuild by
+        // identity runs, and independent of the others.
+        yield return _events.BuildRebuildPlanTable();
+        yield return _events.BuildRebuildQueueTable();
+
         // One per projection version that keeps a slice index (UseSliceIndex()). No foreign keys.
         foreach (var table in _events.BuildSliceIndexTables())
         {

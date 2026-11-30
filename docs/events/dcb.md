@@ -48,6 +48,47 @@ Archived events are left out, as they are from every other event read. That appl
 `QueryByTagsAsync`, `EventsExistAsync`, `AggregateByTagsAsync` and `FetchForWritingByTags`, and to the
 boundary check at commit, so archiving a stream retires its events from every boundary they matched.
 
+### Reading an event's tags back
+
+An event read back carries no tags unless you ask for them (fisher#707, JasperFx 3.20). Ask with
+`QueryByTagsAsync(query, includeTags: true)`, or with `IncludeTags = true` on an `EventQuery`:
+
+<!-- snippet: sample_dcb_read_tags_back -->
+<a id='snippet-sample_dcb_read_tags_back'></a>
+```cs
+var events = await session.Events.QueryByTagsAsync(query, includeTags: true);
+var page = await session.Events.QueryEventsAsync(new EventQuery { IncludeTags = true });
+```
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Documentation/dcb_samples.cs#L35-L38' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_dcb_read_tags_back' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+Each returned event's `Tags` then holds **every** tag it carries, not only the one that selected it, each as the
+registered tag type and its strong-typed value. An event with no tags gets an empty list, so `null` always means
+"not asked for". The tags cost one more statement per registered tag type, keyed on the returned events'
+sequences; a read that does not ask runs nothing extra.
+
+### Listing a tag's values
+
+`IEventDatabase.FetchTagValuesAsync` (jasperfx#1317) lists the values one tag type has, a page at a time, each
+with how many live events carry it and the first and last of their sequences. It is what a by-value view of a tag
+starts from: one row per course, one row per student.
+
+<!-- snippet: sample_dcb_list_tag_values -->
+<a id='snippet-sample_dcb_list_tag_values'></a>
+```cs
+var database = (IEventDatabase)store.Database;
+var page = await database.FetchTagValuesAsync(new TagValueQuery("course") { PageSize = 50 });
+var next = await database.FetchTagValuesAsync(new TagValueQuery("course") { After = page.NextAfter });
+```
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Documentation/dcb_samples.cs#L43-L47' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_dcb_list_tag_values' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+The tag is named by its CLR name or its table suffix. Paging is by value, never by offset: each page is one range
+scan over the tag table's `(value, seq_id)` key, and `NextAfter` is null once nothing follows. Values are in
+SQLite's order of the stored value, so a number tag orders numerically and a Guid tag by its lowercase text.
+Archived events are not counted. Under conjoined tenancy `TenantId` counts one tenant's events. `Prefix` matches
+the start of the value case-insensitively for ASCII.
+
 ## Writing against a boundary
 
 ```cs
@@ -75,6 +116,21 @@ versions: the sequence check above already covers them.
 
 A tombstone deletes the version of a tag no event carries any more, so the tag value does not outlive the
 stream. Versions come from `fi_dcb_tag_version_sequence` and never repeat.
+
+### What moved
+
+`DcbConcurrencyException` says where the boundary moved, not only that it did (fisher#706, JasperFx 3.20):
+
+- `ConflictingSequence`: the first event past the boundary's last sequence that matches its query.
+- `ConflictingEventType`: that event's stored type name.
+- `ConflictingTags`: the query's tag values that the events past it carry. For a boundary over a course and a
+  student, it says whether the course moved, the student, or both.
+
+The message carries the same values, because a dead letter or a log line keeps only the exception's type and
+message. The event is read by the statement that detects the violation, so a successful commit pays nothing
+for it; the tags are read only when the commit fails. A boundary that failed because a tombstone, archive,
+`AssignTagWhere` or compaction changed what it read has no new event to name, so those members are null and
+empty.
 
 ::: tip
 Checking *after* would be checking against the session's own appends. Checking *outside* the
@@ -105,7 +161,7 @@ public partial class ShowSeating
     public void Apply(SeatReleased e) => Reserved.Remove(e.Seat);
 }
 ```
-<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Documentation/dcb_samples.cs#L17-L27' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_dcb_boundary_aggregate' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Documentation/dcb_samples.cs#L19-L29' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_dcb_boundary_aggregate' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 Keep the type `partial`: the marker is what makes JasperFx's source generator emit a dispatcher for

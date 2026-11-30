@@ -38,5 +38,12 @@ internal class EventProgressionTable : Table
         // fisher#652 / marten#6003: how many identities the shard holds parked, for a monitor reading a node
         // that is down
         AddColumn("parked_count", "INTEGER").AllowNulls();
+
+        // fisher#708 / jasperfx#1321: the shard's mode (ShardMode's name, 'none' for a row that recorded none) and the
+        // rebuild threshold, always created, as Marten's mt_event_progression has them (marten#5309, bigint since
+        // marten#6211). Nothing writes them until the rebuild by identity is built. Defaults rather than NOT NULL, so a
+        // file from Fisher 1.x or 2.0's previews gains them with a plain ALTER TABLE ADD COLUMN.
+        AddColumn("mode", "TEXT").DefaultValueByString(JasperFx.Events.Projections.ShardMode.none.ToString());
+        AddColumn("rebuild_threshold", "INTEGER").DefaultValue(0);
     }
 }

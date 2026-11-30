@@ -799,9 +799,13 @@ internal partial class FisherSession : IDocumentSession, ITenantOperations, ISto
 
         foreach (var boundary in _boundaries)
         {
-            if (await boundary.HasMovedAsync(connection, transaction, token).ConfigureAwait(false))
+            if (await boundary.FindConflictAsync(connection, transaction, token).ConfigureAwait(false) is
+                { } conflict)
             {
-                throw new JasperFx.Events.DcbConcurrencyException(boundary.Query, boundary.LastSeenSequence);
+                // Where the boundary moved, not only that it did (fisher#706, jasperfx#1316). The values reach the
+                // message too, because a dead letter keeps the type and the message and nothing else.
+                throw new JasperFx.Events.DcbConcurrencyException(boundary.Query, boundary.LastSeenSequence,
+                    conflict.Sequence, conflict.Tags, conflict.EventType);
             }
         }
 
