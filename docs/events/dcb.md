@@ -69,7 +69,7 @@ sequences; a read that does not ask runs nothing extra.
 
 ### Listing a tag's values
 
-`IEventDatabase.FetchTagValuesAsync` (jasperfx#1317) lists the values one tag type has, a page at a time, each
+`IEventDatabase.FetchTagValuesAsync` (fisher#709, jasperfx#1317) lists the values one tag type has, a page at a time, each
 with how many live events carry it and the first and last of their sequences. It is what a by-value view of a tag
 starts from: one row per course, one row per student.
 
@@ -123,7 +123,7 @@ stream. Versions come from `fi_dcb_tag_version_sequence` and never repeat.
 
 - `ConflictingSequence`: the first event past the boundary's last sequence that matches its query.
 - `ConflictingEventType`: that event's stored type name.
-- `ConflictingTags`: the query's tag values that the events past it carry. For a boundary over a course and a
+- `ConflictingTags`: the query's tag values that the conflicting events carry, all of them. For a boundary over a course and a
   student, it says whether the course moved, the student, or both.
 
 The message carries the same values, because a dead letter or a log line keeps only the exception's type and

@@ -331,13 +331,20 @@ public partial class EventOperations
     }
 
     /// <summary>
-    ///     The query's tag values that some event past <paramref name="lastSeenSequence" /> carries, condition by
-    ///     condition: which part of an OR'd boundary moved (fisher#706, jasperfx#1316).
+    ///     The query's tag values that the conflicting events carry, each once: which part of an OR'd boundary moved
+    ///     (fisher#706, jasperfx#1316).
     /// </summary>
     /// <remarks>
-    ///     Only ever run on the failure path, after <see cref="FirstMatchingEventBeyondAsync" /> found a row, so a
-    ///     statement per condition costs nothing a successful save pays for. Each condition keeps its own event type,
-    ///     so a tag value is reported only when an event of the type the condition names moved it.
+    ///     <para>
+    ///         A conflicting event is one past <paramref name="lastSeenSequence" /> matching the whole query, and a tag
+    ///         value is reported when any of them carries it: the union across every conflicting event, not narrowed to
+    ///         the condition an event matched by its event type (jasperfx#1323's ruling, as Marten and Polecat report
+    ///         it).
+    ///     </para>
+    ///     <para>
+    ///         Only ever run on the failure path, after <see cref="FirstMatchingEventBeyondAsync" /> found a row, so a
+    ///         statement per distinct tag value costs nothing a successful save pays for.
+    ///     </para>
     /// </remarks>
     internal async Task<IReadOnlyList<EventTag>> ConditionsMatchedBeyondAsync(EventTagQuery query,
         long lastSeenSequence, SqliteConnection connection, SqliteTransaction transaction, CancellationToken token)
@@ -346,6 +353,11 @@ public partial class EventOperations
 
         foreach (var condition in query.Conditions)
         {
+            var tag = new EventTag(condition.TagType, condition.TagValue);
+            if (matched.Contains(tag)) continue;
+
+            var registration = Graph.FindTagType(condition.TagType)!;
+
             var sql = new StringBuilder("select exists (select 1 from ")
                 .Append(Graph.EventsTableName)
                 .Append(" where ");
@@ -353,10 +365,14 @@ public partial class EventOperations
             await using var command = connection.CreateCommand();
             command.Transaction = transaction;
 
-            AppendConditions(EventTagQuery.FromConditions([condition]), sql, command);
+            AppendConditions(query, sql, command);
 
-            sql.Append(" and seq_id > @last_seen");
+            sql.Append(" and seq_id > @last_seen and seq_id in (select seq_id from ")
+                .Append(Graph.TagTableName(registration))
+                .Append(" where value = @carried)");
             command.Parameters.AddWithValue("@last_seen", lastSeenSequence);
+            command.Parameters.AddWithValue("@carried",
+                EventTagWriter.ToDatabaseValue(registration.ExtractValue(condition.TagValue)));
 
             if (IsConjoined)
             {
@@ -367,10 +383,10 @@ public partial class EventOperations
             sql.Append(')');
             command.CommandText = sql.ToString();
 
-            if (Convert.ToInt64(await command.ExecuteScalarAsync(token).ConfigureAwait(false)) == 0) continue;
-
-            var tag = new EventTag(condition.TagType, condition.TagValue);
-            if (!matched.Contains(tag)) matched.Add(tag);
+            if (Convert.ToInt64(await command.ExecuteScalarAsync(token).ConfigureAwait(false)) != 0)
+            {
+                matched.Add(tag);
+            }
         }
 
         return matched;

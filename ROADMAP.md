@@ -6,7 +6,7 @@ architecture and the SQLite-specific decisions.
 Status: **four open issues: two for 2.1 and two intermittent tests.** 2.0.0-rc.4 is the release candidate, on
 JasperFx 3.20.0. It adds the CritterWatch 2.0 diagnostics: a `DcbConcurrencyException` that names the event and the
 tag values that moved the boundary ([#706](https://github.com/JasperFx/fisher/issues/706)), DCB tags on events read
-back ([#707](https://github.com/JasperFx/fisher/issues/707)), a tag's values listed by value (jasperfx#1317), and
+back ([#707](https://github.com/JasperFx/fisher/issues/707)), a tag's values listed by value ([#709](https://github.com/JasperFx/fisher/issues/709)), and
 `DescribeIndexUsageAsync` ([#705](https://github.com/JasperFx/fisher/issues/705)). It also ships the storage for
 rebuilding a projection by identity, which nothing uses yet ([#708](https://github.com/JasperFx/fisher/issues/708)).
 2.0.0-rc.2 was the release candidate on JasperFx 3.15.1, Weasel 10.0.0 and the .NET 11 GA packages, bundling the 3.15.1 source

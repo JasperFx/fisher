@@ -6,7 +6,7 @@ using JasperFx.MultiTenancy;
 namespace Fisher.Storage;
 
 /// <summary>
-///     <see cref="JasperFx.Events.IEventDatabase.FetchTagValuesAsync" /> (jasperfx#1317): one tag type's
+///     <see cref="JasperFx.Events.IEventDatabase.FetchTagValuesAsync" /> (fisher#709, jasperfx#1317): one tag type's
 ///     values in this file, a page at a time, each with how many live events carry it and the first and last of their
 ///     sequences.
 /// </summary>

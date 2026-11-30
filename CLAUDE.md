@@ -6862,21 +6862,22 @@ tests with a real implementation rather than a test-only shim; `DcbTagQueryAndCo
 has no opt-out flag, so declining would have cost all 26 of its tests. Implemented without statement
 coalescing on purpose. Do not present it as a performance feature.
 
-### CritterWatch 2.0 diagnostics and rebuild storage — fisher#705–#708, jasperfx#1316–#1319, #1321
+### CritterWatch 2.0 diagnostics and rebuild storage — fisher#705–#709, jasperfx#1316–#1319, #1321
 
 JasperFx 3.20.0's diagnostics members, and the rebuild-by-identity storage that ships ahead of its rebuild.
 
 - **`DcbConcurrencyException` says where the boundary moved** (fisher#706). `TrackedBoundary.FindConflictAsync`
   replaced the `select exists(...)` with `select seq_id, type ... order by seq_id limit 1`, which stops at the first
   match exactly as `exists` did, so the success path costs the same and the failure path has the row.
-  `ConditionsMatchedBeyondAsync` then asks each condition separately (failure path only), so `ConflictingTags` names
-  only the tag values that moved, each condition with its own event type. A boundary failed by a tag version moving
+  `ConditionsMatchedBeyondAsync` then asks, per distinct tag value of the query (failure path only), whether any
+  conflicting event carries it: the union across every conflicting event, not narrowed by a condition's event type
+  (jasperfx#1323's ruling, the same as Marten and Polecat). A boundary failed by a tag version moving
   (tombstone, archive, `AssignTagWhere`, compaction) has no new event: null sequence, empty tags, the old message.
 - **Tags on reads** (fisher#707): `EventQuery.IncludeTags` and `QueryByTagsAsync(query, includeTags)` go through
   `FisherEventTagHydrator.HydrateReadAsync`, keyed on the page's sequences through `json_each` rather than its range
   (a tag query's results span the store). The read path calls `IEvent.ReplaceTags`, so an event with none gets an
   empty list and null keeps meaning "not asked". No tenant term: `seq_id` is unique across tenants in a file.
-- **`FetchTagValuesAsync`** (jasperfx#1317, `FisherDatabase.TagValues.cs`): a `group by value order by value` over
+- **`FetchTagValuesAsync`** (fisher#709, jasperfx#1317, `FisherDatabase.TagValues.cs`): a `group by value order by value` over
   the tag table's `(value, seq_id)` primary key, joined to `fi_events` for `is_archived` and (conjoined only) the
   tenant, reading `PageSize + 1` rows so `NextAfter` is null exactly when nothing follows. `After` is converted to the
   stored form (INTEGER for a number tag, lowercase text for a Guid), so number tags order numerically.
