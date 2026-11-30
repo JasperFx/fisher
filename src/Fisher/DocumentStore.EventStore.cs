@@ -640,6 +640,11 @@ public partial class DocumentStore : IEventStore
         // that match, so with the database uri here `projections parked` and the floor commands found no Fisher
         // store at all. The two-argument constructor is what Marten and Polecat call; it also derives DisplayName
         // from the store uri's host.
+        // fisher#698: a tenant this process has not resolved yet is still a database the `projections` command
+        // can select with -t or -d. Under DynamicTenancy only the default is resolved when the store is built, so a
+        // fresh CLI process listed no other tenant. A no-op under every other tenancy; nothing is provisioned.
+        await RefreshTenantsAsync(token).ConfigureAwait(false);
+
         var usage = new EventStoreUsage(((IEventStore)this).Subject, this)
         {
             Database = DescribeDatabases()
