@@ -665,9 +665,46 @@ public partial class DocumentStore : IEventStore<IDocumentSession, IQuerySession
 
         var target = tenantIdOrDatabaseIdentifier is null
             ? Database
-            : Tenancy.DatabaseFor(tenantIdOrDatabaseIdentifier);
+            : DaemonDatabaseFor(tenantIdOrDatabaseIdentifier);
 
         return await BuildDaemonForAsync(target, logger).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    ///     The database a daemon is built for: <paramref name="tenantIdOrDatabaseIdentifier" /> as a tenant id
+    ///     first, then as a database's <c>Identifier</c>.
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         fisher#698, the Fisher side of polecat#1152. JasperFx's <c>projections rebuild/run</c> resolves
+    ///         <c>-t {tenant}</c> to the database whose descriptor lists the tenant, and <c>-d</c> to a database
+    ///         by identifier, then hands this method the <em>identifier</em>. A file with one tenant is identified
+    ///         by that tenant's id, so reading the value as a tenant id worked for it; a file several tenants share
+    ///         is identified as <c>"a+b"</c> (see <see cref="SeparateDatabaseTenancy" />), which no tenant is
+    ///         called, and the rebuild failed behind JasperFx's bare "Errors detected". Marten's
+    ///         <c>FindOrCreateDatabase</c> takes either, which is what the parameter's name promises.
+    ///     </para>
+    ///     <para>
+    ///         The identifier is looked up among the databases this store already holds, case-insensitively, as
+    ///         the command's own <c>-d</c> match is, so that lookup registers and provisions nothing. A value
+    ///         that is neither is refused with the tenancy's own exception, as before.
+    ///     </para>
+    /// </remarks>
+    private FisherDatabase DaemonDatabaseFor(string tenantIdOrDatabaseIdentifier)
+    {
+        try
+        {
+            return Tenancy.DatabaseFor(tenantIdOrDatabaseIdentifier);
+        }
+        catch (UnknownTenantException)
+        {
+            var byIdentifier = Tenancy.AllDatabases().FirstOrDefault(x =>
+                string.Equals(x.Identifier, tenantIdOrDatabaseIdentifier, StringComparison.OrdinalIgnoreCase));
+
+            if (byIdentifier is not null) return byIdentifier;
+
+            throw;
+        }
     }
 
     /// <summary>
