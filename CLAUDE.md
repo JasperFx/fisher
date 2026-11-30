@@ -4134,6 +4134,19 @@ leaves the other reporting an empty application:
   `Options`), which a marker interface inherits and the proxy therefore implements — where the tooling
   interfaces are implemented explicitly and are not on `IDocumentStore` at all.
 
+⚠️ **`projections rebuild/run -t {tenant}` needs three things from a database-per-tenant store** (fisher#698, the
+Fisher side of polecat#1152). JasperFx picks the database whose descriptor lists the tenant
+(`ProjectionSelection.TryFilterUsage`) and builds the daemon with that database's **identifier**.
+- **Each `FisherDatabase` fills Weasel's `TenantIds`**, which `Describe()` copies into the descriptor:
+  `SeparateDatabaseTenancy` with the tenants of the file, `DynamicTenancy.Register` with the registration's.
+  Empty, `-t` matched nothing and the command exited 0 having rebuilt nothing.
+- **`BuildProjectionDaemonAsync` reads its argument as a tenant id, then as a database `Identifier`**
+  (case-insensitive, over `AllDatabases()`, provisioning nothing), then refuses as before. A shared file is
+  identified as `"a+b"`, which no tenant is called.
+- **`TryCreateUsage` refreshes a `DynamicTenancy` first**, or a fresh CLI process lists only the default tenant.
+  `TryDescribeDatabasesAsync` does not, since Wolverine calls it on every leader heartbeat.
+`projections_command_for_a_tenant_database` runs the command; all seven facts fail on the old build.
+
 **`AssertDatabaseMatchesConfigurationOnStartup()`** is the third opt-in, beside
 `ApplyAllDatabaseChangesOnStartup()` and `SeedInitialDataOnStartup()`, over a new
 `IDocumentStore.AssertDatabaseMatchesConfigurationAsync` that spans every tenant database.

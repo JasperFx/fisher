@@ -249,6 +249,10 @@ public sealed class SeparateDatabaseTenancy : ITenancy
                 : new FisherDatabase(options, connectionString,
                     string.Join("+", tenants.OrderBy(x => x, StringComparer.Ordinal)));
 
+            // fisher#698: Weasel's TenantIds is what Describe() copies into the descriptor, and what JasperFx's
+            // `projections rebuild/run -t {tenant}` matches a tenant against. Left empty, -t found no database.
+            database.TenantIds.AddRange(tenants.OrderBy(x => x, StringComparer.Ordinal));
+
             byFile[connectionString] = database;
 
             foreach (var tenantId in tenants)
@@ -513,11 +517,19 @@ public sealed class DynamicTenancy : ITenancy
     }
 
     private FisherDatabase Register(TenantRegistration registration)
-        => _databases.GetOrAdd(registration.TenantId, _ => new FisherDatabase(_options,
-            registration.ConnectionString, registration.TenantId, registration.TenantId)
+        => _databases.GetOrAdd(registration.TenantId, _ =>
         {
-            // Nothing applied this file's schema at startup, because it may not have existed then.
-            MigratesOnFirstUse = true
+            var database = new FisherDatabase(_options, registration.ConnectionString, registration.TenantId,
+                registration.TenantId)
+            {
+                // Nothing applied this file's schema at startup, because it may not have existed then.
+                MigratesOnFirstUse = true
+            };
+
+            // fisher#698: what the descriptor lists, and what `projections -t {tenant}` matches.
+            database.TenantIds.Add(registration.TenantId);
+
+            return database;
         });
 
     /// <remarks>
