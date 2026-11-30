@@ -263,8 +263,18 @@ public class logging_seam : IAsyncLifetime
     ///         flyweight's answer.
     ///     </para>
     ///     <para>
-    ///         <c>GC.GetAllocatedBytesForCurrentThread</c> is exact rather than sampled, so
+    ///         <c>GC.GetAllocatedBytesForCurrentThread</c> counts what this thread allocated, so
     ///         <c>ShouldBe(0)</c> is a real assertion and not a tolerance.
+    ///     </para>
+    ///     <para>
+    ///         ⚠️ <b>Except that the runtime's own accounting moves it on a thread that allocated nothing</b>
+    ///         (fisher#704: 65,304 bytes, once, in a full-suite run). When another thread's GC retires this
+    ///         thread's allocation context, the counter jumps by up to that context's unused remainder. Reproduced
+    ///         outside Fisher: a non-allocating loop beside a thread forcing gen0 GCs read non-zero in 128 of 2000
+    ///         rounds, and in none of 2000 without it, and comparing GC counts around a round does not filter it
+    ///         out. So the loop is measured in up to five rounds and the
+    ///         smallest is asserted: the noise never hit all five in 1000 groups under constant forced GCs, and a real
+    ///         allocation (72 bytes a command without the guard, 720,000 a round) shows up in every round.
     ///     </para>
     /// </remarks>
     [Fact]
@@ -279,14 +289,20 @@ public class logging_seam : IAsyncLifetime
             Exercise(session, command);
         }
 
-        var before = GC.GetAllocatedBytesForCurrentThread();
-
-        for (var i = 0; i < 10_000; i++)
+        var smallest = long.MaxValue;
+        for (var round = 0; round < 5 && smallest != 0; round++)
         {
-            Exercise(session, command);
+            var before = GC.GetAllocatedBytesForCurrentThread();
+
+            for (var i = 0; i < 10_000; i++)
+            {
+                Exercise(session, command);
+            }
+
+            smallest = Math.Min(smallest, GC.GetAllocatedBytesForCurrentThread() - before);
         }
 
-        (GC.GetAllocatedBytesForCurrentThread() - before).ShouldBe(0);
+        smallest.ShouldBe(0);
     }
 
     /// <summary>
