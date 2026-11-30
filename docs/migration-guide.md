@@ -894,6 +894,9 @@ No table or column is involved: a mapped key reads its source's existing `fi_nat
   longer has to come after `ApplyAllDatabaseChangesOnStartup()`: seeding always runs after the schema step.
 - **One `ActivitySource` and one `Meter` per store.** Fisher 1 built a second of each for the event store, so a
   listener on `Fisher` heard both.
+- **A rebuild or catch-up publishes no messages and raises no events** (fisher#464). The projection batch holds side
+  effects back outside continuous mode, because a replay would send them a second time. Aggregations already did
+  this in Fisher 1; a projection that published through the batch some other way did not.
 - **A `Func` masking rule reaches a hierarchy.** A rule from `AddMaskingRuleForProtectedInformation<T>(Func<T, T>)`
   registered against an interface or base class now masks every event body implementing it, as the `Action`
   overload already did (fisher#574). Fisher 1 applied it to `T` exactly. It has to return something the event can
