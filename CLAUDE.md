@@ -2752,12 +2752,17 @@ fisher#306's translation is gated on transience and deliberately does not reach 
   `ExternalConnectionLifetime` disposing nothing is the whole point of it.
 - **Unconditional rather than gated on this session having opened a transaction.** The condition *is*
   that the wrapper has lost track, so anything the session believes about its own transactions is
-  exactly what cannot be trusted. One in-process statement per session, not measurable against the
-  connection's own open and close — the suite's wall clock did not move.
-- **Asking SQLite is the only reliable probe**, since the wrapper is the thing that is wrong and
-  `sqlite3_get_autocommit()` has no SQL-level equivalent. `ROLLBACK` *is* the probe: it succeeds when
-  there was something to clear and refuses with "no transaction is active" when there was not, which
-  is the ordinary case and is swallowed.
+  exactly what cannot be trusted.
+- **Asking SQLite is the only reliable probe**, since the wrapper is the thing that is wrong.
+  `StrayTransaction.HasOpenTransaction` calls `SQLitePCL.raw.sqlite3_get_autocommit` on the connection's handle
+  (no statement; zero means a transaction is open), and only then is `ROLLBACK` issued.
+- ⚠️ **Never go back to `ROLLBACK` as the probe** (fisher#714). It was, reading the refusal ("cannot rollback -
+  no transaction is active") as "clean", so every clean session dispose threw a `SqliteException` and rethrew it
+  across the await: 592 first-chance exceptions in 160 s from an idle critterstack host, all noise in exception
+  counters, APM and a debugger. `a_clean_session_dispose_throws_nothing` counts them (scoped to its async flow
+  with an `AsyncLocal`, since other classes throw `SqliteException`s on purpose in parallel) and fails against the
+  old probe, as does `the_probe_sees_a_transaction_the_wrapper_lost_track_of`. A handle that cannot be asked
+  still gets the `ROLLBACK`, refusal caught.
 - **`FisherSession.BeginWriteTransactionAsync` is defence in depth, not the fix.** It covers the other
   way in, which is where fisher#311's stack actually pointed: attempt N of the resilience pipeline
   opens a transaction, fails, and its rollback on the way out hits the write lock — leaving the

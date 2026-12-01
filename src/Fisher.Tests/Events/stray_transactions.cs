@@ -145,8 +145,7 @@ public class stray_transactions : IAsyncLifetime
     }
 
     /// <summary>
-    ///     An ordinary commit is unaffected — the clearing probe's refusal is the common case and is
-    ///     swallowed.
+    ///     An ordinary commit is unaffected.
     /// </summary>
     [Fact]
     public async Task an_ordinary_unit_of_work_is_untouched()
@@ -160,6 +159,78 @@ public class stray_transactions : IAsyncLifetime
 
         await using var query = _store.QuerySession();
         (await query.Query<Ledger>().ToListAsync(Token)).Count.ShouldBe(3);
+    }
+
+    /// <summary>
+    ///     A clean session's dispose asks SQLite whether a transaction is open instead of issuing
+    ///     <c>ROLLBACK</c> and catching the refusal, so it throws nothing (fisher#714).
+    /// </summary>
+    /// <remarks>
+    ///     Fails against the previous build: every dispose below threw
+    ///     <c>SQLite Error 1: 'cannot rollback - no transaction is active'</c> and swallowed it. The
+    ///     first-chance counter is scoped to this test's async flow with an <see cref="AsyncLocal{T}" />,
+    ///     since tests in other classes throw <see cref="SqliteException" />s on purpose at the same time.
+    /// </remarks>
+    [Fact]
+    public async Task a_clean_session_dispose_throws_nothing()
+    {
+        var watching = new AsyncLocal<bool> { Value = true };
+        var thrown = 0;
+        void count(object? sender, System.Runtime.ExceptionServices.FirstChanceExceptionEventArgs e)
+        {
+            if (watching.Value && e.Exception is SqliteException) Interlocked.Increment(ref thrown);
+        }
+
+        AppDomain.CurrentDomain.FirstChanceException += count;
+        try
+        {
+            await using (var session = _store.LightweightSession())
+            {
+                session.Store(new Ledger { Id = Guid.NewGuid(), Note = "written" });
+                await session.SaveChangesAsync(Token);
+            }
+
+            await using (var query = _store.QuerySession())
+            {
+                (await query.Query<Ledger>().ToListAsync(Token)).ShouldHaveSingleItem();
+            }
+
+            // The synchronous dispose path, over a connection an (async) read opened.
+            using (var query = _store.QuerySession())
+            {
+                (await query.Query<Ledger>().ToListAsync(Token)).ShouldHaveSingleItem();
+            }
+        }
+        finally
+        {
+            AppDomain.CurrentDomain.FirstChanceException -= count;
+        }
+
+        thrown.ShouldBe(0);
+    }
+
+    /// <summary>
+    ///     The probe reads SQLite, not the wrapper: it sees a transaction <c>SqliteTransaction</c> knows
+    ///     nothing about, which is the fisher#311 state, and clearing it leaves the connection clean.
+    /// </summary>
+    [Fact]
+    public async Task the_probe_sees_a_transaction_the_wrapper_lost_track_of()
+    {
+        await using var connection = new SqliteConnection(_database.ConnectionString);
+        await connection.OpenAsync(Token);
+
+        Fisher.Internal.Sessions.StrayTransaction.HasOpenTransaction(connection).ShouldBeFalse();
+
+        await using (var command = connection.CreateCommand())
+        {
+            command.CommandText = "begin immediate";
+            await command.ExecuteNonQueryAsync(Token);
+        }
+
+        Fisher.Internal.Sessions.StrayTransaction.HasOpenTransaction(connection).ShouldBeTrue();
+        (await Fisher.Internal.Sessions.StrayTransaction.ClearAsync(connection, Token)).ShouldBeTrue();
+        Fisher.Internal.Sessions.StrayTransaction.HasOpenTransaction(connection).ShouldBeFalse();
+        (await Fisher.Internal.Sessions.StrayTransaction.ClearAsync(connection, Token)).ShouldBeFalse();
     }
 
     /// <summary>

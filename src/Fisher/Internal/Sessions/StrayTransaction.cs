@@ -27,10 +27,18 @@ namespace Fisher.Internal.Sessions;
 ///     <para>
 ///         <b>Asking SQLite is the only reliable probe.</b> The condition is precisely that the
 ///         <see cref="SqliteTransaction" /> wrapper believes there is no transaction while SQLite says
-///         there is, so the wrapper cannot be asked, and <c>sqlite3_get_autocommit()</c> has no SQL-level
-///         equivalent. Issuing <c>ROLLBACK</c> and reading the refusal is the probe: it succeeds when
-///         there was something to clear and fails with "cannot rollback - no transaction is active"
-///         when there was not.
+///         there is, so the wrapper cannot be asked. <c>sqlite3_get_autocommit()</c> has no SQL-level
+///         equivalent, but it needs none: SQLitePCLRaw exposes it on the connection's native handle, and
+///         it answers without a statement. Non-zero means autocommit mode, so nothing is open and there
+///         is nothing to clear; only otherwise is <c>ROLLBACK</c> issued.
+///     </para>
+///     <para>
+///         <b>It used to be <c>ROLLBACK</c> itself, reading the refusal as the answer</b> (fisher#714).
+///         Every clean connection, which is nearly every session dispose, then threw a
+///         <see cref="SqliteException" /> ("cannot rollback - no transaction is active") and rethrew it
+///         across the await: a steady stream from an idle host that opens sessions on timers, all of it
+///         noise in exception counters, APM and a debugger's first-chance breaks. The refusal is still caught, for
+///         a provider that cannot be asked.
 ///     </para>
 /// </remarks>
 internal static class StrayTransaction
@@ -55,7 +63,7 @@ internal static class StrayTransaction
     /// </remarks>
     public static async ValueTask<bool> ClearAsync(SqliteConnection connection, CancellationToken token)
     {
-        if (connection.State != System.Data.ConnectionState.Open)
+        if (connection.State != System.Data.ConnectionState.Open || !HasOpenTransaction(connection))
         {
             return false;
         }
@@ -69,7 +77,7 @@ internal static class StrayTransaction
         }
         catch (SqliteException e) when (e.Message.Contains(NoTransaction, StringComparison.OrdinalIgnoreCase))
         {
-            // The ordinary case: nothing was open, which is what the probe was asking.
+            // Nothing was open after all: reached only when the handle could not be asked.
             return false;
         }
         catch (Exception)
@@ -85,7 +93,7 @@ internal static class StrayTransaction
     /// </summary>
     public static void Clear(SqliteConnection connection)
     {
-        if (connection.State != System.Data.ConnectionState.Open)
+        if (connection.State != System.Data.ConnectionState.Open || !HasOpenTransaction(connection))
         {
             return;
         }
@@ -98,7 +106,29 @@ internal static class StrayTransaction
         }
         catch (Exception)
         {
-            // See ClearAsync: never throws, and "nothing to roll back" is the ordinary answer.
+            // See ClearAsync: never throws, and "nothing to roll back" means the connection was clean.
+        }
+    }
+
+    /// <summary>
+    ///     Whether SQLite itself has a transaction open on <paramref name="connection" />, whatever
+    ///     <see cref="SqliteTransaction" /> believes (fisher#714).
+    /// </summary>
+    /// <remarks>
+    ///     <c>sqlite3_get_autocommit</c> returns zero while a transaction is open, and reads the
+    ///     connection's own state, not the wrapper's, so it still sees the transaction fisher#311 is about.
+    ///     When the handle cannot be asked, say yes, so the <c>ROLLBACK</c> probe still runs: clearing a
+    ///     stray transaction matters more than the exception a clean connection then costs.
+    /// </remarks>
+    internal static bool HasOpenTransaction(SqliteConnection connection)
+    {
+        try
+        {
+            return connection.Handle is not { } handle || SQLitePCL.raw.sqlite3_get_autocommit(handle) == 0;
+        }
+        catch (Exception)
+        {
+            return true;
         }
     }
 }
