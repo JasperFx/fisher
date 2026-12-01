@@ -16,7 +16,18 @@ scoreboard and the things that are true right now but not obvious from either.
 `Fisher.AspNetCore.Tests` and 32 in `Fisher.EntityFrameworkCore.Tests`. 1063 of
 them are shared cross-store compliance tests — 819 event sourcing and 244 document.
 The 27 tests only net11.0 runs are `Fisher.Tests.Unions`: C# 15 union types compile there alone.
-On JasperFx **3.20.0** / Weasel **10.0.0**, and the .NET 11 GA (11.0.0) Microsoft packages on net11.0.
+On JasperFx **3.20.1** / Weasel **10.0.0**, and the .NET 11 GA (11.0.0) Microsoft packages on net11.0.
+
+## JasperFx 3.20.1: the identity-rebuild race (fisher#703)
+
+From JasperFx 3.20.0. One fix in the shared `SubscriptionAgent`
+([jasperfx#1325](https://github.com/JasperFx/jasperfx/issues/1325)): a per-identity rebuild requested after a shard's
+first batch committed, but before the agent recorded that commit, was refused with
+`IdentityRebuildRefusal.ShardHasNeverCommitted`. The agent now holds the request until the commit is recorded. That
+was fisher#703, `IdentityRebuildCompliance` failing intermittently. Delaying `FisherProjectionBatch.AfterCommitAsync`
+by 500 ms turns the race deterministic: on 3.20.0 ten of the suite's 18 facts fail, refused as
+`ShardHasNeverCommitted`, and on 3.20.1 all 18 pass.
+No API change and no new suite.
 
 ## JasperFx 3.20.0: the CritterWatch 2.0 diagnostics (fisher#705–#710) and rebuild storage (fisher#708)
 
@@ -1515,7 +1526,7 @@ Three of the seven turned up a real defect or a wrong premise, which is the usef
 
 ## Where we are against the compliance suites
 
-`JasperFx.Events.ComplianceTests` 3.20.0 ships 81 suites; Fisher enrolls **79 of them, 1063 tests**.
+`JasperFx.Events.ComplianceTests` 3.20.1 ships 81 suites; Fisher enrolls **79 of them, 1063 tests**.
 Fisher passes **1063 of them, across all
 79 suites**. Every suite compiles; every one is also subclassed and running. The five that did not
 pass on the 2.65.0 pin were the upstream ones described at the top of this file, and 2.66.0 closed
