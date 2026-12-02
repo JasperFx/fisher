@@ -81,9 +81,9 @@ internal sealed class OwnedConnectionLifetime : IConnectionLifetime
     ///     <para>
     ///         Unconditional rather than gated on this session having opened a transaction: the
     ///         condition is that the wrapper has <em>lost track</em>, so anything the session believes
-    ///         about its own transactions is exactly the thing that cannot be trusted here. It costs one
-    ///         in-process statement per session, which is not measurable against the connection's own
-    ///         open and close.
+    ///         about its own transactions is exactly the thing that cannot be trusted here. On a clean
+    ///         connection it costs one call to <c>sqlite3_get_autocommit</c> and no statement; the
+    ///         <c>ROLLBACK</c> runs only when SQLite says a transaction is open (fisher#714).
     ///     </para>
     /// </remarks>
     public async ValueTask DisposeAsync()
