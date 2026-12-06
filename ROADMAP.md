@@ -3,7 +3,7 @@
 Where Fisher is, what comes next, and why in this order. See [CLAUDE.md](CLAUDE.md) for
 architecture and the SQLite-specific decisions.
 
-Status: **five open issues: two for 2.1, and three filed since 2.0.0-rc.5 (#727, #736, #737).** Since 2.0.0-rc.5, main compiles the
+Status: **five open issues: two for 2.1, and three filed since 2.0.0-rc.5 (#727, #736, #739).** Since 2.0.0-rc.5, main compiles the
 `net11.0` assemblies without runtime-async unless a build opts in with `-p:FisherRuntimeAsync=true`, matching JasperFx
 and Marten: crossgen2 (ReadyToRun) crashes on some runtime-async code
 ([dotnet/runtime#137734](https://github.com/dotnet/runtime/issues/137734)), and
@@ -469,7 +469,8 @@ name Marten 10 and Polecat 6 use, beside `[DeletedAtMetadata]` ([#734](https://g
 The shared-file tenancy guard now compares the file a connection string opens rather than its text
 ([#726](https://github.com/JasperFx/fisher/issues/726)), and holds a dynamic tenancy to the same rules, at startup for
 the tenants a source already knows and at every registration after that
-([#733](https://github.com/JasperFx/fisher/issues/733)).
+([#733](https://github.com/JasperFx/fisher/issues/733)), and gives runtime tenants sharing a file one database between
+them, as configured tenants have ([#737](https://github.com/JasperFx/fisher/issues/737)).
 
 <!-- open-issues -->
 <!-- Everything open goes in here and nothing that is closed, because scripts/check_roadmap_status.py
@@ -478,8 +479,9 @@ the tenants a source already knows and at every registration after that
 
 What is left is two items for 2.1, the runtime-async re-evaluation, and two GA items found on 12/6.
 
-[#737](https://github.com/JasperFx/fisher/issues/737) (2.0): two runtime tenants sharing one file in a conjoined store
-still get a `FisherDatabase` each, where #252 gives the static tenancy one per file. Found while fixing #733.
+[#739](https://github.com/JasperFx/fisher/issues/739) (2.0): two test classes call the forbidden process-wide
+`SqliteConnection.ClearAllPools()` in `Dispose()`, which can empty `pooled_connection_release`'s pools mid-test. Found
+while fixing #737.
 
 [#736](https://github.com/JasperFx/fisher/issues/736) (2.0): use the shared JasperFx `ProjectionLagHealthCheck` in
 `AddFisherAsyncDaemonHealthCheck` (jasperfx#1359).
