@@ -3,7 +3,7 @@
 Where Fisher is, what comes next, and why in this order. See [CLAUDE.md](CLAUDE.md) for
 architecture and the SQLite-specific decisions.
 
-Status: **four open issues: two for 2.1, and two filed since 2.0.0-rc.5 (#727, #736).** Since 2.0.0-rc.5, main compiles the
+Status: **three open issues: two for 2.1, and one filed since 2.0.0-rc.5 (#727).** Since 2.0.0-rc.5, main compiles the
 `net11.0` assemblies without runtime-async unless a build opts in with `-p:FisherRuntimeAsync=true`, matching JasperFx
 and Marten: crossgen2 (ReadyToRun) crashes on some runtime-async code
 ([dotnet/runtime#137734](https://github.com/dotnet/runtime/issues/137734)), and
@@ -470,17 +470,17 @@ The shared-file tenancy guard now compares the file a connection string opens ra
 ([#726](https://github.com/JasperFx/fisher/issues/726)), and holds a dynamic tenancy to the same rules, at startup for
 the tenants a source already knows and at every registration after that
 ([#733](https://github.com/JasperFx/fisher/issues/733)), and gives runtime tenants sharing a file one database between
-them, as configured tenants have ([#737](https://github.com/JasperFx/fisher/issues/737)).
+them, as configured tenants have ([#737](https://github.com/JasperFx/fisher/issues/737)). `AddFisherAsyncDaemonHealthCheck`
+now registers the projection-lag health check JasperFx 3.22.0 shares with Marten and Polecat
+(`ProjectionLagHealthCheck`, jasperfx#1359), keeping its names, tags and public types, and
+`ProjectionLagHealthCheckCompliance` is enrolled ([#736](https://github.com/JasperFx/fisher/issues/736)).
 
 <!-- open-issues -->
 <!-- Everything open goes in here and nothing that is closed, because scripts/check_roadmap_status.py
      holds this region to the real set at release prep (fisher#265). What a release FINISHED belongs
      in the Status block too — just outside these markers. -->
 
-What is left is two items for 2.1, the runtime-async re-evaluation, and one GA item found on 12/6.
-
-[#736](https://github.com/JasperFx/fisher/issues/736) (2.0): use the shared JasperFx `ProjectionLagHealthCheck` in
-`AddFisherAsyncDaemonHealthCheck` (jasperfx#1359).
+What is left is two items for 2.1 and the runtime-async re-evaluation.
 
 [#727](https://github.com/JasperFx/fisher/issues/727): turn runtime-async back on for the `net11.0` assemblies once a
 .NET 11 servicing release fixes the crossgen2 crash (dotnet/runtime#137734), together with JasperFx, Marten, Polecat and
@@ -967,7 +967,7 @@ Test counts keep understating the suites that matter. `AsyncDaemonCompliance` is
 the whole daemon; `FlatTableProjectionCompliance` is eight that demand an upsert generator, a
 migration hook and rebuild teardown.
 
-Being green on all eighty-two is not the same as being feature-complete against Marten. The suites
+Being green on all eighty-three is not the same as being feature-complete against Marten. The suites
 cover what is portable across stores; the deliberate gaps listed in HANDOFF.md are still gaps.
 
 ## Filed follow-ups

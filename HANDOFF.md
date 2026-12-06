@@ -12,11 +12,32 @@ equivalent for and never will.
 [CLAUDE.md](CLAUDE.md) has the architecture and the SQLite traps. This document is the compliance
 scoreboard and the things that are true right now but not obvious from either.
 
-**4633 tests green on net10.0 and 4660 on net11.0** — 4549 (net10.0) / 4576 (net11.0) in `Fisher.Tests`, 52 in
-`Fisher.AspNetCore.Tests` and 32 in `Fisher.EntityFrameworkCore.Tests`. 1094 of
-them are shared cross-store compliance tests — 850 event sourcing and 244 document.
+**4639 tests green on net10.0 and 4666 on net11.0** — 4555 (net10.0) / 4582 (net11.0) in `Fisher.Tests`, 52 in
+`Fisher.AspNetCore.Tests` and 32 in `Fisher.EntityFrameworkCore.Tests`. 1100 of
+them are shared cross-store compliance tests — 856 event sourcing and 244 document.
 The 27 tests only net11.0 runs are `Fisher.Tests.Unions`: C# 15 union types compile there alone.
-On JasperFx **3.21.2** / Weasel **10.0.0**, and the .NET 11 GA (11.0.0) Microsoft packages on net11.0.
+On JasperFx **3.22.0** / Weasel **10.0.0**, and the .NET 11 GA (11.0.0) Microsoft packages on net11.0.
+
+## JasperFx 3.22.0: the shared projection-lag health check (fisher#736)
+
+`AddFisherAsyncDaemonHealthCheck()` / `AddFisherAsyncDaemonHealthCheck<T>()` now register JasperFx's
+`ProjectionLagHealthCheck` (jasperfx#1359 / #1360), the check Marten, Polecat and Fisher used to carry three copies of
+(see fisher#728 below). Fisher's copy of the logic is gone.
+
+- **The registration is `ProjectionLagHealthCheck.CreateRegistration<T>`**, so each registration has its own tracker,
+  as a second single-file store needs. Names and tags are unchanged: `AsyncDaemonHealthCheck`,
+  `AsyncDaemonHealthCheckNameFor<T>()` (`ProjectionLagHealthCheck.NameFor`, the same string), `Fisher`, `AsyncDaemon`
+  and the store type name on the generic overload.
+- **The databases go through the token-taking function**, so the `DynamicTenancy.RefreshAsync` call and
+  `Tenancy.AllDatabases()` are kept, and the check still works on an ancillary store's proxy.
+- **The public nested types stay, as thin adapters**, so the API does not move between rc and GA:
+  `AsyncDaemonHealthCheckSettings` derives from `ProjectionLagHealthCheckSettings`, `ProjectionStateTracker` from
+  `ProjectionLagTracker` (`LastProjectionsChecks` is `LaggingShards`), and `AsyncDaemonHealthCheck` from
+  `ProjectionLagHealthCheck`. All three are still sealed. The non-generic overload still registers the settings,
+  `TimeProvider.System` and `ProjectionStateTracker`, but the check times its shards with its registration's tracker.
+- **`ProjectionLagHealthCheckCompliance` is enrolled**, 6 of 6 green. `FisherComplianceFixture`'s registration calls
+  `AddFisherAsyncDaemonHealthCheck` itself and reads it back from `HealthCheckServiceOptions`, which is why
+  `Fisher.Tests` now references `Fisher.AspNetCore`.
 
 ## One database per file under dynamic tenancy (fisher#737)
 
@@ -77,9 +98,9 @@ obsolete. Tests: `dynamic_tenancy_shared_file_guard`, `soft_deleted_at_metadata_
 sequence that long, counted from the first check that saw it lagging there. Same descriptions, no result `Data`, as
 in Marten.
 
-- **Store-neutral logic, copied.** It needs only `ProjectionGraph.All`, `ShardName` and
-  `IEventDatabase.AllProjectionProgress`, so Marten, Polecat (polecat#1190) and Fisher now carry the same code. A lift
-  into JasperFx.Events would retire all three copies.
+- **Store-neutral logic.** It needs only `ProjectionGraph.All`, `ShardName` and
+  `IEventDatabase.AllProjectionProgress`, so Marten, Polecat (polecat#1190) and Fisher carried the same code. It now
+  lives in JasperFx.Events as `ProjectionLagHealthCheck` (fisher#736, above).
 - **Databases through `Tenancy.AllDatabases()`**, refreshing a `DynamicTenancy` first, as the high-water check does:
   a marker store arrives as a `DispatchProxy`, which is not an `IEventStore`. Database per tenant is checked file by
   file (`every_tenant_database_is_checked`).
@@ -1632,11 +1653,14 @@ Three of the seven turned up a real defect or a wrong premise, which is the usef
 
 ## Where we are against the compliance suites
 
-`JasperFx.Events.ComplianceTests` 3.21.2 ships 84 suites; Fisher enrolls **82 of them, 1094 tests**.
-Fisher passes **1094 of them, across all
-82 suites**. Every suite compiles; every one is also subclassed and running. The five that did not
+`JasperFx.Events.ComplianceTests` 3.22.0 ships 85 suites; Fisher enrolls **83 of them, 1100 tests**.
+Fisher passes **1100 of them, across all
+83 suites**. Every suite compiles; every one is also subclassed and running. The five that did not
 pass on the 2.65.0 pin were the upstream ones described at the top of this file, and 2.66.0 closed
 all five.
+
+**3.22.0 added `ProjectionLagHealthCheckCompliance`, 6 tests** (jasperfx#1359), which Fisher enrolls with the
+registration `AddFisherAsyncDaemonHealthCheck` builds. See "JasperFx 3.22.0" at the top of this file.
 
 **3.21.1 added four facts to `DcbTagQueryAndConsistencyCompliance`** (jasperfx#1349 / #1350): two for tag type
 discovery and two for tag reads through a query session. See "JasperFx 3.21.1" at the top of this file.
@@ -1800,9 +1824,9 @@ naming.
 **Green on all fifty-nine is not the same as feature-complete.** The suites cover what is portable
 across stores; "Deliberate gaps" below is still the honest list of what Fisher does not do.
 
-### Green — 82 suites, 1094 tests
+### Green — 83 suites, 1100 tests
 
-Event sourcing — 67 suites, 850 tests:
+Event sourcing — 68 suites, 856 tests:
 
 | Suite | Tests |
 |---|---|
@@ -1837,6 +1861,7 @@ Event sourcing — 67 suites, 850 tests:
 | `FetchLatestCompliance` | 12 |
 | `PendingEventAgeCompliance` | 12 |
 | `EventRangeCountCompliance` | 12 |
+| `ProjectionLagHealthCheckCompliance` | 6 |
 | `TagValueListingCompliance` | 20 |
 | `EventTagReadCompliance` | 10 |
 | `SingleStreamRebuildCompliance` | 12 |

@@ -31,6 +31,9 @@
     <ItemGroup>
         <ProjectReference Include="..\Fisher.TestUtils\Fisher.TestUtils.csproj" />
         <ProjectReference Include="..\Fisher\Fisher.csproj" />
+        <!-- fisher#736: FisherComplianceFixture builds the projection-lag health check registration through
+             AddFisherAsyncDaemonHealthCheck itself, for ProjectionLagHealthCheckCompliance. -->
+        <ProjectReference Include="..\Fisher.AspNetCore\Fisher.AspNetCore.csproj" />
         <PackageReference Include="JasperFx.Events.SourceGenerator" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
         <!-- Source-only: every suite compiles into this assembly, so the aggregate source generator
              above binds Fisher's session types. See Compliance/ for the enrollments.

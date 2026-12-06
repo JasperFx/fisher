@@ -1,3 +1,4 @@
+using Fisher.AspNetCore.Daemon;
 using Fisher.Events;
 using Fisher.Projections;
 using JasperFx;
@@ -7,7 +8,9 @@ using JasperFx.Events.Daemon;
 using JasperFx.Events.Projections;
 using JasperFx.Events.Tags;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 
 namespace Fisher.Tests.Compliance;
 
@@ -636,6 +639,27 @@ public class FisherComplianceFixture : EventStoreComplianceFixture<IDocumentSess
     ///     <c>FisherDatabase.CountEventsInRangesAsync</c>.
     /// </remarks>
     public override bool SupportsEventRangeCounts => true;
+
+    /// <summary>
+    ///     fisher#736 / jasperfx#1359 — <c>AddFisherAsyncDaemonHealthCheck</c> registers the shared
+    ///     <see cref="ProjectionLagHealthCheck" />.
+    /// </summary>
+    public override bool SupportsProjectionLagHealthCheck => true;
+
+    /// <summary>
+    ///     fisher#736 / jasperfx#1359 — the registration <c>AddFisherAsyncDaemonHealthCheck</c> itself adds, read back
+    ///     from the health check options, so the suite runs exactly what an application registers. Each call is a new
+    ///     registration with its own tracker.
+    /// </summary>
+    public override HealthCheckRegistration ProjectionLagHealthCheckRegistration(
+        ProjectionLagHealthCheckSettings settings)
+    {
+        var services = new ServiceCollection();
+        services.AddHealthChecks().AddFisherAsyncDaemonHealthCheck(settings.MaxEventLag, settings.MaxSameLagTime);
+
+        using var provider = services.BuildServiceProvider();
+        return provider.GetRequiredService<IOptions<HealthCheckServiceOptions>>().Value.Registrations.Single();
+    }
 
     /// <summary>
     ///     fisher#706 / jasperfx#1316 — a failed boundary says where it moved: the first event past what it read (its
