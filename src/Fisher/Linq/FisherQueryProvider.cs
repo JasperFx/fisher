@@ -537,9 +537,14 @@ public partial class FisherQueryProvider : IQueryProvider
                 for (var i = 0; i < keys.Length; i++)
                 {
                     var ordinal = fields.Length + i;
+                    // fisher#717: a timestamp key is ordered by its strftime() text, so the cursor carries that
+                    // text as read. Coerced to a DateTime and rendered back it was another spelling of the same
+                    // instant, which `k = v` never matched, so the rows tied on the boundary were skipped.
                     read[i] = reader.IsDBNull(ordinal)
                         ? null
-                        : CoerceTo(reader.GetValue(ordinal), parser.OrderByMembers[i]!.MemberType);
+                        : parser.OrderByMembers[i] is TimestampMember
+                            ? reader.GetString(ordinal)
+                            : CoerceTo(reader.GetValue(ordinal), parser.OrderByMembers[i]!.MemberType);
                 }
 
                 return read;

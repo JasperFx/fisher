@@ -48,7 +48,7 @@ An event can get its tags from three places. Fisher applies them in this order, 
 3. Tag rules, in the order they were registered.
 
 A source never adds a tag type that an earlier source already put on the event, so an explicit `WithTag()` always wins.
-This is JasperFx's shared `EventRegistry.ApplyEventTags()`, so Marten and Polecat tag events the same way.
+This is JasperFx's shared `EventRegistry.ApplyEventTags()`, which Marten 10 applies too.
 
 ::: warning
 A tag of a type that was never registered is **refused when the event is appended**, whichever source it came from, with
