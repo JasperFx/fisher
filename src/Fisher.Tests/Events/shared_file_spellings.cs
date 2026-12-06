@@ -22,7 +22,8 @@ public class shared_file_spellings : IDisposable
 
     public void Dispose()
     {
-        SqliteConnection.ClearAllPools();
+        // Never SqliteConnection.ClearAllPools() here (CLAUDE.md, fisher#739): it disposes other test classes'
+        // pooled connections. A file still held open just leaves its temp directory behind
         try
         {
             Directory.Delete(_directory, recursive: true);

@@ -37,7 +37,8 @@ public class dynamic_tenancy_shared_file_guard : IDisposable
 
     public void Dispose()
     {
-        SqliteConnection.ClearAllPools();
+        // Never SqliteConnection.ClearAllPools() here (CLAUDE.md, fisher#739): it disposes other test classes'
+        // pooled connections. A file still held open just leaves its temp directory behind
         try
         {
             Directory.Delete(_directory, recursive: true);
