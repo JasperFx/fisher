@@ -52,6 +52,7 @@ part of a query in memory to make up for a shape it cannot translate: it throws,
 | :--- | :--- |
 | `==`, `!=`, `>`, `>=`, `<`, `<=`, `&&`, `\|\|` and `!` on members and members of members | [Comparisons](/documents/querying/linq/operators#comparisons) |
 | Comparing two members, `x.Price < x.Cost` | [Comparisons](/documents/querying/linq/operators#comparisons) |
+| `CompareTo()` compared with 0, `x.Id.CompareTo(cursor) > 0`, on any member a comparison works on, strings, Guids and strong-typed ids included | [CompareTo()](/documents/querying/linq/operators#compareto) |
 | `+`, `-` and `%` inside a predicate, `x.Number % 2 == 0` | [Comparisons](/documents/querying/linq/operators#comparisons) |
 | `== null`, `!= null`, `Nullable<T>.Value`, and the `Year`/`Month`/`Day`/`Hour`/`Minute`/`Second` of a date | [Nullable members and date parts](/documents/querying/linq/operators#nullable-members-and-date-parts) |
 | A local collection, `ids.Contains(x.Id)`, and `IsOneOf()` / `In()` | [Collections](/documents/querying/linq/operators#collections) |

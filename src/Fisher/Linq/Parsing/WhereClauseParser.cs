@@ -166,6 +166,13 @@ internal class WhereClauseParser
 
     private ISqlFragment ParseComparison(BinaryExpression binary, string op)
     {
+        // fisher#730: x.Member.CompareTo(value) op 0, or 0 op x.Member.CompareTo(value), as Marten 10 reads it
+        if (TryParseCompareTo(binary.Left, binary.Right, op, binary, out var compareTo)
+            || TryParseCompareTo(binary.Right, binary.Left, ReverseOperator(op), binary, out compareTo))
+        {
+            return compareTo!;
+        }
+
         // x.A < x.B: both sides read the row, so neither is a value to bind (fisher#595).
         if (ReferencesFreeParameter(binary.Left) && ReferencesFreeParameter(binary.Right))
         {
@@ -230,6 +237,109 @@ internal class WhereClauseParser
         }
 
         throw new BadLinqExpressionException($"Cannot translate the comparison '{binary}' to SQL. " + Alternatives);
+    }
+
+    /// <summary>
+    ///     fisher#730, parity with Marten 10 (marten#4920, marten#5816): <c>a.CompareTo(b) op 0</c> is
+    ///     <c>a op b</c>, whichever of <c>a</c> and <c>b</c> reads the document. It is how a range is written over
+    ///     a type C# gives no <c>&lt;</c> operator, a <see cref="Guid" />, a string or a strong-typed id, as in
+    ///     keyset paging with <c>x.Id.CompareTo(cursor) &gt; 0</c>.
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         Where C# has the operator, the call becomes that comparison and is parsed as one, so it gets
+    ///         every rule a written-out comparison gets: decimals compared exactly, floats in single precision,
+    ///         a string-stored enum refused a range, two members compared as two locators.
+    ///     </para>
+    ///     <para>
+    ///         Where it has not, a member is compared with a value, the comparison SQLite makes: a string by
+    ///         its bytes (ordinal), a <see cref="Guid" /> by its stored text, the order <c>OrderBy()</c> gives
+    ///         both. Two members of such a type are refused a range, as a written-out comparison of them is.
+    ///         Anything but the constant 0 on the other side of the call is refused.
+    ///     </para>
+    /// </remarks>
+    private bool TryParseCompareTo(Expression callSide, Expression otherSide, string op, BinaryExpression source,
+        out ISqlFragment? fragment)
+    {
+        fragment = null;
+
+        if (StripConvert(callSide) is not MethodCallExpression
+            {
+                Method.Name: nameof(IComparable.CompareTo), Object: not null, Arguments.Count: 1
+            } call
+            || call.Method.ReturnType != typeof(int)
+            || !ReferencesFreeParameter(call))
+        {
+            return false;
+        }
+
+        if (ReferencesFreeParameter(otherSide) || ExtractValue(otherSide) is not 0)
+        {
+            throw new BadLinqExpressionException(
+                $"Cannot translate '{source}' to SQL: CompareTo() translates only when it is compared with the "
+                + "constant 0, as in x.Number.CompareTo(10) > 0 or x.Id.CompareTo(cursor) <= 0. " + Alternatives);
+        }
+
+        var left = call.Object;
+        var right = call.Arguments[0];
+
+        if (TryMakeComparison(left, right, op, out var comparison))
+        {
+            fragment = ParseComparison(comparison!, op);
+            return true;
+        }
+
+        if (ReferencesFreeParameter(left) && ReferencesFreeParameter(right))
+        {
+            throw RefuseMemberComparison(source,
+                $"'{left}' and '{right}' are {StripConvert(left).Type.Name} values, which C# gives no '{op}' "
+                + "operator and Fisher does not range-compare with each other");
+        }
+
+        if (TryParseMethodTransform(left, right, op, out fragment)
+            || TryParseMethodTransform(right, left, ReverseOperator(op), out fragment))
+        {
+            return true;
+        }
+
+        if (TryResolveMemberAndValue(left, right, out var member, out var value))
+        {
+            fragment = BuildComparisonFilter(member!, value, op, !ReadsAUnionCase(left));
+            return true;
+        }
+
+        if (TryResolveMemberAndValue(right, left, out member, out value))
+        {
+            fragment = BuildComparisonFilter(member!, value, ReverseOperator(op), !ReadsAUnionCase(right));
+            return true;
+        }
+
+        throw new BadLinqExpressionException($"Cannot translate the comparison '{source}' to SQL. " + Alternatives);
+    }
+
+    /// <summary>
+    ///     <paramref name="left" /> <paramref name="op" /> <paramref name="right" /> as C# would write it, when C#
+    ///     has that operator for their types.
+    /// </summary>
+    private static bool TryMakeComparison(Expression left, Expression right, string op,
+        out BinaryExpression? comparison)
+    {
+        comparison = null;
+        if (left.Type != right.Type)
+        {
+            return false;
+        }
+
+        try
+        {
+            comparison = Expression.MakeBinary(ExpressionTypeOf(op), left, right);
+            return true;
+        }
+        catch (InvalidOperationException)
+        {
+            // No such operator: a Guid, a string or a value type range, or an enum
+            return false;
+        }
     }
 
     /// <summary>

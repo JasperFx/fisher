@@ -39,6 +39,31 @@ holds `0.3`.
 
 A second `OrderBy` re-sorts, as LINQ's does: `OrderBy(x => x.A).OrderBy(x => x.B)` orders by `B`, then `A`.
 
+## CompareTo()
+
+`CompareTo()` compared with 0 is a plain comparison, as in Marten 10. It is how you write a range over a type
+C# gives no `<` or `>` operator, a `Guid`, a string or a strong-typed id, so it is how keyset paging over an
+id reads:
+
+```cs
+.Where(x => x.Number.CompareTo(10) <= 0)          // x.Number <= 10
+.Where(x => 0 < x.Name.CompareTo("m"))            // the call on either side of the operator
+.Where(x => 10.CompareTo(x.Number) > 0)           // the document on either side of the call
+.Where(x => x.Id.CompareTo(cursor) > 0)           // keyset paging over a strong-typed id
+.Where(x => x.CustomerId.CompareTo((object)guid) < 0)   // a wrapper through its inner value
+```
+
+All six operators work. Where C# has the operator for the type, the call is parsed as that comparison and
+gets every rule above: decimals exact, floats in single precision, two members as two columns. A string
+compares by its bytes, which is ordinal, and a `Guid` by its stored text. Both are the order `OrderBy()`
+gives the same member, and for a `Guid` that is not .NET's `Guid.CompareTo()` order.
+
+Refused by name: anything but the constant 0 on the other side, `x.Number.CompareTo(10) > 1`. Also refused:
+
+- a `CompareTo()` used as a value, as in `x.Number.CompareTo(10) + 1 > 0`;
+- a range between two strings or two Guids of the row, as with a written-out comparison;
+- a range over a string-stored enum, as with a written-out comparison.
+
 ## Indexing into arrays and lists
 
 An index into an array or a list on the document works in `Where` and `OrderBy`, including jagged arrays and
@@ -532,6 +557,7 @@ rather than through a slow query:
 - A second `Select`
 - After a join: keyset paging, JSON reads, and `Select` / `GroupBy` / `Distinct` / `DistinctBy`
 - Ordering or range-comparing a string-stored enum
+- `CompareTo()` against anything but the constant 0 — see [CompareTo()](#compareto)
 - Inside a collection predicate: outer-scope references, member access on scalar elements, and bare
   element comparisons — see [Collections](#collections)
 - A soft-delete or tenancy operator against a type that has no such column

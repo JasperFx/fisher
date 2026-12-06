@@ -8,7 +8,7 @@ opts.Schema.For<Catch>()
     .Index(x => x.Landed)           // expression index only — no column at all
     .UniqueIndex(x => x.Tag);
 ```
-<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Documentation/document_samples.cs#L166-L171' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_documents_duplicate_and_index' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Documentation/document_samples.cs#L178-L183' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_documents_duplicate_and_index' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 A composite index over several members, in the order given:
@@ -19,7 +19,7 @@ A composite index over several members, in the order given:
 opts.Schema.For<Catch>()
     .Index([x => (object?)x.Species, x => (object?)x.Landed]);
 ```
-<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Documentation/document_samples.cs#L173-L176' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_documents_composite_index' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Documentation/document_samples.cs#L185-L188' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_documents_composite_index' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 ```cs

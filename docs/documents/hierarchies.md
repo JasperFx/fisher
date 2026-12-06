@@ -21,7 +21,7 @@ public class Truck : Vehicle
     public decimal PayloadTonnes { get; set; }
 }
 ```
-<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Documentation/document_samples.cs#L97-L113' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_documents_hierarchy' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Documentation/document_samples.cs#L109-L125' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_documents_hierarchy' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 <!-- snippet: sample_documents_add_subclass -->
@@ -31,7 +31,7 @@ opts.Schema.For<Vehicle>()
     .AddSubClass<Car>()
     .AddSubClass<Truck>("lorry");     // an explicit alias
 ```
-<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Documentation/document_samples.cs#L198-L202' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_documents_add_subclass' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Documentation/document_samples.cs#L210-L214' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_documents_add_subclass' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 Or sweep an assembly:
@@ -41,7 +41,7 @@ Or sweep an assembly:
 ```cs
 opts.Schema.For<Vehicle>().AddSubClassHierarchy();
 ```
-<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Documentation/document_samples.cs#L204-L206' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_documents_add_subclass_hierarchy' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Documentation/document_samples.cs#L216-L218' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_documents_add_subclass_hierarchy' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 ```cs
@@ -115,7 +115,7 @@ where a document load has one right answer.
 ```cs
 opts.Schema.For<Vehicle>().AddSubClassHierarchy();
 ```
-<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Documentation/document_samples.cs#L204-L206' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_documents_add_subclass_hierarchy' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Documentation/document_samples.cs#L216-L218' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_documents_add_subclass_hierarchy' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 An overload takes the assembly to sweep, where the no-argument form uses the calling one.
