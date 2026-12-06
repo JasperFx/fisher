@@ -795,3 +795,16 @@ public class dcb_tag_attribute_compliance
 /// </summary>
 public class dcb_identity_from_tag_compliance
     : DcbIdentityFromTagCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>;
+
+/*
+ * fisher#736 — the shared projection-lag health check (JasperFx 3.22.0, jasperfx#1359 / #1360).
+ * AddFisherAsyncDaemonHealthCheck registers JasperFx's ProjectionLagHealthCheck, with the databases listed through the
+ * tenancy after a dynamic tenancy refresh.
+ */
+
+/// <summary>
+///     jasperfx#1359. Healthy while caught up, unhealthy at the lag, the <c>maxSameLagTime</c> clock, and one tracker
+///     per registration. Fisher's own overloads, names and tags stay in Fisher.AspNetCore.Tests.
+/// </summary>
+public class projection_lag_health_check_compliance
+    : ProjectionLagHealthCheckCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>;
