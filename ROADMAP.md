@@ -3,7 +3,7 @@
 Where Fisher is, what comes next, and why in this order. See [CLAUDE.md](CLAUDE.md) for
 architecture and the SQLite-specific decisions.
 
-Status: **four open issues: two for 2.1, and two filed since 2.0.0-rc.5.** Since 2.0.0-rc.5, main compiles the
+Status: **seven open issues: two for 2.1, and five filed since 2.0.0-rc.5 (#726, #727, #728, #730, #731).** Since 2.0.0-rc.5, main compiles the
 `net11.0` assemblies without runtime-async unless a build opts in with `-p:FisherRuntimeAsync=true`, matching JasperFx
 and Marten: crossgen2 (ReadyToRun) crashes on some runtime-async code
 ([dotnet/runtime#137734](https://github.com/dotnet/runtime/issues/137734)), and
@@ -467,13 +467,23 @@ lock until the commit (#689).
      holds this region to the real set at release prep (fisher#265). What a release FINISHED belongs
      in the Status block too — just outside these markers. -->
 
-What is left is two items for 2.1, the runtime-async re-evaluation, and one tenancy bug not yet scheduled.
+What is left is two items for 2.1, the runtime-async re-evaluation, and four GA items filed on 12/6 from the sweep of
+Marten changes and a tenancy bug report.
+
+[#728](https://github.com/JasperFx/fisher/issues/728): the projection-lag health check, `AddFisherAsyncDaemonHealthCheck`,
+at parity with Marten's `AddMartenAsyncDaemonHealthCheck` (2.0).
+
+[#730](https://github.com/JasperFx/fisher/issues/730): translate `CompareTo` in LINQ on value-type and strong-typed
+members, as Marten 10 does (2.0).
+
+[#731](https://github.com/JasperFx/fisher/issues/731): `[SoftDeletedMetadata]` as an equal alternative to
+`[IsSoftDeletedMetadata]`, the name Marten 10 uses (2.0).
 
 [#727](https://github.com/JasperFx/fisher/issues/727): turn runtime-async back on for the `net11.0` assemblies once a
 .NET 11 servicing release fixes the crossgen2 crash (dotnet/runtime#137734), together with JasperFx, Marten, Polecat and
 Wolverine rather than in Fisher alone.
 
-[#726](https://github.com/JasperFx/fisher/issues/726): the shared-file tenancy guard (#257) compares connection-string
+[#726](https://github.com/JasperFx/fisher/issues/726) (2.0): the shared-file tenancy guard (#257) compares connection-string
 text, so two tenants whose connection strings name one SQLite file differently get past it.
 
 [#643](https://github.com/JasperFx/fisher/issues/643): the projection backfill seam JasperFx 3.7.0 added to
