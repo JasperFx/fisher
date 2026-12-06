@@ -1117,6 +1117,50 @@ public class EventStoreOptions : IEventStoreInstrumentation
         => EventGraph!.RegisterTagType(unwrapper, tableSuffix);
 
     /// <summary>
+    ///     Derive a DCB tag from an event's own data, wherever the event is built (fisher#716, jasperfx#1343).
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         Applies to ordinary appends, <c>StartStream</c>, boundary appends and aggregate handlers alike.
+    ///         A rule declared on a base type or interface reaches every event assignable to it, and several
+    ///         rules may contribute different tag types to one event. Return <c>null</c> to leave the event
+    ///         untagged.
+    ///     </para>
+    ///     <para>
+    ///         A tag type already on the event is left alone, so a rule never fights an explicit
+    ///         <c>WithTag</c> or a <c>[DcbTag]</c> member. The tag type a rule produces must be registered
+    ///         with <see cref="RegisterTagType{TTag}(string)" />; an unregistered one is refused when the event
+    ///         is built. Forwarded to JasperFx's <see cref="JasperFx.Events.EventRegistry.TagWith{TEvent}" />,
+    ///         the same rules Marten and Polecat apply.
+    ///     </para>
+    /// </remarks>
+    public EventStoreOptions TagWith<TEvent>(Func<TEvent, object?> rule) where TEvent : notnull
+    {
+        EventGraph!.TagWith(rule);
+        return this;
+    }
+
+    /// <summary>
+    ///     Derive every DCB tag an event carries from one store-wide rule (fisher#716, jasperfx#1343). Return
+    ///     null or an empty sequence to add nothing.
+    /// </summary>
+    /// <remarks>
+    ///     Runs after the <see cref="TagWith{TEvent}" /> rules registered before it, in registration order,
+    ///     with the same rule for a tag type already on the event. Forwarded to JasperFx's
+    ///     <see cref="JasperFx.Events.EventRegistry.TagEventsBy" />.
+    /// </remarks>
+    public EventStoreOptions TagEventsBy(Func<object, IEnumerable<object>?> tagger)
+    {
+        EventGraph!.TagEventsBy(tagger);
+        return this;
+    }
+
+    /// <summary>
+    ///     The registered tag rules. See <see cref="TagWith{TEvent}" /> and <see cref="TagEventsBy" />.
+    /// </summary>
+    public IReadOnlyList<JasperFx.Events.Tags.IEventTagRule> TagRules => EventGraph!.TagRules;
+
+    /// <summary>
     ///     Register a transform that a stored-event rewrite (<see cref="JasperFx.Events.EventRewriteDefinition" />)
     ///     can name, to change events read as <typeparamref name="T" /> before the rewrite writes them back
     ///     (jasperfx#1215).

@@ -8,18 +8,16 @@ namespace Fisher.Tests.Compliance;
  * Fisher's session pair through FisherComplianceFixture. Marten and Polecat enroll the same way, so
  * these tests cannot drift between the products.
  *
- * Suites were added one at a time as Fisher grew into them, and seventy-nine are enrolled from
- * JasperFx.Events.ComplianceTests 3.20.1, which itself ships eighty-one concrete suites. The two left out are
+ * Suites were added one at a time as Fisher grew into them, and eighty-two are enrolled from
+ * JasperFx.Events.ComplianceTests 3.21.0, which itself ships eighty-four concrete suites. The two left out are
  * excused in compliance_suite_inventory: BackfillCompliance (3.7.0) until the backfill half of fisher#643, and
  * CompositeKeepUnchangedMembersCompliance (3.15.1, jasperfx#684) until fisher#109. MultiDatabaseExplorerCompliance is one file holding two arms.
  *
- * Three of the ten suites this wave adds are enrolled and gated off rather than green, each for a
- * reason recorded at the flag on FisherComplianceFixture rather than here:
- * DcbHasTagLinqCompliance and AggregateToLinqOperatorCompliance / AggregateToManyCompliance all
- * terminate a QueryAllRawEvents() IQueryable<IEvent> that Fisher does not have and would need a
- * second LINQ provider to grow, since Fisher's is built over document storage. Fisher answers the
- * same questions through QueryEventsAsync, AssignTagWhere and AggregateByTagsAsync, all of which are
- * covered by suites that are enrolled and green.
+ * Two suites are enrolled and gated off rather than green, each for a reason recorded at the flag on
+ * FisherComplianceFixture rather than here: AggregateToLinqOperatorCompliance / AggregateToManyCompliance
+ * terminate a QueryAllRawEvents() IQueryable<IEvent> on the session. Fisher answers the same questions
+ * through AggregateStreamAsync and AggregateByTagsAsync, both covered by suites that are enrolled and
+ * green. DcbHasTagLinqCompliance was the third until fisher#716 gave the HasTag marker a parser.
  *
  * Through 2.x one shipped suite was not enrolled: SingleTenantedEventSlicingCompliance, whose
  * precondition (events whose tenant ids disagree on a single-tenanted store, jasperfx#727) Fisher
@@ -369,10 +367,12 @@ public class stream_query_plan_compliance
     : StreamQueryPlanCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>;
 
 /*
- * jasperfx#755 and jasperfx#754 — the three suites Fisher enrolls and GATES OFF, each declining a
- * LINQ surface rather than a behaviour.
+ * jasperfx#755 and jasperfx#754. DcbHasTagLinqCompliance is green since fisher#716: Fisher's HasTag marker
+ * renders the tag sub-select inside the predicate QueryEventsAsync, AssignTagWhere and QueryRawEvents()
+ * already translate. The two aggregate suites below stay enrolled and GATED OFF, declining a LINQ surface
+ * rather than a behaviour.
  *
- * All three terminate a cross-stream `QueryAllRawEvents()` returning IQueryable<IEvent>, which
+ * Both terminate a cross-stream `QueryAllRawEvents()` returning IQueryable<IEvent>, which
  * Fisher does not have: its LINQ provider is built over document storage — statements, selectors and
  * member factories all resolve against a fi_doc_* table — so an event queryable would be a parallel
  * provider serving one caller. That is why EventOperations.QueryEventsAsync takes a predicate, and
@@ -767,3 +767,31 @@ public class multi_stream_parked_identity_compliance
 
 public class aggregate_stream_stats_compliance
     : AggregateStreamStatsCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>;
+
+/*
+ * fisher#716 — DCB parity with Marten (JasperFx 3.21.0, jasperfx#1342 / #1343). Tag rules and [DcbTag] members live
+ * on JasperFx.Events' EventRegistry, and EventRegistry.ApplyEventTags is the one place every tag source is applied:
+ * EventGraph.BuildEvent calls it for new data and already built events alike. IdentityFromTag grouping runs inline,
+ * through the Solo daemon and on a rebuild, and an unregistered tag type is refused at startup.
+ */
+
+/// <summary>
+///     jasperfx#1343. <c>opts.Events.TagWith&lt;TEvent&gt;()</c> and <c>TagEventsBy()</c>, applied wherever an
+///     event is built.
+/// </summary>
+public class dcb_tag_rule_compliance
+    : DcbTagRuleCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>;
+
+/// <summary>
+///     jasperfx#1342. <c>[DcbTag]</c> members on event types, and the refusal of a tag of an unregistered type,
+///     explicit or not (marten#6226).
+/// </summary>
+public class dcb_tag_attribute_compliance
+    : DcbTagAttributeCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>;
+
+/// <summary>
+///     <c>IdentityFromTag&lt;TTag&gt;()</c> multi-stream grouping inline, async and on a rebuild, and the startup
+///     refusal of an unregistered tag type (marten#6226).
+/// </summary>
+public class dcb_identity_from_tag_compliance
+    : DcbIdentityFromTagCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>;

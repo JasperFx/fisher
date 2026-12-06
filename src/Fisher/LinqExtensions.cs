@@ -129,6 +129,34 @@ public static class LinqExtensions
         params object?[] parameters)
         => throw OnlyInAQuery();
 
+    /// <summary>
+    ///     LINQ filter over an event query that matches only events carrying the given DCB tag value
+    ///     (fisher#716; Marten and Polecat spell it the same, marten#4999, polecat#364).
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         Composes into the same <c>Where()</c> as the ordinary event predicates (timestamp, event type,
+    ///         stream), so one query can say "these events, carrying these tags": inside
+    ///         <c>session.Events.QueryEventsAsync(e =&gt; ...)</c>, <c>AssignTagWhere</c> or
+    ///         <c>IReadOnlyEventStore.QueryRawEvents().Where(...)</c>. AND-ing several <c>HasTag</c> calls with
+    ///         normal predicates is the supported shape; for an OR across tags, or a tag narrowed by event type,
+    ///         use <c>EventTagQuery</c> with <c>QueryByTagsAsync</c> instead.
+    ///     </para>
+    ///     <para>
+    ///         <typeparamref name="TTag" /> must be a registered tag type (<c>RegisterTagType&lt;TTag&gt;()</c>);
+    ///         an unregistered one is refused with an <see cref="InvalidOperationException" /> when the query
+    ///         is translated. It renders as <c>seq_id in (select seq_id from fi_event_tag_&lt;suffix&gt; where
+    ///         value = ?)</c>, the same term <c>QueryByTagsAsync</c> uses, served by the tag table's primary key.
+    ///     </para>
+    /// </remarks>
+    /// <exception cref="NotSupportedException">
+    ///     Always, when called outside a Fisher event query. It is a marker the translator recognizes.
+    /// </exception>
+    public static bool HasTag<TTag>(this JasperFx.Events.IEvent e, TTag value) where TTag : notnull
+        => throw new NotSupportedException(
+            "IEvent.HasTag<TTag>() is a marker method for Fisher's event queries and cannot be invoked directly. "
+            + "Use it inside session.Events.QueryEventsAsync(e => e.HasTag(...)) or QueryRawEvents().Where(...).");
+
     private static NotSupportedException OnlyInAQuery()
         => new("MatchesSql is a marker for Fisher's LINQ translator and has no meaning outside a "
                + "session.Query<T>() predicate.");

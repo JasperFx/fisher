@@ -385,16 +385,24 @@
              JasperFx for Fisher 2.0 GA. fisher#696 needs 3.16.0's AsyncOptions.StartsFromPriorVersionMark
              (jasperfx#1293/#1295). 3.17/3.18 are additive Event Model work (jasperfx#1297-#1300) and two
              thread-safety fixes (jasperfx#1303, #1305). No compliance suite changed, no compile break. -->
-        <PackageVersion Include="JasperFx" Version="3.20.1" />
-        <PackageVersion Include="JasperFx.Events" Version="3.20.1" />
+        <!-- JasperFx 3.21.0 (from 3.20.1, spanning 3.20.2 and 3.20.3), fisher#716. The DCB parity release:
+             jasperfx#1342's [DcbTag] (with its generated readers), jasperfx#1343's tag rules lifted onto
+             EventRegistry (TagWith / TagEventsBy) and EventRegistry.ApplyEventTags, the one place every tag
+             source is applied, which EventGraph.BuildEvent now calls on both branches. ProjectionGraph refuses
+             IdentityFromTag over an unregistered tag type at startup. Three new compliance suites
+             (DcbTagRuleCompliance, DcbTagAttributeCompliance, DcbIdentityFromTagCompliance) are enrolled.
+             jasperfx#1341: shared exceptions end their message with a "See <url>" line, which moved the
+             tests that pin an exact shared message. -->
+        <PackageVersion Include="JasperFx" Version="3.21.0" />
+        <PackageVersion Include="JasperFx.Events" Version="3.21.0" />
         <!-- The shared cross-store event sourcing compliance suites. Source-only package: the
              suites compile inside Fisher.Tests so JasperFx's aggregate source generator binds
              Fisher's own session types. See src/Fisher.Tests/Compliance. -->
-        <PackageVersion Include="JasperFx.Events.ComplianceTests" Version="3.20.1" />
-        <PackageVersion Include="JasperFx.Events.SourceGenerator" Version="3.20.1" />
+        <PackageVersion Include="JasperFx.Events.ComplianceTests" Version="3.21.0" />
+        <PackageVersion Include="JasperFx.Events.SourceGenerator" Version="3.21.0" />
         <!-- Fisher.Tests only: the Microsoft.Extensions.AI adapter to IEmbeddingProvider, so the
              vector projection page's provider-wiring sample compiles. Fisher itself never takes it. -->
-        <PackageVersion Include="JasperFx.Events.MicrosoftExtensionsAI" Version="3.20.1" />
+        <PackageVersion Include="JasperFx.Events.MicrosoftExtensionsAI" Version="3.21.0" />
 
         <!-- Weasel 9.46.0 (from 9.42.0, spanning 9.43.0, 9.44.0, 9.45.0 and 9.45.1). JasperFx floor
              2.90.2, which Fisher already pins. Reaching Fisher:

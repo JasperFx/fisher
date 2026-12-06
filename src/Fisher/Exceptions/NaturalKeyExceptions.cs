@@ -20,7 +20,13 @@ public class UnknownNaturalKeyException : Exception
     {
         AggregateType = aggregateType;
         Key = key;
+        HelpLink = FisherErrorReference.UnknownNaturalKey;
     }
+
+    /// <summary>
+    ///     Ends with a "See &lt;link&gt;" line naming this exception's page in Fisher's error reference (fisher#719).
+    /// </summary>
+    public override string Message => JasperFx.ExceptionHelpLink.AppendTo(base.Message, HelpLink);
 
     public Type AggregateType { get; }
     public object Key { get; }

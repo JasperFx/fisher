@@ -6,29 +6,159 @@ the aggregate you chose.
 
 ## Registering a tag type
 
+A tag type wraps one primitive value: a `Guid`, `string`, `int` or `long`.
+
+<!-- snippet: sample_dcb_tag_type_definitions -->
+<a id='snippet-sample_dcb_tag_type_definitions'></a>
 ```cs
-opts.Events.RegisterTagType<BasketId>("basket");     // fi_event_tag_basket
-opts.Events.RegisterTagType<CustomerId>();           // suffix from the type name
+// A tag type wraps one primitive: a Guid, string, int or long
+public record LibraryMemberId(Guid Value);
+
+public record LibraryBookId(Guid Value);
 ```
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Events/dcb_parity.cs#L18-L23' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_dcb_tag_type_definitions' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
 
-Each registered tag type gets a table.
+Register each one when configuring the store. Each registered tag type gets a table:
 
-Both overloads find the tag's inner value by reflection. In a trimmed or
-[Native AOT](/configuration/native-aot#dcb-tag-types) application, name the inner type and how to read
-it with `RegisterTagType<TTag, TInner>(id => id.Value)` instead.
+<!-- snippet: sample_dcb_registering_tag_types -->
+<a id='snippet-sample_dcb_registering_tag_types'></a>
+```cs
+// One fi_event_tag_<suffix> table per tag type
+opts.Events.RegisterTagType<LibraryMemberId>("member");
+opts.Events.RegisterTagType<LibraryBookId>("book");
+```
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Events/dcb_parity.cs#L132-L136' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_dcb_registering_tag_types' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+`RegisterTagType<TTag>()` without a suffix takes it from the type name. Both overloads find the tag's inner value by
+reflection. In a trimmed or [Native AOT](/configuration/native-aot#dcb-tag-types) application, name the inner type and
+how to read it with `RegisterTagType<TTag, TInner>(id => id.Value)` instead.
+
+Registration is the one place a tag type comes into being. Fisher doesn't register a tag type from a projection's
+strong-typed identity, as Marten's `AutoDiscoverTagTypes` does, so register every tag type you tag events with.
 
 ## Tagging events
 
-Tag the events an append produces:
+An event can get its tags from three places. Fisher applies them in this order, wherever the event is built: an ordinary
+`Append` or `StartStream`, a boundary's `AppendOne`, or an aggregate handler.
+
+1. Tags added explicitly with `WithTag()`.
+2. Members of the event marked `[DcbTag]`.
+3. Tag rules, in the order they were registered.
+
+A source never adds a tag type that an earlier source already put on the event, so an explicit `WithTag()` always wins.
+This is JasperFx's shared `EventRegistry.ApplyEventTags()`, which Marten 10 applies too.
+
+::: warning
+A tag of a type that was never registered is **refused when the event is appended**, whichever source it came from, with
+a message naming the `RegisterTagType` line to add. Fisher can't store or query a tag it doesn't know, so accepting it
+would write nothing.
+:::
+
+### Tagging an event explicitly
+
+<!-- snippet: sample_dcb_tagging_events -->
+<a id='snippet-sample_dcb_tagging_events'></a>
+```cs
+var notice = session.Events.BuildEvent(new LibraryNotice("Overdue"));
+notice.WithTag(_ada, _book);
+session.Events.StartStream(Guid.NewGuid(), notice);
+await session.SaveChangesAsync();
+```
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Events/dcb_parity.cs#L197-L202' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_dcb_tagging_events' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+### Tag rules {#tag-rules}
+
+A tag rule derives a tag from the event's own data. Use one when an event names its identifiers as primitives, or when
+you would rather not repeat `WithTag()` at every append:
+
+<!-- snippet: sample_dcb_tag_rule_events -->
+<a id='snippet-sample_dcb_tag_rule_events'></a>
+```cs
+// These name the member as a plain Guid, so a rule derives the tag
+public interface ILibraryMemberEvent
+{
+    Guid Member { get; }
+}
+
+public record FineCharged(Guid Member, decimal Amount) : ILibraryMemberEvent;
+
+public record FinePaid(Guid Member, decimal Amount) : ILibraryMemberEvent;
+```
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Events/dcb_parity.cs#L36-L46' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_dcb_tag_rule_events' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+<!-- snippet: sample_dcb_tag_rules -->
+<a id='snippet-sample_dcb_tag_rules'></a>
+```cs
+// Declared on the interface, so it reaches every event that names a member
+opts.Events.TagWith<ILibraryMemberEvent>(e => new LibraryMemberId(e.Member));
+```
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Events/dcb_parity.cs#L153-L156' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_dcb_tag_rules' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+A rule declared on a base type or an interface reaches every event assignable to it, and several rules can contribute
+different tag types to one event. Return `null` to leave an event untagged.
+
+`TagEventsBy()` is one store-wide rule that returns every tag an event carries, or `null` for none:
+
+<!-- snippet: sample_dcb_tag_events_by -->
+<a id='snippet-sample_dcb_tag_events_by'></a>
+```cs
+opts.Events.TagEventsBy(data => data switch
+{
+    ILibraryMemberEvent e => [new LibraryMemberId(e.Member)],
+    _ => null
+});
+```
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Events/dcb_parity.cs#L215-L221' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_dcb_tag_events_by' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+`opts.Events.TagRules` lists what is registered.
+
+### Tag members with `[DcbTag]` {#dcb-tag-attribute}
+
+An event type can declare its own tags by marking properties or fields `[DcbTag]` (from `JasperFx.Events`). The event
+needs no `WithTag()` call and no rule:
+
+<!-- snippet: sample_dcb_tag_members -->
+<a id='snippet-sample_dcb_tag_members'></a>
+```cs
+// The event declares its own tags. No WithTag() call, no tag rule
+public record BookBorrowed(
+    [property: DcbTag] LibraryMemberId Member,
+    [property: DcbTag] LibraryBookId Book);
+
+public record BookReturned(
+    [property: DcbTag] LibraryMemberId Member,
+    [property: DcbTag] LibraryBookId Book);
+```
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Events/dcb_parity.cs#L25-L34' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_dcb_tag_members' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+- On a record's primary constructor, write `[property: DcbTag]` so the attribute lands on the property.
+- The member's type is the tag type, and it must be registered. `[DcbTag]` never registers a type itself.
+- A member whose value is `null` adds no tag.
+- A member declared on a base type tags the derived events too.
+- Two members of one tag type both add their value.
+
+JasperFx's source generator writes a reader for each member, so nothing reflects over the event at runtime. See
+JasperFx's [DCB tags](https://shared-libs.jasperfx.net/events/dcb-tags) page for the rules the generator follows.
+
+### Tagging events already stored
+
+`AssignTagWhere` tags every stored event that matches a predicate over `IEvent`, in the same transaction as whatever else
+the session saves:
 
 ```cs
-session.Events.AssignTagWhere(e => e.EventTypeName == "ItemAdded", basketId);
-session.Events.Append(streamId, new ItemAdded(sku, quantity));
+session.Events.AssignTagWhere(e => e.EventTypeName == "item_added", basketId);
 await session.SaveChangesAsync();
 ```
 
-The predicate goes through the same parser `Query<T>()` uses, over `IEvent` members resolved to
-`fi_events` columns rather than `json_extract` paths.
+The predicate goes through the same parser `Query<T>()` uses, over `IEvent` members resolved to `fi_events` columns
+rather than `json_extract` paths. It can use [`HasTag`](#has-tag-in-linq) too.
 
 ::: tip
 `IEvent.Timestamp` permits **range comparison** where a document's `DateTimeOffset` member does not —
@@ -38,15 +168,68 @@ string comparison is an instant comparison.
 
 ## Querying by tags
 
+Every tag read is on `session.Events`, and a plain query session has all of them, as does a document session.
+
+<!-- snippet: sample_dcb_query_by_single_tag -->
+<a id='snippet-sample_dcb_query_by_single_tag'></a>
 ```cs
-var events = await session.Events.QueryByTagsAsync(query);
-var exists = await session.Events.EventsExistAsync(query);
-var basket = await session.Events.AggregateByTagsAsync<Basket>(query);
+var events = await query.Events.QueryByTagsAsync(new EventTagQuery().Or(_ada));
 ```
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Events/dcb_parity.cs#L179-L181' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_dcb_query_by_single_tag' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+### Several tags (OR)
+
+<!-- snippet: sample_dcb_query_multiple_tags_or -->
+<a id='snippet-sample_dcb_query_multiple_tags_or'></a>
+```cs
+// Conditions are OR'd: every event carrying either tag, each event once
+var either = await query.Events.QueryByTagsAsync(
+    new EventTagQuery().Or(_ada).Or(_book));
+```
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Events/dcb_parity.cs#L257-L261' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_dcb_query_multiple_tags_or' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+### Filtering by event type
+
+<!-- snippet: sample_dcb_query_by_event_type -->
+<a id='snippet-sample_dcb_query_by_event_type'></a>
+```cs
+// A condition can be narrowed to one event type
+var fines = await query.Events.QueryByTagsAsync(
+    EventTagQuery.For(_ada).AndEventsOfType<FineCharged>());
+```
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Events/dcb_parity.cs#L265-L269' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_dcb_query_by_event_type' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
 
 Archived events are left out, as they are from every other event read. That applies to
 `QueryByTagsAsync`, `EventsExistAsync`, `AggregateByTagsAsync` and `FetchForWritingByTags`, and to the
 boundary check at commit, so archiving a stream retires its events from every boundary they matched.
+
+Under conjoined tenancy every tag read is scoped to the session's tenant.
+
+### Tags in a LINQ `Where()` {#has-tag-in-linq}
+
+`HasTag(value)` (from the `Fisher` namespace) is a tag predicate that composes with the ordinary event predicates in
+one `Where()`:
+
+<!-- snippet: sample_dcb_has_tag_in_where -->
+<a id='snippet-sample_dcb_has_tag_in_where'></a>
+```cs
+// One predicate: a tag, an event type and a time window, ANDed in one Where()
+var recentFines = await session.Events.QueryEventsAsync(e =>
+    e.HasTag(_ada) && e.EventTypeName == fineType && e.Timestamp > since);
+```
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Events/dcb_parity.cs#L323-L327' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_dcb_has_tag_in_where' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+It works wherever Fisher translates a predicate over `IEvent`: `session.Events.QueryEventsAsync(...)`,
+`AssignTagWhere(...)` and `IReadOnlyEventStore.QueryRawEvents().Where(...)`. AND several `HasTag` calls with each
+other and with normal predicates, or negate one with `!`. For an OR across tags, or a tag narrowed by event type, use
+`EventTagQuery` with `QueryByTagsAsync`.
+
+`HasTag` of an unregistered tag type is refused when the query is translated. It renders the same
+`seq_id in (select seq_id from <tag table> where value = ?)` term as `QueryByTagsAsync`.
 
 ### Reading an event's tags back
 
@@ -89,18 +272,154 @@ SQLite's order of the stored value, so a number tag orders numerically and a Gui
 Archived events are not counted. Under conjoined tenancy `TenantId` counts one tenant's events. `Prefix` matches
 the start of the value case-insensitively for ASCII.
 
-## Writing against a boundary
+## Aggregating by tags
 
+`AggregateByTagsAsync` folds every event a tag query matches into an aggregate, or returns null when none match:
+
+<!-- snippet: sample_dcb_fisher_boundary_aggregate -->
+<a id='snippet-sample_dcb_fisher_boundary_aggregate'></a>
 ```cs
-var boundary = await session.Events.FetchForWritingByTags<Basket>(query);
-
-if (boundary.Aggregate?.Items.Count < 20)
+[BoundaryAggregate]
+public partial class MemberLoanLimit
 {
-    boundary.AppendOne(new ItemAdded(sku, quantity));
+    public int OnLoan { get; set; }
+    public decimal Fines { get; set; }
+
+    public void Apply(BookBorrowed e) => OnLoan++;
+
+    public void Apply(BookReturned e) => OnLoan--;
+
+    public void Apply(FineCharged e) => Fines += e.Amount;
+
+    public void Apply(FinePaid e) => Fines -= e.Amount;
+}
+```
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Events/dcb_parity.cs#L50-L65' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_dcb_fisher_boundary_aggregate' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+<!-- snippet: sample_dcb_aggregate_by_tags -->
+<a id='snippet-sample_dcb_aggregate_by_tags'></a>
+```cs
+var limit = await query.Events.AggregateByTagsAsync<MemberLoanLimit>(
+    new EventTagQuery().Or(_ada));
+```
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Events/dcb_parity.cs#L273-L276' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_dcb_aggregate_by_tags' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+`EventsExistAsync` answers whether anything matches, without reading the events:
+
+<!-- snippet: sample_dcb_events_exist -->
+<a id='snippet-sample_dcb_events_exist'></a>
+```cs
+var hasHistory = await query.Events.EventsExistAsync(new EventTagQuery().Or(_ada));
+```
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Events/dcb_parity.cs#L282-L284' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_dcb_events_exist' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+## A projected document per tag value {#projecting-by-tag}
+
+A multi-stream projection can group events by a tag rather than by stream. `IdentityFromTag<TTag>()` sends every event
+carrying that tag to the document the tag's value identifies, whichever stream the event is in. An event with two tags
+of the type goes to both documents, and an untagged event to none:
+
+<!-- snippet: sample_identity_from_tag_projection -->
+<a id='snippet-sample_identity_from_tag_projection'></a>
+```cs
+public class MemberAccount
+{
+    public Guid Id { get; set; }
+    public int OnLoan { get; set; }
+    public decimal Fines { get; set; }
 }
 
-await session.SaveChangesAsync();
+public partial class MemberAccountProjection : Fisher.Projections.MultiStreamProjection<MemberAccount, Guid>
+{
+    public MemberAccountProjection()
+    {
+        // Every event tagged with a LibraryMemberId goes to that member's account, whichever stream it is in.
+        // The identity is the Guid inside the tag.
+        IdentityFromTag<LibraryMemberId>();
+    }
+
+    public void Apply(BookBorrowed e, MemberAccount account) => account.OnLoan++;
+
+    public void Apply(BookReturned e, MemberAccount account) => account.OnLoan--;
+
+    public void Apply(FineCharged e, MemberAccount account) => account.Fines += e.Amount;
+
+    public void Apply(FinePaid e, MemberAccount account) => account.Fines -= e.Amount;
+}
 ```
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Events/dcb_parity.cs#L67-L92' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_identity_from_tag_projection' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+It groups by every tag source: explicit `WithTag()` tags, `[DcbTag]` members and tag rules alike.
+
+- **Inline**, the projection reads the tags the events carry in memory.
+- **Async**, and on a **rebuild**, the daemon reads the tags back from the tag tables, so it groups exactly as the inline
+  projection did:
+
+<!-- snippet: sample_rebuilding_an_identity_from_tag_projection -->
+<a id='snippet-sample_rebuilding_an_identity_from_tag_projection'></a>
+```cs
+// A rebuild reads the tags back from fi_event_tag_member, so it groups exactly as the live projection did
+await daemon.RebuildProjectionAsync<MemberAccountProjection>(CancellationToken.None);
+```
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Events/dcb_parity.cs#L478-L481' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_rebuilding_an_identity_from_tag_projection' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+::: warning
+The tag type must be registered. `IdentityFromTag<TTag>()` over a tag type that isn't is refused when the store starts,
+with a message naming the `RegisterTagType` line to add. Without that refusal an inline projection would build
+documents from tags in memory that were never stored, and an async projection or a rebuild would then silently build
+nothing.
+:::
+
+The document's identity is the tag's inner value (a `Guid` above), or the tag type itself. A `record` class tag works
+as the identity, as a `record struct` does.
+
+## Writing against a boundary
+
+`FetchForWritingByTags` folds the boundary's events into an aggregate and remembers what it read. Decide against the
+aggregate, and append through the boundary:
+
+<!-- snippet: sample_dcb_fetch_for_writing_by_tags -->
+<a id='snippet-sample_dcb_fetch_for_writing_by_tags'></a>
+```cs
+var boundary = await session.Events.FetchForWritingByTags<MemberLoanLimit>(
+    new EventTagQuery().Or(_ada));
+
+if (boundary.Aggregate is { OnLoan: < 5, Fines: 0 })
+{
+    // Tagged by its [DcbTag] members, so it lands inside the boundary it was decided against
+    boundary.AppendOne(new BookBorrowed(_ada, new LibraryBookId(Guid.NewGuid())));
+}
+```
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Events/dcb_parity.cs#L402-L411' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_dcb_fetch_for_writing_by_tags' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+An event appended through the boundary gets its tags from all three sources, so an event that declares `[DcbTag]`
+members, or that a rule tags, lands inside the boundary it was decided against without a `WithTag()` call.
+
+If anything matching the boundary's query changed in the meantime, `SaveChangesAsync` throws a
+`DcbConcurrencyException`. Read the boundary again and decide again:
+
+<!-- snippet: sample_dcb_handling_concurrency -->
+<a id='snippet-sample_dcb_handling_concurrency'></a>
+```cs
+try
+{
+    await session.SaveChangesAsync();
+}
+catch (DcbConcurrencyException e)
+{
+    // Something matching the boundary's query was appended after it was read. Read it again and
+    // decide again; e.ConflictingSequence, e.ConflictingEventType and e.ConflictingTags say what moved.
+    e.ConflictingEventType.ShouldNotBeNull();
+}
+```
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Events/dcb_parity.cs#L424-L435' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_dcb_handling_concurrency' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
 
 The boundary records the highest sequence it saw. At commit, Fisher checks **inside the write
 transaction, before anything is written**, that no later event matches the query — and fails the

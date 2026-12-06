@@ -657,6 +657,19 @@ public class FisherComplianceFixture : EventStoreComplianceFixture<IDocumentSess
     public override bool SupportsTagValueListing => true;
 
     /// <summary>
+    ///     fisher#716 / jasperfx#1343 — <c>opts.Events.TagWith</c> / <c>TagEventsBy</c> are the shared
+    ///     <c>EventRegistry</c> rules, applied by <c>EventRegistry.ApplyEventTags</c>, which
+    ///     <c>EventGraph.BuildEvent</c> calls for new data and already built events alike.
+    /// </summary>
+    public override bool SupportsTagRules => true;
+
+    /// <summary>
+    ///     fisher#716 / jasperfx#1342 — <c>[DcbTag]</c> members, applied with the explicit tags and the rules in
+    ///     <c>EventRegistry.ApplyEventTags</c>.
+    /// </summary>
+    public override bool SupportsSharedTagSources => true;
+
+    /// <summary>
     ///     fisher#710 / jasperfx#1322 — the store-agnostic single-stream rebuild, forwarding to
     ///     <c>Advanced.RebuildSingleStreamAsync&lt;T&gt;</c> after the contract's refusals.
     /// </summary>
@@ -823,29 +836,29 @@ public class FisherComplianceFixture : EventStoreComplianceFixture<IDocumentSess
     }
 
     /// <summary>
-    ///     Left false: Fisher has no <c>QueryAllRawEvents()</c> to hang a <c>HasTag</c> predicate off.
+    ///     fisher#716 — Fisher's <c>LinqExtensions.HasTag</c> marker, translated by <c>HasTagParser</c> over the
+    ///     <c>EventMemberFactory</c> that every event predicate (<c>QueryEventsAsync</c>, <c>AssignTagWhere</c>,
+    ///     <c>QueryRawEvents()</c>) already runs through.
     /// </summary>
     /// <remarks>
-    ///     <para>
-    ///         <b>A legitimate divergence rather than a gap waiting to be filled.</b> Marten and Polecat
-    ///         translate the marker by matching the extension method's declaring type inside a LINQ
-    ///         provider that already serves an <c>IQueryable&lt;IEvent&gt;</c>. Fisher's LINQ provider is
-    ///         built over <em>document</em> storage — its statements, selectors and member factories all
-    ///         resolve against a <c>fi_doc_*</c> table — so an event queryable would need a parallel
-    ///         provider built to serve one caller. That is why
-    ///         <c>EventOperations.QueryEventsAsync</c> takes a predicate rather than returning a
-    ///         queryable, and why <c>AssignTagWhere</c> reaches the same parser through
-    ///         <c>EventMemberFactory</c> instead.
-    ///     </para>
-    ///     <para>
-    ///         Nothing is declined behaviourally: DCB tag querying itself is enrolled and green through
-    ///         <c>DcbTagQueryAndConsistencyCompliance</c> and <c>AssignTagWhereCompliance</c>, which is
-    ///         the same capability reached by Fisher's own spelling. What is declined is the LINQ
-    ///         surface, which is the thing the shared library keeps out of scope permanently everywhere
-    ///         else.
-    ///     </para>
+    ///     Until fisher#716 this was declined on the grounds that Fisher had no event queryable. It had the part that
+    ///     carries the weight all along: one predicate over <see cref="IEvent" />, translated by the shared
+    ///     <c>WhereClauseParser</c>. The marker only needed a parser that renders the tag sub-select
+    ///     <c>QueryByTagsAsync</c> already uses.
     /// </remarks>
-    public override bool SupportsHasTagLinqPredicates => false;
+    public override bool SupportsHasTagLinqPredicates => true;
+
+    /// <summary>
+    ///     fisher#716 — one predicate, one <c>Where()</c>, through the session's own <c>QueryEventsAsync</c>, so the
+    ///     session's tenant scopes it as the suite's conjoined fact expects.
+    /// </summary>
+    public override Task<IReadOnlyList<IEvent>> QueryRawEventsAsync(IQuerySession session,
+        System.Linq.Expressions.Expression<Func<IEvent, bool>> filter, CancellationToken token)
+        => session.Events.QueryEventsAsync(filter, token);
+
+    /// <inheritdoc cref="SupportsHasTagLinqPredicates" />
+    public override System.Linq.Expressions.Expression<Func<IEvent, bool>> HasTagFilter<TTag>(TTag value)
+        => e => e.HasTag(value);
 
     /// <summary>
     ///     Left false for the same structural reason as <see cref="SupportsHasTagLinqPredicates" />:
@@ -1055,6 +1068,17 @@ public class FisherComplianceFixture : EventStoreComplianceFixture<IDocumentSess
 
         public ITagTypeRegistration RegisterTagType<TTag>(string tableSuffix) where TTag : notnull
             => _options.Events.RegisterTagType<TTag>(tableSuffix);
+
+        /// <summary>
+        ///     fisher#716 / jasperfx#1343 — through Fisher's public <c>opts.Events.TagWith</c>, which forwards to
+        ///     the shared <c>EventRegistry</c> rules.
+        /// </summary>
+        public void TagWith<TEvent>(Func<TEvent, object?> rule) where TEvent : notnull
+            => _options.Events.TagWith(rule);
+
+        /// <inheritdoc cref="TagWith{TEvent}" />
+        public void TagEventsBy(Func<object, IEnumerable<object>?> tagger)
+            => _options.Events.TagEventsBy(tagger);
 
         /// <summary>
         ///     fisher#93 — a binary serializer for one event type.

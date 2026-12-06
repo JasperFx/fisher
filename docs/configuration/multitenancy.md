@@ -268,6 +268,35 @@ logical stores can therefore share one registry file and keep separate tenant li
 leaves the disabled flag alone, matching Marten — resuming as a side effect of correcting a
 connection string would silently undo a deliberate suspension.
 
+#### Exposing the registry to tenant administration
+
+`MasterTableTenantSource` implements JasperFx's `IDynamicTenantSource<string>`, which store-agnostic tenant
+administration, such as CritterWatch's tenant handlers and JasperFx's `DynamicTenantSources()`, resolves from the
+container. Put it there with `ExposeDynamicTenantSource()` (fisher#718):
+
+<!-- snippet: sample_fisher_expose_dynamic_tenant_source -->
+<a id='snippet-sample_fisher_expose_dynamic_tenant_source'></a>
+```cs
+services.AddFisher(options =>
+    {
+        options.AutoCreateSchemaObjects = AutoCreate.All;
+        options.MultiTenantedDatabasesInRegistry(x =>
+        {
+            x.ConnectionString = _registry.ConnectionString;
+            x.SeedDatabases.RegisterDefault(ConnectionStringFor("default"));
+        });
+    })
+    // Puts the tenant registry into the container as IDynamicTenantSource<string>
+    .ExposeDynamicTenantSource();
+```
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Configuration/exposing_the_dynamic_tenant_source.cs#L64-L76' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_fisher_expose_dynamic_tenant_source' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+`AddFisherStore<T>()` has the same method for an ancillary store's registry. It's an explicit call because every
+`AddFisher` form builds its options when the store is first resolved, so Fisher can't tell at registration whether
+the tenancy will be a registry. Resolving the source throws if the store's tenancy isn't one, rather than putting a
+null into `GetServices()`. Calling it twice registers one source.
+
 ### Migration per tenant
 
 A new tenant's file is migrated the first time a connection is opened to it — not when the tenant is

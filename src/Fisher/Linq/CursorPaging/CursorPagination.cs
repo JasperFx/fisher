@@ -44,8 +44,8 @@ internal static class CursorPagination
         => FisherCursorCodec.Instance.Decode(cursor, members.Select(x => x!.MemberType).ToArray());
 
     /// <summary>
-    ///     The composite seek: <c>(k0 op v0) or (k0 = v0 and k1 op v1) or …</c>, where <c>op</c> is
-    ///     <c>&gt;</c> for an ascending key and <c>&lt;</c> for a descending one.
+    ///     The composite seek: <c>(k0 after v0) or (k0 = v0 and k1 after v1) or …</c>, where "after" follows the
+    ///     sort order, NULLs included.
     /// </summary>
     /// <remarks>
     ///     <b>The expanded form rather than SQLite's row-value comparison</b>, which has been available
@@ -58,6 +58,22 @@ internal static class CursorPagination
     ///         <c>fi_decimal_key(…)</c>, so the cursor's decimal is bound as that BLOB and compared byte for
     ///         byte. A seek against the REAL would skip or repeat the rows a double cannot tell apart.
     ///     </para>
+    ///     <para>
+    ///         <b>A nullable key seeks the way SQLite sorts NULL</b> (fisher#717, marten#5836): first ascending,
+    ///         last descending, the same as SQL Server, so these are Polecat's four cases. A tied key is
+    ///         <c>k = v</c>, or <c>k is null</c> for a null slot. "After" the boundary is:
+    ///     </para>
+    ///     <list type="table">
+    ///         <item><term>ascending, value</term><description><c>k &gt; v</c>, since the NULLs came first</description></item>
+    ///         <item><term>ascending, NULL</term><description><c>k is not null</c></description></item>
+    ///         <item><term>descending, value</term><description><c>k &lt; v or k is null</c>, since the NULLs come last</description></item>
+    ///         <item><term>descending, NULL</term><description>nothing on this key, so its clause is left out and the later keys break the tie</description></item>
+    ///     </list>
+    ///     <para>
+    ///         Before fisher#717 a null slot was <c>k is null</c> whatever the operator, which repeated the NULL page
+    ///         forever and dropped the NULL rows after a descending value. The terminal key is the identity, which is
+    ///         never null, so there is always a clause.
+    ///     </para>
     /// </remarks>
     public static ISqlFragment BuildSeekPredicate(
         IReadOnlyList<(string Locator, bool Descending)> orderBy, IReadOnlyList<IQueryableMember?> members,
@@ -67,26 +83,48 @@ internal static class CursorPagination
 
         for (var i = 0; i < orderBy.Count; i++)
         {
-            var terms = new List<ISqlFragment>();
-
-            for (var j = 0; j <= i; j++)
+            var after = After(orderBy[i].Locator, orderBy[i].Descending, members[i], values[i]);
+            if (after is null)
             {
-                var op = j < i ? "=" : orderBy[j].Descending ? "<" : ">";
-
-                terms.Add(values[j] switch
-                {
-                    null => new LiteralSqlFragment($"{orderBy[j].Locator} is null"),
-                    decimal money when DecimalPrecision.IsExact(members[j])
-                        => new ComparisonFilter(orderBy[j].Locator, op, DecimalAggregates.SortKey(money)),
-                    var value => new ComparisonFilter(orderBy[j].Locator, op, value)
-                });
+                continue;
             }
 
+            var terms = new List<ISqlFragment>();
+
+            for (var j = 0; j < i; j++)
+            {
+                terms.Add(Compare(orderBy[j].Locator, "=", members[j], values[j]));
+            }
+
+            terms.Add(after);
             clauses.Add(CompoundWhereFragment.And(terms));
         }
 
         return CompoundWhereFragment.Or(clauses);
     }
+
+    private static ISqlFragment? After(string locator, bool descending, IQueryableMember? member, object? value)
+    {
+        if (value is null)
+        {
+            return descending ? null : new LiteralSqlFragment($"{locator} is not null");
+        }
+
+        var beyond = Compare(locator, descending ? "<" : ">", member, value);
+
+        return descending
+            ? CompoundWhereFragment.Or([beyond, new LiteralSqlFragment($"{locator} is null")])
+            : beyond;
+    }
+
+    private static ISqlFragment Compare(string locator, string op, IQueryableMember? member, object? value)
+        => value switch
+        {
+            null => new LiteralSqlFragment($"{locator} is null"),
+            decimal money when DecimalPrecision.IsExact(member)
+                => new ComparisonFilter(locator, op, DecimalAggregates.SortKey(money)),
+            _ => new ComparisonFilter(locator, op, value)
+        };
 }
 
 /// <summary>
