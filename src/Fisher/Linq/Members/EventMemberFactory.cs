@@ -31,6 +31,12 @@ internal class EventMemberFactory : IMemberResolver
         _graph = graph;
     }
 
+    /// <summary>
+    ///     The graph the members resolve against, for the method-call parsers that need more than a column:
+    ///     <c>HasTag</c> finds its tag table here (fisher#716).
+    /// </summary>
+    internal EventGraph Graph => _graph;
+
     public IQueryableMember ResolveMember(MemberExpression expression)
     {
         var name = expression.Member.Name;

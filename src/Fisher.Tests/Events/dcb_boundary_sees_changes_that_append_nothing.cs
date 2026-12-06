@@ -14,6 +14,17 @@ public record VesselMoored(string Name);
 
 public record VesselInspected(string Name);
 
+/// <summary>The single-stream aggregate a harbor's stream compacts into (fisher#716).</summary>
+public partial class HarborStream
+{
+    public Guid Id { get; set; }
+    public int Moorings { get; set; }
+
+    public void Apply(VesselMoored e) => Moorings++;
+
+    public void Apply(VesselInspected e) => Moorings++;
+}
+
 [BoundaryAggregate]
 public class HarborLog
 {
@@ -152,6 +163,34 @@ public class dcb_boundary_sees_changes_that_append_nothing : IAsyncLifetime
             () => ChangeAsync(s => s.Events.AssignTagWhere(
                 x => x.EventTypeName == _store.Options.EventGraph.EventMappingFor(typeof(VesselMoored)).EventTypeName,
                 _harbor))));
+    }
+
+    /// <summary>
+    ///     fisher#716, from the inventory on jasperfx#1343: compaction replaces the events a boundary read with one
+    ///     snapshot event and deletes their tag rows, appending nothing a sequence check could see. The delete and the
+    ///     replace move the tag versions, so the boundary's save fails.
+    /// </summary>
+    [Fact]
+    public async Task a_compaction_of_a_stream_the_boundary_read_fails_its_save()
+    {
+        var streamId = Guid.NewGuid();
+
+        await using (var session = _store.LightweightSession())
+        {
+            var first = session.Events.BuildEvent(new VesselMoored("Seen"));
+            first.WithTag(_harbor);
+            var second = session.Events.BuildEvent(new VesselInspected("Seen"));
+            second.WithTag(_harbor);
+            session.Events.StartStream(streamId, first, second);
+            await session.SaveChangesAsync(Token);
+        }
+
+        await Should.ThrowAsync<DcbConcurrencyException>(() => SaveThroughBoundaryAsync(HarborQuery,
+            async () =>
+            {
+                await using var session = _store.LightweightSession();
+                await session.Events.CompactStreamAsync<HarborStream>(streamId);
+            }));
     }
 
     [Fact]

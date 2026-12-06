@@ -282,6 +282,12 @@ public partial class EventGraph : EventRegistry, IAggregationSourceFactory<IQuer
             var mapping = EventMappingFor(e.EventType);
             e.EventTypeName = mapping.EventTypeName;
             e.DotNetTypeName = mapping.DotNetTypeName;
+
+            // fisher#716 / jasperfx#1343: every tag source, in the one shared place -- an explicit WithTag
+            // (refused when its type is not registered, marten#6226), then [DcbTag] members, then the tag
+            // rules. Idempotent, which matters here: a boundary's AppendOne and the session's Append both
+            // build the same event.
+            ApplyEventTags(e);
             return e;
         }
 
@@ -291,7 +297,11 @@ public partial class EventGraph : EventRegistry, IAggregationSourceFactory<IQuer
         // to unwrap for itself. Before .NET 11 no type is a union and this hands the value back.
         eventData = UnionTypes.Unwrap(eventData);
 
-        return EventMappingFor(eventData.GetType()).Wrap(eventData);
+        var wrapped = EventMappingFor(eventData.GetType()).Wrap(eventData);
+
+        // fisher#716: the base BuildEvent applies the tags, and this override does not end in it.
+        ApplyEventTags(wrapped);
+        return wrapped;
     }
 
     /// <remarks>

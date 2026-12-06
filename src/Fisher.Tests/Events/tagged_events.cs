@@ -242,6 +242,12 @@ public class tagged_events : IAsyncLifetime
                 TestContext.Current.CancellationToken));
     }
 
+    /// <summary>
+    ///     fisher#716 (marten#6226's shape): a <c>WithTag</c> of an unregistered tag type is refused when the event is
+    ///     appended, by JasperFx's shared <c>EventRegistry.ApplyEventTags</c>, and the message names the line that
+    ///     registers it. Before fisher#716 the refusal came from the tag writer at <c>SaveChangesAsync</c>; Fisher never
+    ///     dropped the tag silently, as Marten did.
+    /// </summary>
     [Fact]
     public async Task appending_with_an_unregistered_tag_type_throws()
     {
@@ -249,10 +255,12 @@ public class tagged_events : IAsyncLifetime
 
         var @event = session.Events.BuildEvent(new QuestStarted("Bad tag"));
         @event.WithTag(new SeatNumber(4));
-        session.Events.StartStream(Guid.NewGuid(), @event);
 
-        await Should.ThrowAsync<InvalidOperationException>(async () =>
-            await session.SaveChangesAsync(TestContext.Current.CancellationToken));
+        var refusal = Should.Throw<InvalidOperationException>(() =>
+            session.Events.StartStream(Guid.NewGuid(), @event));
+
+        refusal.Message.ShouldContain(nameof(SeatNumber));
+        refusal.Message.ShouldContain("RegisterTagType");
     }
 
     /// <summary>
@@ -264,6 +272,11 @@ public class tagged_events : IAsyncLifetime
     ///     event — because that is the step this milestone added <em>after</em> the batch. If it ran
     ///     outside the transaction, the first event would survive and be visible but untagged, which a
     ///     tag query cannot tell apart from an event that was never tagged.
+    ///     <para>
+    ///         Since fisher#716 an unregistered tag is refused when the event is appended, so the bad tag goes on
+    ///         <em>after</em> the append: the event is the same object the stream action holds, and the tag writer's
+    ///         own refusal is the last line of defence for exactly that.
+    ///     </para>
     /// </remarks>
     [Fact]
     public async Task a_failed_tag_write_rolls_the_whole_unit_of_work_back()
@@ -277,8 +290,8 @@ public class tagged_events : IAsyncLifetime
             doomed.Events.StartStream(goodStream, tagged);
 
             var broken = doomed.Events.BuildEvent(new QuestStarted("Unregistered tag"));
-            broken.WithTag(new SeatNumber(7));
             doomed.Events.StartStream(Guid.NewGuid(), broken);
+            broken.WithTag(new SeatNumber(7));
 
             await Should.ThrowAsync<InvalidOperationException>(async () =>
                 await doomed.SaveChangesAsync(TestContext.Current.CancellationToken));

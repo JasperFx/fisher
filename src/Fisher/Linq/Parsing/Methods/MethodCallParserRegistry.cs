@@ -37,6 +37,7 @@ internal static class MethodCallParserRegistry
         new IsEmpty(),
         new MatchesSqlParser(),
         new MaybeArchivedParser(),
+        new HasTagParser(),
         new ObjectEquals()
     ];
 
