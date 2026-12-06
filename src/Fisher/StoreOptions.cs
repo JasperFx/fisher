@@ -604,6 +604,10 @@ public class StoreOptions
     ///         switch, so this is applied when the store is built and overrides a projection's own
     ///         value; to keep the gate on for one projection, do not call this method.
     ///       </item>
+    ///       <item>
+    ///         <see cref="EventStoreOptions.AutoDiscoverTagTypes" /> &rarr; <c>false</c> (fisher#721,
+    ///         jasperfx#1349). Fisher 1 only knew the tag types registered with <c>RegisterTagType</c>.
+    ///       </item>
     ///     </list>
     ///     </para>
     ///     <para>
@@ -619,6 +623,7 @@ public class StoreOptions
         OpenTelemetry.EventCountersByDefault = false;
         Projections.Errors.ApplyErrors = ProjectionErrorAction.Skip;
         Projections.Errors.SerializationErrors = ProjectionErrorAction.Skip;
+        Events.AutoDiscoverTagTypes = false;
         _restoreV1AtBuild = true;
     }
 
@@ -1115,6 +1120,30 @@ public class EventStoreOptions : IEventStoreInstrumentation
     public ITagTypeRegistration RegisterTagType<TTag, TInner>(Func<TTag, TInner> unwrapper, string? tableSuffix = null)
         where TTag : notnull
         => EventGraph!.RegisterTagType(unwrapper, tableSuffix);
+
+    /// <summary>
+    ///     Whether the strong-typed identity of each aggregate projection is registered as a DCB tag type when the
+    ///     store is built, so a projection keyed by, say, <c>TicketId</c> can be queried by that tag without
+    ///     <see cref="RegisterTagType{TTag}()" /> (fisher#721, jasperfx#1349). On by default, as in Marten.
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         An explicit registration wins over a discovered one, and a primitive identity (<c>Guid</c>,
+    ///         <c>string</c>, <c>int</c>, <c>long</c>, <c>short</c>) is never a tag. A discovered tag type is a tag
+    ///         table like any other, named with the same snake_case suffix an explicit registration gets, and the
+    ///         ordinary migration creates it. A projection identity discovery cannot register (under Native AOT, or
+    ///         with trimmed members) is logged with the <c>RegisterTagType&lt;TTag, TInner&gt;</c> line that
+    ///         replaces it, and never stops the store.
+    ///     </para>
+    ///     <para>
+    ///         Fisher 1 did not discover tag types; <see cref="StoreOptions.RestoreV1Defaults" /> turns this off.
+    ///     </para>
+    /// </remarks>
+    public bool AutoDiscoverTagTypes
+    {
+        get => EventGraph!.AutoDiscoverTagTypes;
+        set => EventGraph!.AutoDiscoverTagTypes = value;
+    }
 
     /// <summary>
     ///     Derive a DCB tag from an event's own data, wherever the event is built (fisher#716, jasperfx#1343).

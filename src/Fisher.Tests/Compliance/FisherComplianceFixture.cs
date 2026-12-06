@@ -670,6 +670,20 @@ public class FisherComplianceFixture : EventStoreComplianceFixture<IDocumentSess
     public override bool SupportsSharedTagSources => true;
 
     /// <summary>
+    ///     fisher#721 / jasperfx#1349 — a strong-typed projection identity is registered as a tag type when the store
+    ///     is built (<c>EventRegistry.DiscoverTagTypesFrom</c>, called from <c>DocumentStore</c>'s constructor), so
+    ///     it can be queried by that tag without <c>RegisterTagType</c>. <c>Events.AutoDiscoverTagTypes</c> is on by
+    ///     default, as in Marten.
+    /// </summary>
+    public override bool SupportsTagTypeDiscovery => true;
+
+    /// <summary>
+    ///     fisher#721 / jasperfx#1350 — a query session's <c>Events</c> is the full <c>EventOperations</c>, so the
+    ///     read-only tag queries answer through a plain query session with no Fisher change.
+    /// </summary>
+    public override bool SupportsTagQueriesThroughQuerySession => true;
+
+    /// <summary>
     ///     fisher#710 / jasperfx#1322 — the store-agnostic single-stream rebuild, forwarding to
     ///     <c>Advanced.RebuildSingleStreamAsync&lt;T&gt;</c> after the contract's refusals.
     /// </summary>
@@ -1079,6 +1093,12 @@ public class FisherComplianceFixture : EventStoreComplianceFixture<IDocumentSess
         /// <inheritdoc cref="TagWith{TEvent}" />
         public void TagEventsBy(Func<object, IEnumerable<object>?> tagger)
             => _options.Events.TagEventsBy(tagger);
+
+        /// <summary>
+        ///     fisher#721 / jasperfx#1349 — through Fisher's public <c>opts.Events.AutoDiscoverTagTypes</c>. Already on
+        ///     by default; set here so the discovery facts do not depend on the default.
+        /// </summary>
+        public void AutoDiscoverTagTypes() => _options.Events.AutoDiscoverTagTypes = true;
 
         /// <summary>
         ///     fisher#93 — a binary serializer for one event type.

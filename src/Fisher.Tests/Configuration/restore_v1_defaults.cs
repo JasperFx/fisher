@@ -49,6 +49,16 @@ public class restore_v1_defaults
         errors.SkipSerializationErrors.ShouldBeTrue();
     }
 
+    // ---- tag type discovery (fisher#721, jasperfx#1349) ----
+
+    [Fact]
+    public void projection_identities_are_discovered_as_tag_types_by_default()
+        => new StoreOptions().Events.AutoDiscoverTagTypes.ShouldBeTrue();
+
+    [Fact]
+    public void restore_stops_discovering_tag_types()
+        => Restored().Events.AutoDiscoverTagTypes.ShouldBeFalse();
+
     // ---- event metadata (fisher#682: kept opt-in, as in Fisher 1, following marten#6144) ----
 
     [Fact]

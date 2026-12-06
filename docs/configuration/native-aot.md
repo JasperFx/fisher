@@ -121,6 +121,11 @@ options.Events.RegisterTagType<HarbourId, Guid>(id => id.Value);
 
 If the inferring overload fails in a native image, the exception names this one.
 
+The same goes for a tag type [discovered from a projection's identity](/events/dcb#discovered-tag-types). Discovery
+reflects too, so in a native image it may not be able to register the identity. Fisher logs a warning naming the
+`RegisterTagType<TTag, TInner>` line to add rather than stopping the store, and an explicit registration always wins
+over discovery.
+
 ## Decimal comparisons
 
 A decimal comparison in a LINQ query needs one thing Fisher cannot do for you:

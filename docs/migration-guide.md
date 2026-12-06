@@ -11,7 +11,7 @@ Polecat 6 and Wolverine 7.
 
 - **Targets `net10.0` and `net11.0`.** `net9.0` is dropped. The `net11.0` build is compiled with runtime-async and
   uses the .NET 11 GA packages.
-- **Dependencies:** JasperFx 3.20.0, Weasel.Sqlite and Weasel.Storage 10.0.0, and on `net11.0`
+- **Dependencies:** JasperFx 3.21.1, Weasel.Sqlite and Weasel.Storage 10.0.0, and on `net11.0`
   `Microsoft.Data.Sqlite` 11.0.0. The new `Fisher.Aspire.Hosting` package is the AppHost side of
   [Aspire](/configuration/aspire).
 - **A failing async projection identity is parked** instead of skipping its event, with a health check that names
@@ -49,6 +49,8 @@ Polecat 6 and Wolverine 7.
 - **`IEventStore.RebuildSingleStreamAsync(Type | projection name, …)`**: the store-agnostic route to
   `Advanced.RebuildSingleStreamAsync<T>` (fisher#710), so a console can rebuild one stream's projection document on
   any store.
+- **DCB tag types from projection identities**: a projection keyed by a strong-typed id makes that id a tag type
+  without `RegisterTagType`, as in Marten (fisher#721). See [tag types from projection identities](/events/dcb#discovered-tag-types).
 - **Storage for rebuilding a projection by identity.** The plan and queue tables, and `mode` and
   `rebuild_threshold` on the progression table, ship now so the schema change lands with the major. Nothing uses
   them yet. See [below](#storage-for-rebuilding-by-identity).
@@ -432,7 +434,7 @@ themselves.
 
 ### JasperFx 3 and Weasel 10
 
-Fisher 2 requires JasperFx 3.20.0 and Weasel.Sqlite / Weasel.Storage 10.0.0. An
+Fisher 2 requires JasperFx 3.21.1 and Weasel.Sqlite / Weasel.Storage 10.0.0. An
 application referencing either directly has to move them together; mixing a 2.x JasperFx with Fisher 2 does not
 restore. Weasel.Sqlite 10 depends on `Microsoft.Data.Sqlite` 10.0.15 on `net10.0` and 11.0.0 on `net11.0`, the same
 versions Fisher uses, so the two never pull different SQLite providers into one application. JasperFx's own
@@ -583,6 +585,7 @@ triggering event's correlation id.
 | System.Text.Json `AllowOutOfOrderMetadataProperties` on Fisher's `Serializer` | `false` | **`true`** | None. Reads accept `$type` anywhere in the object. | yes, applied when the store is built |
 | `GateSideEffectsBehindPriorVersion` (JasperFx 3.0, above) | off | **on** | None. | yes, on every registered projection, applied when the store is built |
 | `Projections.Errors.ApplyErrors` and `SerializationErrors` ([parking](/events/projections/async-daemon#parking-a-failing-identity), [JasperFx docs](https://shared-libs.jasperfx.net/events/parked-identities), fisher#652) | skip the event and dead-letter it | **park the failing identity, or pause the shard where the projection can't park** | Adds `fi_parked_identities`, and `parked_count` to the progression table. An event projection, a flat table, a composite or a multi-stream projection grouped by a delegate now **pauses** on a bad event instead of skipping it. | yes |
+| `Events.AutoDiscoverTagTypes` ([DCB](/events/dcb#discovered-tag-types), fisher#721, jasperfx#1349) | off: only `RegisterTagType` made a tag type | **on: each aggregate projection's strong-typed identity is a tag type too** | Adds an empty `fi_event_tag_<suffix>` table per discovered tag type. A tag of that type, refused on append in Fisher 1, is now stored. | yes |
 | A projection batch that fails transiently, such as `SQLITE_BUSY` ([JasperFx 3.11.0](https://shared-libs.jasperfx.net/migration-guide#key-changes-in-3-11-0), jasperfx#1256) | the shard pauses, or under skip goes round again without limit when several identities fail at once | **the daemon builds the batch again through the store's Polly pipeline (five retries by default), under every error policy; when the retries run out, the shard pauses with `ShardFailure.IsTransient` true** | None. A transient failure never parks or skips anything. | no. `ConfigurePolly` changes the retries, for every command Fisher runs |
 
 **The new columns are an ordinary migration.** Under `AutoCreate.All` or `CreateOrUpdate`, Fisher adds them

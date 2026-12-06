@@ -104,6 +104,16 @@ public partial class DocumentStore : IDocumentStore
         // IConfigureFisher contribution, and only now is the answer final.
         Projections.ProjectionTenancyGuard.AssertAggregateDocumentsMatchEventTenancy(options);
 
+        // fisher#721 / jasperfx#1349. A strong-typed projection identity becomes a tag type, when
+        // Events.AutoDiscoverTagTypes is on (the default). Here because the projections are final now (an
+        // IConfigureFisher contribution may have added one), before AssertValidity, which refuses
+        // IdentityFromTag<TTag>() over an unregistered tag type, and before anything reads EventGraph.TagTypes
+        // to build the tag tables. A registration discovery cannot make is logged and never thrown.
+        options.EventGraph.DiscoverTagTypesFrom(options.Projections.All,
+            options.LogFactory is { } logFactory
+                ? Microsoft.Extensions.Logging.LoggerFactoryExtensions.CreateLogger<DocumentStore>(logFactory)
+                : null);
+
         // Builds the async shard registry and fails fast on duplicate projection names.
         options.Projections.AssertValidity(options);
 
