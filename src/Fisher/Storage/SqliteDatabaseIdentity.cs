@@ -83,8 +83,8 @@ internal static class SqliteDatabaseIdentity
     ///     database, which each <see cref="FisherDatabase" /> holds for itself, and for a connection string
     ///     that does not parse. <see cref="SeparateDatabaseTenancy" /> does not need this: it builds one
     ///     <see cref="FisherDatabase" /> per key, so tenants with one key share whatever it opens.
-    ///     <see cref="DynamicTenancy" /> builds one per tenant, so two tenants over <c>:memory:</c> are two
-    ///     databases there and share nothing.
+    ///     <see cref="DynamicTenancy" /> builds one per key too (fisher#737), except where this is false: there it
+    ///     builds one per tenant, so two tenants over <c>:memory:</c> are two databases and share nothing.
     /// </remarks>
     internal static bool IsSharedAcrossDatabases(string key)
         => !key.StartsWith("text:", StringComparison.Ordinal);

@@ -372,19 +372,30 @@ public sealed class SeparateDatabaseTenancy : ITenancy
 ///     </para>
 ///     <para>
 ///         <b>Held to fisher#257's shared-file guard, at startup and at every registration</b>
-///         (fisher#733). Two tenants whose registrations open one SQLite file get a
-///         <see cref="FisherDatabase" /> each over it, so unless the events are conjoined and every document
-///         type is <c>MultiTenanted()</c>, nothing in the file tells their rows apart. The file is compared
-///         with <see cref="SqliteDatabaseIdentity.KeyFor" />, as <see cref="SeparateDatabaseTenancy" />
-///         compares it, so <c>./a.db</c> and <c>a.db</c> are one file. See <see cref="SharedFiles" /> for
-///         where each check runs.
+///         (fisher#733). Two tenants whose registrations open one SQLite file write one set of tables, so
+///         unless the events are conjoined and every document type is <c>MultiTenanted()</c>, nothing in the
+///         file tells their rows apart. The file is compared with <see cref="SqliteDatabaseIdentity.KeyFor" />,
+///         as <see cref="SeparateDatabaseTenancy" /> compares it, so <c>./a.db</c> and <c>a.db</c> are one
+///         file. See <see cref="SharedFiles" /> for where each check runs.
+///     </para>
+///     <para>
+///         <b>One <see cref="FisherDatabase" /> per file, not per tenant</b> (fisher#737), as fisher#252 made
+///         <see cref="SeparateDatabaseTenancy" /> build them. Tenants sharing a file share its database, so
+///         <see cref="AllDatabases" /> reports the file once, it has one connection pool, and the daemon
+///         projects it once. A shared database reports no <see cref="FisherDatabase.TenantId" />, and
+///         <see cref="TenantIdFor" /> keeps each tenant's spelling with the tenant instead. Revoking or
+///         forgetting a tenant disposes the database only when no other resolved tenant still uses it.
 ///     </para>
 /// </remarks>
 public sealed class DynamicTenancy : ITenancy
 {
     private readonly StoreOptions _options;
     private readonly ITenantSource _source;
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, FisherDatabase> _databases =
+
+    // Every resolved tenant, with the spelling the source answered with and the database it resolves to. The
+    // hot path: DatabaseFor, ExistingDatabaseFor and TenantIdFor read it without a lock. Written only under
+    // _registering, so it always agrees with _databasesByKey.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, ResolvedTenant> _tenants =
         new(StringComparer.OrdinalIgnoreCase);
 
     // fisher#733. The tenants whose file this tenancy knows, and the same tenants grouped by file, in the
@@ -396,7 +407,23 @@ public sealed class DynamicTenancy : ITenancy
     private IReadOnlyList<SharedTenantFile> _sharedFiles = [];
     private bool _guardingRegistrations;
 
+    // fisher#737. One FisherDatabase per file, with the tenants resolved to it, keyed by databaseKeyFor. Under
+    // _registering. _allDatabases is its published snapshot, replaced rather than mutated.
+    private readonly Dictionary<string, TenantDatabase> _databasesByKey = new(StringComparer.Ordinal);
+    private FisherDatabase[] _allDatabases = [];
+
+    // fisher#737. Files that have held more than one tenant in this process. Under _registering.
+    private readonly HashSet<string> _sharedBefore = new(StringComparer.Ordinal);
+
     private sealed record KnownTenant(string TenantId, string FileKey, string ConnectionString);
+
+    private sealed record ResolvedTenant(string TenantId, FisherDatabase Database, string DatabaseKey);
+
+    private sealed class TenantDatabase(FisherDatabase database)
+    {
+        public FisherDatabase Database { get; } = database;
+        public HashSet<string> Tenants { get; } = new(StringComparer.OrdinalIgnoreCase);
+    }
 
     internal DynamicTenancy(StoreOptions options, ITenantSource source)
     {
@@ -412,17 +439,19 @@ public sealed class DynamicTenancy : ITenancy
         //
         // fisher#733: a revoked tenant stops counting against the shared-file guard too. Suspended or
         // removed, it is not routable, and resolving it again checks it again.
+        //
+        // fisher#737: the database is disposed only when this was the last tenant using it. Another tenant
+        // in the same file keeps the database, its pool and its daemon.
         source.OnTenantRevoked = tenantId =>
         {
+            FisherDatabase? orphaned;
             lock (_registering)
             {
                 forget(tenantId);
+                release(tenantId, out orphaned);
             }
 
-            if (_databases.TryRemove(tenantId, out var database))
-            {
-                database.Dispose();
-            }
+            orphaned?.Dispose();
         };
 
         // fisher#733: the tenants a source can list without I/O are known before anything resolves them,
@@ -503,14 +532,14 @@ public sealed class DynamicTenancy : ITenancy
     /// </remarks>
     public FisherDatabase DatabaseFor(string tenantId)
     {
-        if (_databases.TryGetValue(tenantId, out var cached))
+        if (_tenants.TryGetValue(tenantId, out var cached))
         {
-            return cached;
+            return cached.Database;
         }
 
         if (!_source.TryFind(tenantId, out var registration))
         {
-            throw new UnknownTenantException(tenantId, _databases.Keys);
+            throw new UnknownTenantException(tenantId, _tenants.Keys);
         }
 
         if (!registration.IsActive)
@@ -523,13 +552,13 @@ public sealed class DynamicTenancy : ITenancy
 
     /// <inheritdoc cref="ITenancy.TenantIdFor" />
     /// <remarks>
-    ///     The spelling the resolved database was registered under, which is what the source answered
-    ///     with. Its cache is case-insensitive, so this is the one spelling every casing of the id shares.
+    ///     The spelling the tenant was registered under, which is what the source answered with. Its cache is
+    ///     case-insensitive, so this is the one spelling every casing of the id shares. Kept with the tenant
+    ///     rather than read from its database (fisher#737): a database two tenants share has no tenant of its
+    ///     own to read it from, as <see cref="SeparateDatabaseTenancy" /> keeps it for a shared file.
     /// </remarks>
     public string TenantIdFor(string tenantId)
-        => _databases.TryGetValue(tenantId, out var database) && database.TenantId is { } registered
-            ? registered
-            : tenantId;
+        => _tenants.TryGetValue(tenantId, out var resolved) ? resolved.TenantId : tenantId;
 
     /// <summary>
     ///     A tenant's database without provisioning one for an id the source has never seen (fisher#390).
@@ -542,14 +571,14 @@ public sealed class DynamicTenancy : ITenancy
     /// </remarks>
     public FisherDatabase ExistingDatabaseFor(string tenantId)
     {
-        if (_databases.TryGetValue(tenantId, out var cached))
+        if (_tenants.TryGetValue(tenantId, out var cached))
         {
-            return cached;
+            return cached.Database;
         }
 
         if (!_source.TryFindExisting(tenantId, out var registration))
         {
-            throw new UnknownTenantException(tenantId, _databases.Keys);
+            throw new UnknownTenantException(tenantId, _tenants.Keys);
         }
 
         if (!registration.IsActive)
@@ -608,16 +637,16 @@ public sealed class DynamicTenancy : ITenancy
     {
         refusal = null;
 
-        if (_databases.TryGetValue(registration.TenantId, out var cached))
+        if (_tenants.TryGetValue(registration.TenantId, out var cached))
         {
-            return cached;
+            return cached.Database;
         }
 
         lock (_registering)
         {
-            if (_databases.TryGetValue(registration.TenantId, out cached))
+            if (_tenants.TryGetValue(registration.TenantId, out cached))
             {
-                return cached;
+                return cached.Database;
             }
 
             var file = SqliteDatabaseIdentity.KeyFor(registration.ConnectionString);
@@ -636,21 +665,120 @@ public sealed class DynamicTenancy : ITenancy
                 }
             }
 
-            var database = new FisherDatabase(_options, registration.ConnectionString, registration.TenantId,
-                registration.TenantId)
+            // fisher#737: one database per file. A tenant over a file another tenant already resolved joins
+            // that tenant's database, so the file has one connection pool, appears once in AllDatabases() and
+            // gets one daemon. A private in-memory database stays one per tenant; see databaseKeyFor.
+            var key = databaseKeyFor(file, registration.TenantId);
+            if (_databasesByKey.TryGetValue(key, out var entry))
             {
-                // Nothing applied this file's schema at startup, because it may not have existed then.
-                MigratesOnFirstUse = true
-            };
+                entry.Tenants.Add(registration.TenantId);
+                entry.Database.TenantIds.Add(registration.TenantId);
+                entry.Database.ShareAmongTenants();
+                _sharedBefore.Add(key);
+            }
+            else
+            {
+                entry = new TenantDatabase(buildDatabase(registration, file, key));
+                entry.Tenants.Add(registration.TenantId);
 
-            // fisher#698: what the descriptor lists, and what `projections -t {tenant}` matches.
-            database.TenantIds.Add(registration.TenantId);
+                // fisher#698: what the descriptor lists, and what `projections -t {tenant}` matches.
+                entry.Database.TenantIds.Add(registration.TenantId);
+
+                _databasesByKey[key] = entry;
+                _allDatabases = _databasesByKey.Values.Select(x => x.Database).ToArray();
+            }
 
             know(registration, file);
-            _databases[registration.TenantId] = database;
+            _tenants[registration.TenantId] = new ResolvedTenant(registration.TenantId, entry.Database, key);
 
-            return database;
+            return entry.Database;
         }
+    }
+
+    /// <summary>
+    ///     Which database a tenant over <paramref name="file" /> resolves to (fisher#737).
+    /// </summary>
+    /// <remarks>
+    ///     The file itself, as <see cref="SeparateDatabaseTenancy" /> groups its tenants, except for a private
+    ///     in-memory database. Each <see cref="FisherDatabase" /> holds its own of those, so two tenants over
+    ///     <c>:memory:</c> have never shared anything here and still do not.
+    /// </remarks>
+    private static string databaseKeyFor(string file, string tenantId)
+        => SqliteDatabaseIdentity.IsSharedAcrossDatabases(file)
+            ? file
+            : "tenant:" + tenantId.ToUpperInvariant() + "|" + file;
+
+    /// <summary>
+    ///     The database for the first tenant resolved over a file. Under <c>_registering</c>.
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         <b>A file with one tenant is that tenant's database</b>, named for it and reporting it as its
+    ///         <see cref="FisherDatabase.TenantId" />, as it always was.
+    ///     </para>
+    ///     <para>
+    ///         <b>A file other known tenants also name is built shared</b>, the way
+    ///         <see cref="SeparateDatabaseTenancy" /> builds one: named for every tenant known over it, joined
+    ///         with <c>+</c>, and with no tenant of its own. That covers the tenants a source lists without I/O
+    ///         before any of them resolves. A tenant that only appears later joins the database it finds, which
+    ///         then stops claiming a tenant (<see cref="FisherDatabase.ShareAmongTenants" />) and keeps its name,
+    ///         because the daemon running over it is keyed by that name.
+    ///     </para>
+    ///     <para>
+    ///         A file that held two tenants earlier in this process is built shared even when only one comes
+    ///         back, because the other tenant's rows are still in it.
+    ///     </para>
+    /// </remarks>
+    private FisherDatabase buildDatabase(TenantRegistration registration, string file, string key)
+    {
+        var sharers = new List<string> { registration.TenantId };
+        if (SqliteDatabaseIdentity.IsSharedAcrossDatabases(file) && _tenantsByFile.TryGetValue(file, out var known))
+        {
+            sharers.AddRange(known.Select(x => x.TenantId)
+                .Where(x => !string.Equals(x, registration.TenantId, StringComparison.OrdinalIgnoreCase)));
+        }
+
+        // Nothing applied this file's schema at startup, because it may not have existed then.
+        if (sharers.Count == 1 && !_sharedBefore.Contains(key))
+        {
+            return new FisherDatabase(_options, registration.ConnectionString, registration.TenantId,
+                registration.TenantId) { MigratesOnFirstUse = true };
+        }
+
+        _sharedBefore.Add(key);
+
+        return new FisherDatabase(_options, registration.ConnectionString,
+            string.Join("+", sharers.OrderBy(x => x, StringComparer.Ordinal))) { MigratesOnFirstUse = true };
+    }
+
+    /// <summary>
+    ///     Drop a resolved tenant from the cache and from its database's tenants. Under <c>_registering</c>.
+    /// </summary>
+    /// <param name="orphaned">
+    ///     The database, when this was the last tenant using it, for the caller to dispose outside the lock.
+    /// </param>
+    /// <returns>False when this tenancy had not resolved the tenant.</returns>
+    private bool release(string tenantId, out FisherDatabase? orphaned)
+    {
+        orphaned = null;
+
+        if (!_tenants.TryRemove(tenantId, out var resolved))
+        {
+            return false;
+        }
+
+        var database = _databasesByKey[resolved.DatabaseKey];
+        database.Tenants.Remove(tenantId);
+        database.Database.TenantIds.RemoveAll(x => string.Equals(x, tenantId, StringComparison.OrdinalIgnoreCase));
+
+        if (database.Tenants.Count == 0)
+        {
+            _databasesByKey.Remove(resolved.DatabaseKey);
+            _allDatabases = _databasesByKey.Values.Select(x => x.Database).ToArray();
+            orphaned = database.Database;
+        }
+
+        return true;
     }
 
     /// <summary>
@@ -782,10 +910,17 @@ public sealed class DynamicTenancy : ITenancy
     }
 
     /// <remarks>
-    ///     Only the tenants this store has actually resolved. <see cref="RefreshAsync" /> is what makes
-    ///     that the whole set the source knows about.
+    ///     <para>
+    ///         Only the tenants this store has actually resolved. <see cref="RefreshAsync" /> is what makes
+    ///         that the whole set the source knows about.
+    ///     </para>
+    ///     <para>
+    ///         <b>The files, not the tenants</b> (fisher#737), as <see cref="SeparateDatabaseTenancy" /> reports
+    ///         them: two tenants sharing a file are one entry, so a fan-out over this reads the file once and
+    ///         the daemon builds one daemon for it.
+    ///     </para>
     /// </remarks>
-    public IReadOnlyList<FisherDatabase> AllDatabases() => _databases.Values.ToList();
+    public IReadOnlyList<FisherDatabase> AllDatabases() => Volatile.Read(ref _allDatabases);
 
     /// <summary>
     ///     Release a tenant this process is finished with, returning its pooled connections to the
@@ -812,23 +947,35 @@ public sealed class DynamicTenancy : ITenancy
     ///         re-pooled — see <see cref="FisherDatabase.Dispose" />. The tenant resolves again on the
     ///         next request; its file and data are untouched, as they are everywhere else here.
     ///     </para>
+    ///     <para>
+    ///         <b>A file another resolved tenant still uses is left open</b> (fisher#737). The tenant is
+    ///         dropped from the cache, and the database, its pool and its daemon stay with the other tenant
+    ///         until it is forgotten or revoked too.
+    ///     </para>
     /// </remarks>
     /// <returns>False when this store had not resolved that tenant.</returns>
     public async ValueTask<bool> ForgetTenantAsync(string tenantId)
     {
-        if (!_databases.TryRemove(tenantId, out var database))
+        FisherDatabase? orphaned;
+        lock (_registering)
         {
-            return false;
+            if (!release(tenantId, out orphaned))
+            {
+                return false;
+            }
         }
 
-        await database.DisposeAsync().ConfigureAwait(false);
+        if (orphaned is not null)
+        {
+            await orphaned.DisposeAsync().ConfigureAwait(false);
+        }
 
         return true;
     }
 
     public async ValueTask DisposeAsync()
     {
-        foreach (var database in _databases.Values)
+        foreach (var database in Volatile.Read(ref _allDatabases))
         {
             await database.DisposeAsync().ConfigureAwait(false);
         }
@@ -836,7 +983,7 @@ public sealed class DynamicTenancy : ITenancy
 
     public void Dispose()
     {
-        foreach (var database in _databases.Values)
+        foreach (var database in Volatile.Read(ref _allDatabases))
         {
             database.Dispose();
         }

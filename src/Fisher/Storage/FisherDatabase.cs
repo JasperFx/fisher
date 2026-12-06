@@ -50,8 +50,10 @@ public partial class FisherDatabase : SqliteDatabase, Weasel.Storage.IStorageDat
         // from handing one native connection to two sessions. See SerializedOpenDataSource.
         _dataSource = new SerializedOpenDataSource(connectionString, options.PragmaSettings, options.Functions,
             fixedSleepBusyHandler: options.UseFixedSleepBusyHandler);
-        TenantId = tenantId;
+        _tenantId = tenantId;
     }
+
+    private string? _tenantId;
 
     /// <summary>
     ///     The tenant whose data this file holds, under database-per-tenant; null otherwise.
@@ -70,8 +72,31 @@ public partial class FisherDatabase : SqliteDatabase, Weasel.Storage.IStorageDat
     ///         value and a single-tenant store has none — so answering "default" would be a claim rather
     ///         than a fact, and the daemon would start overriding a session's tenant with it.
     ///     </para>
+    ///     <para>
+    ///         <b>Null once a second tenant shares the file under <see cref="DynamicTenancy" /></b> (fisher#737). A
+    ///         dynamic tenant's database starts out as that tenant's, and when another tenant registers over the
+    ///         same file it joins this database rather than getting its own. See <see cref="ShareAmongTenants" />.
+    ///     </para>
     /// </remarks>
-    internal string? TenantId { get; }
+    internal string? TenantId => Volatile.Read(ref _tenantId);
+
+    /// <summary>
+    ///     Stop claiming a tenant of this file's own, because more than one tenant's rows are in it (fisher#737).
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         Only <see cref="DynamicTenancy" /> calls this, when a second tenant joins a file a database already
+    ///         serves. <see cref="SeparateDatabaseTenancy" /> knows every tenant when it builds the database, so it
+    ///         builds a shared file with no tenant from the start.
+    ///     </para>
+    ///     <para>
+    ///         <b>One way only.</b> A file that has held two tenants' rows keeps them after one of the tenants is
+    ///         suspended, so going back to the remaining tenant's id would have the daemon stamp the other
+    ///         tenant's events as its own. Read on every use rather than captured, so a daemon already running
+    ///         over this database sees the change on its next batch.
+    ///     </para>
+    /// </remarks>
+    internal void ShareAmongTenants() => Volatile.Write(ref _tenantId, null);
 
     internal EventGraph Events => _events;
 
