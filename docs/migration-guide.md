@@ -9,8 +9,9 @@ connection string. This page is about the parts that do not.
 Fisher 2.0 is Fisher's part of the Critter Stack's .NET 11 release, beside JasperFx 3, Weasel 10, Marten 10,
 Polecat 6 and Wolverine 7.
 
-- **Targets `net10.0` and `net11.0`.** `net9.0` is dropped. The `net11.0` build is compiled with runtime-async and
-  uses the .NET 11 GA packages.
+- **Targets `net10.0` and `net11.0`.** `net9.0` is dropped. The `net11.0` build uses the .NET 11 GA packages. Fisher's
+  own assemblies are not compiled with runtime-async for now, so that ReadyToRun publishing works (see
+  [below](#runtime-async-on-net11-0)).
 - **Dependencies:** JasperFx 3.21.1, Weasel.Sqlite and Weasel.Storage 10.0.0, and on `net11.0`
   `Microsoft.Data.Sqlite` 11.0.0. The new `Fisher.Aspire.Hosting` package is the AppHost side of
   [Aspire](/configuration/aspire).
@@ -419,18 +420,22 @@ Fisher's dependencies. An application on `net11.0` that references EF Core itsel
 Test projects move with the stack: xunit.v3 4.x on Microsoft Testing Platform 2 (Fisher's own suite did,
 which is why the old "stay on MTP 1.x" note is gone).
 
-### Runtime-async on `net11.0`
+### Runtime-async on `net11.0` {#runtime-async-on-net11-0}
 
-Landed in 2.0.0-alpha.2. Fisher's `net11.0` assemblies are compiled with the C# compiler's **runtime-async** feature (fisher#550), as
-JasperFx 3.0's and Wolverine 7.0's are. Async methods are run by the runtime rather than by a compiler-built
-state machine, which allocates much less. Wolverine measured 38% to 84% fewer allocations depending on how often a
-call suspends. The `net10.0` build is unchanged, because that runtime cannot load runtime-async code.
+The `net11.0` packages of Fisher are **not** compiled with the C# compiler's **runtime-async** feature. The 2.0
+prereleases from 2.0.0-alpha.2 through 2.0.0-rc.5 were (fisher#550), but crossgen2 (ReadyToRun) crashes on some
+runtime-async code ([dotnet/runtime#137734](https://github.com/dotnet/runtime/issues/137734)), so a `net11.0`
+application that publishes with `PublishReadyToRun=true` could fail on them. JasperFx
+([jasperfx#1338](https://github.com/JasperFx/jasperfx/issues/1338)) and Marten
+([marten#6222](https://github.com/JasperFx/marten/issues/6222)) turned their own runtime-async builds off for the same
+reason. Fisher's async methods therefore run as compiler-built state machines on `net11.0`, as they do on `net10.0`.
+The default is re-evaluated, together with the rest of the Critter Stack, once a .NET 11 servicing release fixes
+crossgen2 ([#727](https://github.com/JasperFx/fisher/issues/727)).
 
-There is nothing to migrate and no table or column is involved. What can look different is async code at runtime:
-stack traces, debugger stepping, and APM agents or profilers that hook async state machines. To build Fisher from
-source without it, pass `-p:FisherRuntimeAsync=false` and clean `bin/` and `obj/` first, since changing the switch
-does not trigger a recompile. The setting governs only the assemblies it compiles; your own projects decide for
-themselves.
+There is nothing to migrate and no table or column is involved. To build Fisher from source with runtime-async, pass
+`-p:FisherRuntimeAsync=true` and clean `bin/` and `obj/` first, since changing the switch does not trigger a recompile.
+It only affects the `net11.0` build, because the .NET 10 runtime cannot load runtime-async code. The setting governs
+only the assemblies it compiles; your own projects decide for themselves.
 
 ### JasperFx 3 and Weasel 10
 
