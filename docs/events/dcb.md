@@ -162,6 +162,27 @@ opts.Events.TagWith<ILibraryMemberEvent>(e => new LibraryMemberId(e.Member));
 A rule declared on a base type or an interface reaches every event assignable to it, and several rules can contribute
 different tag types to one event. Return `null` to leave an event untagged.
 
+Give `TagWith` a second type argument, the tag type the rule produces, and it tags the event exactly the same way:
+
+<!-- snippet: sample_dcb_typed_tag_rules -->
+<a id='snippet-sample_dcb_typed_tag_rules'></a>
+```cs
+// The second type argument is the tag type the rule produces
+opts.Events.TagWith<ILibraryMemberEvent, LibraryMemberId>(e => new LibraryMemberId(e.Member));
+
+// A struct tag type works too, and null still leaves the event untagged
+opts.Events.TagWith<FineCharged, FinedMemberId>(e =>
+    e.Amount == 0m ? null : new FinedMemberId(e.Member));
+```
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Events/dcb_parity.cs#L254-L261' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_dcb_typed_tag_rules' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+Prefer the typed form. An untyped rule returns `object`, so nothing outside the rule knows which tag it adds until it
+runs. A typed rule declares its tag type, so `EventRegistry.TagTypesFromRules(eventType)` can list it (counting rules
+declared on base types and interfaces), and an Event Model, Wolverine's `describe-event-model` for one, can report the
+tag on the event the same way it reports a `[DcbTag]` member. `TagEventsBy()` below can't declare its tag types, so an
+Event Model won't show the tags it adds.
+
 `TagEventsBy()` is one store-wide rule that returns every tag an event carries, or `null` for none:
 
 <!-- snippet: sample_dcb_tag_events_by -->
@@ -249,7 +270,7 @@ var events = await query.Events.QueryByTagsAsync(new EventTagQuery().Or(_ada));
 var either = await query.Events.QueryByTagsAsync(
     new EventTagQuery().Or(_ada).Or(_book));
 ```
-<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Events/dcb_parity.cs#L257-L261' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_dcb_query_multiple_tags_or' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Events/dcb_parity.cs#L322-L326' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_dcb_query_multiple_tags_or' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 ### Filtering by event type
@@ -261,7 +282,7 @@ var either = await query.Events.QueryByTagsAsync(
 var fines = await query.Events.QueryByTagsAsync(
     EventTagQuery.For(_ada).AndEventsOfType<FineCharged>());
 ```
-<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Events/dcb_parity.cs#L265-L269' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_dcb_query_by_event_type' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Events/dcb_parity.cs#L330-L334' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_dcb_query_by_event_type' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 Archived events are left out, as they are from every other event read. That applies to
@@ -282,7 +303,7 @@ one `Where()`:
 var recentFines = await session.Events.QueryEventsAsync(e =>
     e.HasTag(_ada) && e.EventTypeName == fineType && e.Timestamp > since);
 ```
-<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Events/dcb_parity.cs#L323-L327' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_dcb_has_tag_in_where' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Events/dcb_parity.cs#L388-L392' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_dcb_has_tag_in_where' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 It works wherever Fisher translates a predicate over `IEvent`: `session.Events.QueryEventsAsync(...)`,
@@ -365,7 +386,7 @@ public partial class MemberLoanLimit
 var limit = await query.Events.AggregateByTagsAsync<MemberLoanLimit>(
     new EventTagQuery().Or(_ada));
 ```
-<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Events/dcb_parity.cs#L273-L276' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_dcb_aggregate_by_tags' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Events/dcb_parity.cs#L338-L341' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_dcb_aggregate_by_tags' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 `EventsExistAsync` answers whether anything matches, without reading the events:
@@ -375,7 +396,7 @@ var limit = await query.Events.AggregateByTagsAsync<MemberLoanLimit>(
 ```cs
 var hasHistory = await query.Events.EventsExistAsync(new EventTagQuery().Or(_ada));
 ```
-<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Events/dcb_parity.cs#L282-L284' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_dcb_events_exist' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Events/dcb_parity.cs#L347-L349' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_dcb_events_exist' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 ## A projected document per tag value {#projecting-by-tag}
@@ -427,7 +448,7 @@ It groups by every tag source: explicit `WithTag()` tags, `[DcbTag]` members and
 // A rebuild reads the tags back from fi_event_tag_member, so it groups exactly as the live projection did
 await daemon.RebuildProjectionAsync<MemberAccountProjection>(CancellationToken.None);
 ```
-<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Events/dcb_parity.cs#L478-L481' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_rebuilding_an_identity_from_tag_projection' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Events/dcb_parity.cs#L543-L546' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_rebuilding_an_identity_from_tag_projection' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 ::: warning
@@ -458,7 +479,7 @@ if (boundary.Aggregate is { OnLoan: < 5, Fines: 0 })
     boundary.AppendOne(new BookBorrowed(_ada, new LibraryBookId(Guid.NewGuid())));
 }
 ```
-<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Events/dcb_parity.cs#L402-L411' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_dcb_fetch_for_writing_by_tags' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Events/dcb_parity.cs#L467-L476' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_dcb_fetch_for_writing_by_tags' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 An event appended through the boundary gets its tags from all three sources, so an event that declares `[DcbTag]`
@@ -481,7 +502,7 @@ catch (DcbConcurrencyException e)
     e.ConflictingEventType.ShouldNotBeNull();
 }
 ```
-<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Events/dcb_parity.cs#L424-L435' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_dcb_handling_concurrency' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Events/dcb_parity.cs#L489-L500' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_dcb_handling_concurrency' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 The boundary records the highest sequence it saw. At commit, Fisher checks **inside the write

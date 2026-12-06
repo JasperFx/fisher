@@ -1170,6 +1170,35 @@ public class EventStoreOptions : IEventStoreInstrumentation
     }
 
     /// <summary>
+    ///     Derive a DCB tag of type <typeparamref name="TTag" /> from an event's own data (fisher#724,
+    ///     jasperfx#1356). Prefer it to <see cref="TagWith{TEvent}" />: it tags exactly the same way, and it also
+    ///     records the tag type on the rule, so an Event Model can report the tag and
+    ///     <c>EventRegistry.TagTypesFromRules</c> can list it without running the rule.
+    /// </summary>
+    /// <remarks>
+    ///     Return <c>null</c> to leave the event untagged. This overload is for a reference-type tag; a
+    ///     <see langword="struct" /> tag type binds to its <see cref="Nullable{T}" /> sibling. Forwarded to
+    ///     JasperFx's typed <c>EventRegistry.TagWith&lt;TEvent, TTag&gt;</c>, the same rules Marten and Polecat
+    ///     apply.
+    /// </remarks>
+    public EventStoreOptions TagWith<TEvent, TTag>(Func<TEvent, TTag?> rule) where TEvent : notnull where TTag : class
+    {
+        EventGraph!.TagWith<TEvent, TTag>(rule);
+        return this;
+    }
+
+    /// <summary>
+    ///     Derive a DCB tag of the <see langword="struct" /> type <typeparamref name="TTag" /> from an event's own
+    ///     data, recording the tag type on the rule exactly as the reference-type overload does (fisher#724,
+    ///     jasperfx#1356). Return <c>null</c> to leave the event untagged.
+    /// </summary>
+    public EventStoreOptions TagWith<TEvent, TTag>(Func<TEvent, TTag?> rule) where TEvent : notnull where TTag : struct
+    {
+        EventGraph!.TagWith<TEvent, TTag>(rule);
+        return this;
+    }
+
+    /// <summary>
     ///     Derive every DCB tag an event carries from one store-wide rule (fisher#716, jasperfx#1343). Return
     ///     null or an empty sequence to add nothing.
     /// </summary>
