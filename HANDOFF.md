@@ -12,11 +12,23 @@ equivalent for and never will.
 [CLAUDE.md](CLAUDE.md) has the architecture and the SQLite traps. This document is the compliance
 scoreboard and the things that are true right now but not obvious from either.
 
-**4450 tests green on net10.0 and 4477 on net11.0** — 4371 (net10.0) / 4398 (net11.0) in `Fisher.Tests`, 47 in
-`Fisher.AspNetCore.Tests` and 32 in `Fisher.EntityFrameworkCore.Tests`. 1063 of
-them are shared cross-store compliance tests — 819 event sourcing and 244 document.
+**4528 tests green on net10.0 and 4555 on net11.0** — 4449 (net10.0) / 4476 (net11.0) in `Fisher.Tests`, 47 in
+`Fisher.AspNetCore.Tests` and 32 in `Fisher.EntityFrameworkCore.Tests`. 1089 of
+them are shared cross-store compliance tests — 845 event sourcing and 244 document.
 The 27 tests only net11.0 runs are `Fisher.Tests.Unions`: C# 15 union types compile there alone.
-On JasperFx **3.20.1** / Weasel **10.0.0**, and the .NET 11 GA (11.0.0) Microsoft packages on net11.0.
+On JasperFx **3.21.0** / Weasel **10.0.0**, and the .NET 11 GA (11.0.0) Microsoft packages on net11.0.
+
+## JasperFx 3.21.0: DCB parity with Marten 10 (fisher#716)
+
+From JasperFx 3.20.1. The DCB parity release (jasperfx#1342 / #1343): `[DcbTag]`, the tag rules lifted onto
+`EventRegistry`, and `EventRegistry.ApplyEventTags`, which `EventGraph.BuildEvent` now calls on both branches.
+Three suites are new and enrolled, all green: `DcbTagRuleCompliance` (9), `DcbTagAttributeCompliance` (11) and
+`DcbIdentityFromTagCompliance` (6), with `SupportsTagRules` and `SupportsSharedTagSources` on.
+`DcbHasTagLinqCompliance` (6) is green too, since `HasTag` got a parser (`SupportsHasTagLinqPredicates` on). What
+Fisher still lacks against Marten is store-neutral and filed upstream: tag type auto-registration from a projection
+identity (jasperfx#1349) and the tag reads on the shared `IQueryEventStore` (jasperfx#1350). The same PR carries
+fisher#717 (nullable cursor keys), #718 (coordinator lifecycle lock, `ExposeDynamicTenantSource()`) and #719 (error
+reference pages).
 
 ## JasperFx 3.20.1: the identity-rebuild race (fisher#703)
 
@@ -1045,7 +1057,8 @@ enrolled-and-gated rather than absent:
 - `UpcastingCompliance` (jasperfx#752, 2.64.0) is **not enrolled** because Fisher has no upcasting
   yet; enrolling it today would be a suite that skips itself wholesale.
 - `DcbHasTagLinqCompliance`, `AggregateToLinqOperatorCompliance` and `AggregateToManyCompliance`
-  (2.64.0) **are enrolled and gated off**. All three terminate a cross-stream `QueryAllRawEvents()`
+  (2.64.0) **are enrolled and gated off**. (Since fisher#716, JasperFx 3.21.0, `DcbHasTagLinqCompliance` is green:
+  `HasTag` got a parser over the same `EventMemberFactory` predicate path. The two aggregate suites stay gated.) All three terminate a cross-stream `QueryAllRawEvents()`
   returning `IQueryable<IEvent>`, which Fisher does not have and would need a second LINQ provider to
   grow: Fisher's is built over *document* storage, which is why `EventOperations.QueryEventsAsync`
   takes a predicate rather than returning a queryable. Nothing behavioural is declined — DCB tag
@@ -1526,9 +1539,9 @@ Three of the seven turned up a real defect or a wrong premise, which is the usef
 
 ## Where we are against the compliance suites
 
-`JasperFx.Events.ComplianceTests` 3.20.1 ships 81 suites; Fisher enrolls **79 of them, 1063 tests**.
-Fisher passes **1063 of them, across all
-79 suites**. Every suite compiles; every one is also subclassed and running. The five that did not
+`JasperFx.Events.ComplianceTests` 3.21.0 ships 84 suites; Fisher enrolls **82 of them, 1089 tests**.
+Fisher passes **1089 of them, across all
+82 suites**. Every suite compiles; every one is also subclassed and running. The five that did not
 pass on the 2.65.0 pin were the upstream ones described at the top of this file, and 2.66.0 closed
 all five.
 
@@ -1691,15 +1704,18 @@ naming.
 **Green on all fifty-nine is not the same as feature-complete.** The suites cover what is portable
 across stores; "Deliberate gaps" below is still the honest list of what Fisher does not do.
 
-### Green — 79 suites, 1063 tests
+### Green — 82 suites, 1089 tests
 
-Event sourcing — 64 suites, 819 tests:
+Event sourcing — 67 suites, 845 tests:
 
 | Suite | Tests |
 |---|---|
 | `EventQueryCompliance` | 53 |
 | `DcbTagQueryAndConsistencyCompliance` | 33 |
 | `DcbAppendConditionCompliance` | 24 |
+| `DcbTagAttributeCompliance` | 11 |
+| `DcbTagRuleCompliance` | 9 |
+| `DcbIdentityFromTagCompliance` | 6 |
 | `ProjectionScenarioCompliance` | 20 |
 | `IdentityRebuildCompliance` | 18 |
 | `MultiStreamParkedIdentityCompliance` | 44 |

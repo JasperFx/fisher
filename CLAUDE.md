@@ -6860,6 +6860,25 @@ after would be checking against the session's own appends; checking outside the 
 prove nothing, because `BEGIN IMMEDIATE` is what holds the write lock. A boundary over an empty
 result still enforces consistency — `LastSeenSequence` is 0 and any later matching event exceeds it.
 
+**Every tag source goes through JasperFx's `EventRegistry.ApplyEventTags`** (fisher#716, JasperFx 3.21.0,
+jasperfx#1342 / #1343). `EventGraph.BuildEvent` calls it on both branches (new data and an already built
+`IEvent`), because the override does not end in the base. Order: explicit `WithTag`, then `[DcbTag]` members, then
+the `TagWith` / `TagEventsBy` rules; a later source never adds a tag type an earlier one put on the event, and it is
+idempotent, which matters because a boundary's `AppendOne` and the session's `Append` both build the event. An
+unregistered tag type is refused **at append**, so `EventTagWriter`'s own refusal is now reached only by a tag added
+to an event after it was appended. `opts.Events.TagWith` / `TagEventsBy` / `TagRules` forward to the base.
+
+**`HasTag` is `Fisher.LinqExtensions.HasTag`, parsed by `HasTagParser`** (fisher#716). It renders the same
+`seq_id in (select seq_id from <tag table> where value = ?)` term as `QueryByTagsAsync`, and works wherever
+`EventMemberFactory` is the resolver: `QueryEventsAsync`, `AssignTagWhere`, `QueryRawEvents()`. It refuses any other
+resolver by name. No tenant term: `seq_id` is unique across tenants in a file.
+
+**What Fisher does not have that Marten does:** automatic tag type registration from a projection's strong-typed
+identity (jasperfx#1349 is the lift into `EventRegistry`), and the tag reads on the shared `IQueryEventStore`
+interface (jasperfx#1350; Fisher's query session answers them through its concrete `EventOperations`). Fisher has no
+event bulk insert, so marten#6231 does not apply. A record-class tag works as an `IdentityFromTag` identity
+(marten#6227's shape), pinned by `identity_from_a_record_class_tag`.
+
 `IBatchedQuery` matches the siblings' shape but exists **for API parity, not for speed** — a batch
 elsewhere collapses network round trips, and SQLite is embedded, so there are none to collapse. It is
 carried so DCB code ports between stores unchanged and so Fisher enrolls in the shared batched-query
@@ -6950,8 +6969,10 @@ right, that nothing local had a reason to question:
 Two features were built to enrol rather than to gate: `Fisher.Batching.FetchStreamStatePlan` /
 `FetchStreamPlan` (parity with polecat#370), and the compliance registrar's `UseMessageOutbox`.
 
-**The three gated-off suites decline a LINQ surface, not a behaviour.** `DcbHasTagLinqCompliance`,
-`AggregateToLinqOperatorCompliance` and `AggregateToManyCompliance` all terminate a cross-stream
+**The gated-off suites decline a LINQ surface, not a behaviour.** Since fisher#716 that is two:
+`DcbHasTagLinqCompliance` is green, because its predicate only ever needed the `EventMemberFactory` parser below
+plus a `HasTag` method parser (see "DCB tags"). `AggregateToLinqOperatorCompliance` and `AggregateToManyCompliance`
+terminate a cross-stream
 `QueryAllRawEvents()` returning `IQueryable<IEvent>`. Fisher's LINQ provider is built over *document*
 storage — statements, selectors and member factories all resolve against a `fi_doc_*` table — so an
 event queryable would be a parallel provider serving one caller, which is why

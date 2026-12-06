@@ -206,9 +206,9 @@ public class conjoined_tenancy_coverage : IAsyncLifetime
     // ---- DCB tags ----
 
     /// <remarks>
-    ///     The local replacement for the gated-off <c>DcbHasTagLinqCompliance</c> tenancy fact
-    ///     (<c>SupportsHasTagLinqPredicates</c> is false — Fisher has no event queryable). One tag value,
-    ///     two tenants, and each tenant's read sees its own event only.
+    ///     Written as the local replacement for <c>DcbHasTagLinqCompliance</c>'s tenancy fact while that suite was
+    ///     gated off; since fisher#716 the shared fact runs too. One tag value, two tenants, and each tenant's read
+    ///     sees its own event only.
     /// </remarks>
     [Fact]
     public async Task a_tag_query_answers_only_for_the_session_tenant()

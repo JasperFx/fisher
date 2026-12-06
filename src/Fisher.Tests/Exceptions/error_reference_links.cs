@@ -10,23 +10,25 @@ namespace Fisher.Tests.Exceptions;
 /// </summary>
 public class error_reference_links
 {
-    public static IEnumerable<object[]> Exceptions()
+    // The slug is the theory's data rather than the exception, so each row is its own serializable test id
+    private static Exception ExceptionFor(string slug) => slug switch
     {
-        yield return [new UnknownTenantException("blue", ["red", "green"]), "unknown-tenant-exception"];
-        yield return [new DisabledTenantException("blue"), "disabled-tenant-exception"];
-        yield return
-        [
-            new TenantMigrationException(["red"],
-                new Dictionary<string, Exception> { ["blue"] = new InvalidOperationException("disk full") }),
-            "tenant-migration-exception"
-        ];
-        yield return [new UnknownNaturalKeyException(typeof(string), "ORD-1"), "unknown-natural-key-exception"];
-    }
+        "unknown-tenant-exception" => new UnknownTenantException("blue", ["red", "green"]),
+        "disabled-tenant-exception" => new DisabledTenantException("blue"),
+        "tenant-migration-exception" => new TenantMigrationException(["red"],
+            new Dictionary<string, Exception> { ["blue"] = new InvalidOperationException("disk full") }),
+        "unknown-natural-key-exception" => new UnknownNaturalKeyException(typeof(string), "ORD-1"),
+        _ => throw new ArgumentOutOfRangeException(nameof(slug))
+    };
 
     [Theory]
-    [MemberData(nameof(Exceptions))]
-    public void links_to_its_error_reference_page(Exception exception, string slug)
+    [InlineData("unknown-tenant-exception")]
+    [InlineData("disabled-tenant-exception")]
+    [InlineData("tenant-migration-exception")]
+    [InlineData("unknown-natural-key-exception")]
+    public void links_to_its_error_reference_page(string slug)
     {
+        var exception = ExceptionFor(slug);
         var link = "https://fisher.jasperfx.net/errors/" + slug;
 
         exception.HelpLink.ShouldBe(link);
