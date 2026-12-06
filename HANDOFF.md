@@ -483,14 +483,17 @@ on the bump alone. Fisher now overrides the hook to revoke, drops its own read o
 removed tenants across refreshes. `a_seeded_tenant_forgotten_elsewhere_stays_unknown_across_refreshes` is new and
 pins that last part.
 
-## Runtime-async on by default for net11.0 (fisher#550)
+## Runtime-async off by default for net11.0 (fisher#550, fisher#727)
 
-Plan decision D4, as JasperFx's `JasperFxRuntimeAsync` and Wolverine 7.0. `Directory.Build.props` adds
-`<Features>runtime-async=on</Features>` for `net11.0` unless a build passes `-p:FisherRuntimeAsync=false`; `net10.0`
-cannot load it. Fisher builds no code at runtime through `GenerationRules`, so that switch is all of it.
-`runtime_async_defaults` pins it from the assembly's metadata, since async code behaves the same either way: on
-`net11.0` Fisher has runtime-async methods and no compiler-built state machines except async iterators', and on
-`net10.0` the reverse. Rebuilding with the switch off fails it. The full `net11.0` suite runs green with it on.
+`Directory.Build.props` adds `<Features>runtime-async=on</Features>` for `net11.0` only when a build passes
+`-p:FisherRuntimeAsync=true`, which also defines `FISHER_RUNTIME_ASYNC`; `net10.0` cannot load it. It was on by default
+from 2.0.0-alpha.2 through 2.0.0-rc.5 (fisher#550). It is off for the .NET 11 release because crossgen2 (ReadyToRun)
+crashes on some runtime-async code (dotnet/runtime#137734, jasperfx#1338), matching JasperFx and Marten;
+[#727](https://github.com/JasperFx/fisher/issues/727) re-evaluates the default with the rest of the Critter Stack once a
+servicing release fixes it. Fisher builds no code at runtime through `GenerationRules`, so that switch is all of it.
+`runtime_async_defaults` pins it from the assembly's metadata, since async code behaves the same either way: by default
+Fisher has no runtime-async methods on either framework, and with the switch on `net11.0` has runtime-async methods and
+no compiler-built state machines except async iterators'.
 
 ## The side-effect gate on a Fisher file (fisher#469)
 
