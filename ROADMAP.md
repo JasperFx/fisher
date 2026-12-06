@@ -3,7 +3,7 @@
 Where Fisher is, what comes next, and why in this order. See [CLAUDE.md](CLAUDE.md) for
 architecture and the SQLite-specific decisions.
 
-Status: **six open issues: two for 2.1, and four filed since 2.0.0-rc.5 (#727, #728, #733, #734).** Since 2.0.0-rc.5, main compiles the
+Status: **five open issues: two for 2.1, and three filed since 2.0.0-rc.5 (#727, #733, #734).** Since 2.0.0-rc.5, main compiles the
 `net11.0` assemblies without runtime-async unless a build opts in with `-p:FisherRuntimeAsync=true`, matching JasperFx
 and Marten: crossgen2 (ReadyToRun) crashes on some runtime-async code
 ([dotnet/runtime#137734](https://github.com/dotnet/runtime/issues/137734)), and
@@ -473,11 +473,8 @@ compares the file a connection string opens rather than its text
      holds this region to the real set at release prep (fisher#265). What a release FINISHED belongs
      in the Status block too — just outside these markers. -->
 
-What is left is two items for 2.1, the runtime-async re-evaluation, the projection-lag health check filed on 12/6
-from the sweep of Marten changes, and two GA items found while closing that sweep's others.
-
-[#728](https://github.com/JasperFx/fisher/issues/728): the projection-lag health check, `AddFisherAsyncDaemonHealthCheck`,
-at parity with Marten's `AddMartenAsyncDaemonHealthCheck` (2.0).
+What is left is two items for 2.1, the runtime-async re-evaluation, and two GA items found on 12/6 while closing the
+sweep of Marten changes.
 
 [#733](https://github.com/JasperFx/fisher/issues/733) (2.0): dynamic tenancy has no shared-file guard, so two tenants a
 registry or in-memory source maps to one SQLite file are not held to #257's rules.

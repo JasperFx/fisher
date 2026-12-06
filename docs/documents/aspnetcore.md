@@ -136,6 +136,74 @@ reading it looks like it has a signal it does not have.
 `minimumGap` defaults to 1 because the daemon is always at least one event behind a writer that has
 just committed.
 
+## Projection lag health check
+
+::: tip New in Fisher 2.0
+`AddFisherAsyncDaemonHealthCheck()` is the same check as Marten's
+[`AddMartenAsyncDaemonHealthCheck`](https://martendb.io/events/projections/healthchecks.html), with the same
+options ([#728](https://github.com/JasperFx/fisher/issues/728)).
+:::
+
+The high-water check above says whether the mark is moving. This one says whether the projections are keeping up
+with it:
+
+<!-- snippet: sample_fisher_async_daemon_health_check -->
+<a id='snippet-sample_fisher_async_daemon_health_check'></a>
+```cs
+services.AddHealthChecks().AddFisherAsyncDaemonHealthCheck(maxEventLag: 500);
+```
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.AspNetCore.Tests/async_daemon_health_check.cs#L154-L158' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_fisher_async_daemon_health_check' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+It reads each async projection's progression and the high-water mark from every database file of the store, and
+reports a projection as Unhealthy when it lags the mark by `maxEventLag` events **or more**, that is when its
+sequence is at or below `HighWaterMark - maxEventLag`. The default `maxEventLag` is 100. With a mark of 1000 and
+`maxEventLag: 100`, a projection at 900 is Unhealthy and one at 901 is not. The description names every lagging
+shard:
+
+```txt
+Unhealthy: Async projection sequence is more than 100 events behind for projection(s): Trip:All
+```
+
+It covers every shard of every `Async` projection at its registered version, so a versioned shard such as
+`Trip:V2:All` is checked too. Subscriptions are not. A database-per-tenant store is checked file by file, and
+because the check only reads the files, it gives the same answer in a process that does not run the daemon.
+
+**On SQLite a lagging projection is usually a slow one rather than a dead one.** The Solo daemon shares the file's
+one writer with the application, and a journal mode other than WAL serialises the two. The daemon logs a warning for
+that at startup, and this check is how you find out it mattered.
+
+To tolerate a projection that is behind but still moving, add `maxSameLagTime`. A lagging projection is then
+Unhealthy only once its sequence hasn't changed for that long. The time is counted from the first check that found it
+lagging at that sequence, however often the check runs in between, and starts again whenever the sequence moves or
+the projection catches up:
+
+<!-- snippet: sample_fisher_async_daemon_health_check_with_same_lag_time -->
+<a id='snippet-sample_fisher_async_daemon_health_check_with_same_lag_time'></a>
+```cs
+services.AddHealthChecks()
+    .AddFisherAsyncDaemonHealthCheck(maxEventLag: 5, maxSameLagTime: TimeSpan.FromSeconds(30));
+```
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.AspNetCore.Tests/async_daemon_health_check.cs#L213-L218' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_fisher_async_daemon_health_check_with_same_lag_time' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+A store registered with `AddFisherStore<T>()` gets a check of its own, with its own settings and lag tracking:
+
+<!-- snippet: sample_fisher_async_daemon_health_check_for_a_separate_store -->
+<a id='snippet-sample_fisher_async_daemon_health_check_for_a_separate_store'></a>
+```cs
+// Registered as "AsyncDaemonHealthCheck:ILagStore"
+services.AddHealthChecks().AddFisherAsyncDaemonHealthCheck<ILagStore>(maxEventLag: 5);
+```
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.AspNetCore.Tests/async_daemon_health_check.cs#L247-L252' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_fisher_async_daemon_health_check_for_a_separate_store' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+::: warning
+This check measures each projection *against* the high-water mark, so it can't see a stopped high-water agent: the
+mark freezes, the projections catch up to it, and the check reports Healthy. Run it beside
+`AddFisherHighWaterHealthCheck()`.
+:::
+
 ## What is not here
 
 ::: tip

@@ -12,11 +12,33 @@ equivalent for and never will.
 [CLAUDE.md](CLAUDE.md) has the architecture and the SQLite traps. This document is the compliance
 scoreboard and the things that are true right now but not obvious from either.
 
-**4583 tests green on net10.0 and 4610 on net11.0** — 4504 (net10.0) / 4531 (net11.0) in `Fisher.Tests`, 47 in
+**4546 tests green on net10.0 and 4573 on net11.0** — 4462 (net10.0) / 4489 (net11.0) in `Fisher.Tests`, 52 in
 `Fisher.AspNetCore.Tests` and 32 in `Fisher.EntityFrameworkCore.Tests`. 1094 of
 them are shared cross-store compliance tests — 850 event sourcing and 244 document.
 The 27 tests only net11.0 runs are `Fisher.Tests.Unions`: C# 15 union types compile there alone.
 On JasperFx **3.21.2** / Weasel **10.0.0**, and the .NET 11 GA (11.0.0) Microsoft packages on net11.0.
+
+## The projection-lag health check (fisher#728)
+
+`AddFisherAsyncDaemonHealthCheck()` / `AddFisherAsyncDaemonHealthCheck<T>()` in `Fisher.AspNetCore`, Marten's
+`AddMartenAsyncDaemonHealthCheck` as it is after marten#6189: Unhealthy when a shard of an async projection is
+`maxEventLag` (100) events or more behind the high-water mark, and with `maxSameLagTime` only once it has sat at one
+sequence that long, counted from the first check that saw it lagging there. Same descriptions, no result `Data`, as
+in Marten.
+
+- **Store-neutral logic, copied.** It needs only `ProjectionGraph.All`, `ShardName` and
+  `IEventDatabase.AllProjectionProgress`, so Marten, Polecat (polecat#1190) and Fisher now carry the same code. A lift
+  into JasperFx.Events would retire all three copies.
+- **Databases through `Tenancy.AllDatabases()`**, refreshing a `DynamicTenancy` first, as the high-water check does:
+  a marker store arrives as a `DispatchProxy`, which is not an `IEventStore`. Database per tenant is checked file by
+  file (`every_tenant_database_is_checked`).
+- **The generic overload keeps its own tracker**, and has to: a single-file store's database is identified as
+  `"Fisher"` whichever store it belongs to.
+- **No daemon-mode gate.** It only reads `fi_event_progression`, so it answers the same in a process that does not
+  run the daemon, and a file the daemon never ran against has no `HighWaterMark` row and is Healthy.
+- **The tests drive a daemon built from the store, not a hosted one.** A hosted coordinator restarts a stopped shard
+  on its next poll, and `JasperFxAsyncDaemon.StopAgentAsync` stops the high-water agent when the last shard stops, so
+  a second projection keeps running beside the one that is made to lag.
 
 ## JasperFx 3.21.1: tag type discovery and query-session tag reads (fisher#721)
 
