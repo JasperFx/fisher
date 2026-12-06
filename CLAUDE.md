@@ -7362,6 +7362,11 @@ returning it goes from "parse JSON, build an object, serialize an object" to "co
   It keeps its settings and readings on the registration rather than in the container, so it can sit beside
   the primary store's check. The check reads databases through `Tenancy` because a marker store arrives as
   a `DispatchProxy`, which is not an `IEventStore`.
+- **`AddFisherAsyncDaemonHealthCheck()` is Marten's projection-lag check** (fisher#728, after marten#6189): Unhealthy
+  when a shard is `maxEventLag` or more behind the mark, optionally only after `maxSameLagTime` at one sequence. The
+  logic is store-neutral and copied from Marten (Polecat has the same copy); its tests drive a daemon built from the
+  store, never a hosted one, because the coordinator restarts a stopped shard and the daemon stops its high-water
+  agent with its last shard.
 - **MCP endpoints are deliberately not ported.** That surface is moving upstream, and porting it
   speculatively would mean maintaining a copy of something about to change.
 - Tested against a `DefaultHttpContext` with a `MemoryStream` body rather than through a test host: an
