@@ -3,7 +3,7 @@
 Where Fisher is, what comes next, and why in this order. See [CLAUDE.md](CLAUDE.md) for
 architecture and the SQLite-specific decisions.
 
-Status: **five open issues: two for 2.1, and three filed since 2.0.0-rc.5 (#727, #736, #739).** Since 2.0.0-rc.5, main compiles the
+Status: **four open issues: two for 2.1, and two filed since 2.0.0-rc.5 (#727, #736).** Since 2.0.0-rc.5, main compiles the
 `net11.0` assemblies without runtime-async unless a build opts in with `-p:FisherRuntimeAsync=true`, matching JasperFx
 and Marten: crossgen2 (ReadyToRun) crashes on some runtime-async code
 ([dotnet/runtime#137734](https://github.com/dotnet/runtime/issues/137734)), and
@@ -477,11 +477,7 @@ them, as configured tenants have ([#737](https://github.com/JasperFx/fisher/issu
      holds this region to the real set at release prep (fisher#265). What a release FINISHED belongs
      in the Status block too — just outside these markers. -->
 
-What is left is two items for 2.1, the runtime-async re-evaluation, and two GA items found on 12/6.
-
-[#739](https://github.com/JasperFx/fisher/issues/739) (2.0): two test classes call the forbidden process-wide
-`SqliteConnection.ClearAllPools()` in `Dispose()`, which can empty `pooled_connection_release`'s pools mid-test. Found
-while fixing #737.
+What is left is two items for 2.1, the runtime-async re-evaluation, and one GA item found on 12/6.
 
 [#736](https://github.com/JasperFx/fisher/issues/736) (2.0): use the shared JasperFx `ProjectionLagHealthCheck` in
 `AddFisherAsyncDaemonHealthCheck` (jasperfx#1359).
