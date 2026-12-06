@@ -3,7 +3,7 @@
 Where Fisher is, what comes next, and why in this order. See [CLAUDE.md](CLAUDE.md) for
 architecture and the SQLite-specific decisions.
 
-Status: **seven open issues: two for 2.1, and five filed since 2.0.0-rc.5 (#726, #727, #728, #730, #731).** Since 2.0.0-rc.5, main compiles the
+Status: **six open issues: two for 2.1, and four filed since 2.0.0-rc.5 (#727, #728, #733, #734).** Since 2.0.0-rc.5, main compiles the
 `net11.0` assemblies without runtime-async unless a build opts in with `-p:FisherRuntimeAsync=true`, matching JasperFx
 and Marten: crossgen2 (ReadyToRun) crashes on some runtime-async code
 ([dotnet/runtime#137734](https://github.com/dotnet/runtime/issues/137734)), and
@@ -462,29 +462,32 @@ Natural keys reached parity with Marten 10 for 2.0 GA (#679, #688): mapped keys,
 `FetchManyForWriting` and batched fetches by key, and nullable keys. The exclusive methods now hold the file's write
 lock until the commit (#689).
 
+Since 2.0.0-rc.5, main also translates `CompareTo()` in LINQ as Marten 10 does
+([#730](https://github.com/JasperFx/fisher/issues/730)) and takes `[SoftDeletedMetadata]`, Marten 10's name, beside
+`[IsSoftDeletedMetadata]` ([#731](https://github.com/JasperFx/fisher/issues/731)). The shared-file tenancy guard now
+compares the file a connection string opens rather than its text
+([#726](https://github.com/JasperFx/fisher/issues/726)).
+
 <!-- open-issues -->
 <!-- Everything open goes in here and nothing that is closed, because scripts/check_roadmap_status.py
      holds this region to the real set at release prep (fisher#265). What a release FINISHED belongs
      in the Status block too — just outside these markers. -->
 
-What is left is two items for 2.1, the runtime-async re-evaluation, and four GA items filed on 12/6 from the sweep of
-Marten changes and a tenancy bug report.
+What is left is two items for 2.1, the runtime-async re-evaluation, the projection-lag health check filed on 12/6
+from the sweep of Marten changes, and two GA items found while closing that sweep's others.
 
 [#728](https://github.com/JasperFx/fisher/issues/728): the projection-lag health check, `AddFisherAsyncDaemonHealthCheck`,
 at parity with Marten's `AddMartenAsyncDaemonHealthCheck` (2.0).
 
-[#730](https://github.com/JasperFx/fisher/issues/730): translate `CompareTo` in LINQ on value-type and strong-typed
-members, as Marten 10 does (2.0).
+[#733](https://github.com/JasperFx/fisher/issues/733) (2.0): dynamic tenancy has no shared-file guard, so two tenants a
+registry or in-memory source maps to one SQLite file are not held to #257's rules.
 
-[#731](https://github.com/JasperFx/fisher/issues/731): `[SoftDeletedMetadata]` as an equal alternative to
-`[IsSoftDeletedMetadata]`, the name Marten 10 uses (2.0).
+[#734](https://github.com/JasperFx/fisher/issues/734): `[SoftDeletedAtMetadata]` as an equal alternative to
+`[DeletedAtMetadata]`, the name Marten 10 and Polecat 6 use (2.0).
 
 [#727](https://github.com/JasperFx/fisher/issues/727): turn runtime-async back on for the `net11.0` assemblies once a
 .NET 11 servicing release fixes the crossgen2 crash (dotnet/runtime#137734), together with JasperFx, Marten, Polecat and
 Wolverine rather than in Fisher alone.
-
-[#726](https://github.com/JasperFx/fisher/issues/726) (2.0): the shared-file tenancy guard (#257) compares connection-string
-text, so two tenants whose connection strings name one SQLite file differently get past it.
 
 [#643](https://github.com/JasperFx/fisher/issues/643): the projection backfill seam JasperFx 3.7.0 added to
 `IEventStore`. The event-range marks and the stored-event rewrite are done. The backfill itself is deferred: Jeremy is
