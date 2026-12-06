@@ -3,7 +3,7 @@
 Where Fisher is, what comes next, and why in this order. See [CLAUDE.md](CLAUDE.md) for
 architecture and the SQLite-specific decisions.
 
-Status: **four open issues: two for 2.1, and two filed since 2.0.0-rc.5 (#727, #739).** Since 2.0.0-rc.5, main compiles the
+Status: **three open issues: two for 2.1, and one filed since 2.0.0-rc.5 (#727).** Since 2.0.0-rc.5, main compiles the
 `net11.0` assemblies without runtime-async unless a build opts in with `-p:FisherRuntimeAsync=true`, matching JasperFx
 and Marten: crossgen2 (ReadyToRun) crashes on some runtime-async code
 ([dotnet/runtime#137734](https://github.com/dotnet/runtime/issues/137734)), and
@@ -480,11 +480,7 @@ now registers the projection-lag health check JasperFx 3.22.0 shares with Marten
      holds this region to the real set at release prep (fisher#265). What a release FINISHED belongs
      in the Status block too — just outside these markers. -->
 
-What is left is two items for 2.1, the runtime-async re-evaluation, and one GA item found on 12/6.
-
-[#739](https://github.com/JasperFx/fisher/issues/739) (2.0): two test classes call the forbidden process-wide
-`SqliteConnection.ClearAllPools()` in `Dispose()`, which can empty `pooled_connection_release`'s pools mid-test. Found
-while fixing #737.
+What is left is two items for 2.1 and the runtime-async re-evaluation.
 
 [#727](https://github.com/JasperFx/fisher/issues/727): turn runtime-async back on for the `net11.0` assemblies once a
 .NET 11 servicing release fixes the crossgen2 crash (dotnet/runtime#137734), together with JasperFx, Marten, Polecat and
