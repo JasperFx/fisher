@@ -39,7 +39,7 @@ opts.Schema.For<AuditedOrder>().Metadata(m =>
     m.Headers.Enabled = true;
 });
 ```
-<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Documentation/document_samples.cs#L222-L231' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_documents_enable_metadata_columns' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Documentation/document_samples.cs#L234-L243' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_documents_enable_metadata_columns' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 They are filled from the session, so the same request that wrote an event and a document can be
@@ -176,6 +176,28 @@ public class AuditedOrder
 <sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Documentation/document_samples.cs#L66-L79' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_documents_metadata_attributes' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
+A soft-deleted type marks its flag with `[SoftDeletedMetadata]` (new in 2.0) and its
+timestamp with `[DeletedAtMetadata]`:
+
+<!-- snippet: sample_documents_soft_deleted_metadata_attribute -->
+<a id='snippet-sample_documents_soft_deleted_metadata_attribute'></a>
+```cs
+[SoftDeleted]
+public class RetiredGear
+{
+    public Guid Id { get; set; }
+
+    // [SoftDeletedMetadata] is Marten 10's name for it; [IsSoftDeletedMetadata] still works
+    [SoftDeletedMetadata] public bool Retired { get; set; }
+    [DeletedAtMetadata] public DateTimeOffset? RetiredAt { get; set; }
+}
+```
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Documentation/document_samples.cs#L81-L91' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_documents_soft_deleted_metadata_attribute' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+`[SoftDeletedMetadata]` is the name Marten 10 uses too, so a document class shared between stores can carry
+it. The older `[IsSoftDeletedMetadata]` still works and means exactly the same thing.
+
 ### 3. The DSL
 
 <!-- snippet: sample_documents_map_metadata -->
@@ -188,7 +210,7 @@ opts.Schema.For<AuditedOrder>().Metadata(m =>
     m.CreatedAt.MapTo(x => x.CreatedAt);
 });
 ```
-<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Documentation/document_samples.cs#L233-L240' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_documents_map_metadata' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Documentation/document_samples.cs#L245-L252' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_documents_map_metadata' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 ::: tip

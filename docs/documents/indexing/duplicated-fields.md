@@ -11,7 +11,7 @@ opts.Schema.For<Catch>()
     .Index(x => x.Landed)           // expression index only — no column at all
     .UniqueIndex(x => x.Tag);
 ```
-<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Documentation/document_samples.cs#L166-L171' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_documents_duplicate_and_index' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Documentation/document_samples.cs#L178-L183' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_documents_duplicate_and_index' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 ```cs
@@ -67,7 +67,7 @@ and a duplicated column sits among them.
 ```cs
 opts.Schema.For<Catch>().Duplicate(x => x.Landed, columnName: "landed");
 ```
-<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Documentation/document_samples.cs#L178-L180' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_documents_duplicate_named_column' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Documentation/document_samples.cs#L190-L192' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_documents_duplicate_named_column' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 ::: warning

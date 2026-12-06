@@ -78,6 +78,18 @@ public class AuditedOrder
 }
 #endregion
 
+#region sample_documents_soft_deleted_metadata_attribute
+[SoftDeleted]
+public class RetiredGear
+{
+    public Guid Id { get; set; }
+
+    // [SoftDeletedMetadata] is Marten 10's name for it; [IsSoftDeletedMetadata] still works
+    [SoftDeletedMetadata] public bool Retired { get; set; }
+    [DeletedAtMetadata] public DateTimeOffset? RetiredAt { get; set; }
+}
+#endregion
+
 #region sample_documents_versioned
 public class VersionedOrder : JasperFx.Metadata.IVersioned
 {

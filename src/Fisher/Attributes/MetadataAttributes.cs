@@ -40,11 +40,25 @@ public sealed class LastModifiedMetadataAttribute : MetadataAttribute
 }
 
 /// <summary>
-///     Projects <c>is_deleted</c> onto this member. The member must be a settable <see cref="bool" />.
+///     Projects <c>is_deleted</c> onto this member. The member must be a settable <see cref="bool" />. Means the
+///     same as <see cref="SoftDeletedMetadataAttribute" />, the name Marten 10 uses, which is the one to write
+///     in a document shared across stores.
 /// </summary>
-public sealed class IsSoftDeletedMetadataAttribute : MetadataAttribute
+public class IsSoftDeletedMetadataAttribute : MetadataAttribute
 {
-    internal override void Apply(DocumentMetadata metadata, MemberInfo member) => metadata.IsSoftDeleted.MapTo(member);
+    internal sealed override void Apply(DocumentMetadata metadata, MemberInfo member)
+        => metadata.IsSoftDeleted.MapTo(member);
+}
+
+/// <summary>
+///     fisher#731: projects <c>is_deleted</c> onto this member. The member must be a settable
+///     <see cref="bool" />. The same attribute as <see cref="IsSoftDeletedMetadataAttribute" />, under the name
+///     Marten 10 gave it (marten#6194), so one document class reads the flag the same way on Marten, Polecat
+///     and Fisher.
+/// </summary>
+[AttributeUsage(AttributeTargets.Property | AttributeTargets.Field)]
+public sealed class SoftDeletedMetadataAttribute : IsSoftDeletedMetadataAttribute
+{
 }
 
 /// <summary>

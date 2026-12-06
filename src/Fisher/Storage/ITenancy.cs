@@ -115,7 +115,10 @@ public interface ITenancy : IAsyncDisposable, IDisposable
 /// <summary>
 ///     One database file and the tenants sharing it (fisher#257).
 /// </summary>
-/// <param name="ConnectionString">The connection string the tenants agree on.</param>
+/// <param name="ConnectionString">
+///     The connection string the file is opened with: the first one configured, when the tenants spell the
+///     file differently (fisher#726).
+/// </param>
 /// <param name="TenantIds">Every tenant resolving to it — always more than one, or it is not shared.</param>
 public sealed record SharedTenantFile(string ConnectionString, IReadOnlyList<string> TenantIds)
 {
@@ -224,21 +227,28 @@ public sealed class SeparateDatabaseTenancy : ITenancy
         //
         // So the explorer needed no change for this at all -- see GetRecentStreamsAsync, whose
         // `database.TenantId is null` branch was correct all along and was simply unreachable.
+        //
+        // fisher#726: "the file" is the database the connection string opens, not its text. Grouped by
+        // text, ./tenants/acme.db and tenants/acme.db were two files, so the tenants writing it got a
+        // FisherDatabase each and past fisher#257's guard. SqliteDatabaseIdentity has the rules. A file
+        // two tenants spell differently is opened with the first spelling configured.
         var byFile = new Dictionary<string, FisherDatabase>(StringComparer.Ordinal);
-        var tenantsPerFile = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        var tenantsPerFile = new Dictionary<string, (string ConnectionString, List<string> Tenants)>(
+            StringComparer.Ordinal);
 
         foreach (var (tenantId, connectionString) in configured.Resolve(options))
         {
-            if (!tenantsPerFile.TryGetValue(connectionString, out var tenants))
+            var file = SqliteDatabaseIdentity.KeyFor(connectionString);
+            if (!tenantsPerFile.TryGetValue(file, out var entry))
             {
-                tenants = [];
-                tenantsPerFile[connectionString] = tenants;
+                entry = (connectionString, []);
+                tenantsPerFile[file] = entry;
             }
 
-            tenants.Add(tenantId);
+            entry.Tenants.Add(tenantId);
         }
 
-        foreach (var (connectionString, tenants) in tenantsPerFile)
+        foreach (var (file, (connectionString, tenants)) in tenantsPerFile)
         {
             // A file with exactly one tenant keeps that tenant's id as BOTH its identifier and its
             // TenantId, which is what fisher#57's daemon routing and fisher#240's stream attribution
@@ -253,7 +263,7 @@ public sealed class SeparateDatabaseTenancy : ITenancy
             // `projections rebuild/run -t {tenant}` matches a tenant against. Left empty, -t found no database.
             database.TenantIds.AddRange(tenants.OrderBy(x => x, StringComparer.Ordinal));
 
-            byFile[connectionString] = database;
+            byFile[file] = database;
 
             foreach (var tenantId in tenants)
             {
@@ -275,10 +285,10 @@ public sealed class SeparateDatabaseTenancy : ITenancy
 
         _files = byFile.Values.ToList();
 
-        _sharedFiles = tenantsPerFile
-            .Where(x => x.Value.Count > 1)
-            .Select(x => new SharedTenantFile(x.Key,
-                x.Value.OrderBy(t => t, StringComparer.Ordinal).ToList()))
+        _sharedFiles = tenantsPerFile.Values
+            .Where(x => x.Tenants.Count > 1)
+            .Select(x => new SharedTenantFile(x.ConnectionString,
+                x.Tenants.OrderBy(t => t, StringComparer.Ordinal).ToList()))
             .ToList();
     }
 

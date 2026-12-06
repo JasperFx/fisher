@@ -52,7 +52,7 @@ opts.Schema.For<Invoice>().Mapping.HiloSettings =
 // Or store-wide, for every type with no settings of its own
 opts.HiloSequenceDefaults.MaxLo = 100;
 ```
-<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Documentation/document_samples.cs#L245-L252' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_documents_hilo' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Documentation/document_samples.cs#L257-L264' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_documents_hilo' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 There is a method form too, so a block of configuration reads the same as Marten's:

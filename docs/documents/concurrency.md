@@ -15,7 +15,7 @@ refused at configuration time rather than letting the storage descriptor pick on
 ```cs
 opts.Schema.For<VersionedOrder>().UseOptimisticConcurrency();
 ```
-<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Documentation/document_samples.cs#L211-L213' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_documents_optimistic_concurrency' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Documentation/document_samples.cs#L223-L225' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_documents_optimistic_concurrency' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 Or store-wide with `opts.Policies.AllDocumentsUseOptimisticConcurrency()`.
@@ -31,7 +31,7 @@ public class VersionedOrder : JasperFx.Metadata.IVersioned
     public Guid Version { get; set; }
 }
 ```
-<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Documentation/document_samples.cs#L81-L87' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_documents_versioned' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Documentation/document_samples.cs#L93-L99' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_documents_versioned' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 ::: tip
@@ -56,7 +56,7 @@ Verified against SQLite 3.51 before anything was built on it.
 ```cs
 opts.Schema.For<RevisionedOrder>().UseNumericRevisions();
 ```
-<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Documentation/document_samples.cs#L215-L217' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_documents_numeric_revisions' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Documentation/document_samples.cs#L227-L229' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_documents_numeric_revisions' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 Or by implementing `JasperFx.IRevisioned`:
@@ -70,7 +70,7 @@ public class RevisionedOrder : IRevisioned
     public int Version { get; set; }
 }
 ```
-<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Documentation/document_samples.cs#L89-L95' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_documents_revisioned' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Documentation/document_samples.cs#L101-L107' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_documents_revisioned' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 ```cs

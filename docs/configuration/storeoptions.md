@@ -146,7 +146,7 @@ opts.Schema.For<Catch>()
     .UniqueIndex(x => x.Tag)
     .ForeignKey<Angler>(x => x.AnglerId);
 ```
-<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Documentation/document_samples.cs#L134-L144' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_documents_schema_dsl' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Documentation/document_samples.cs#L146-L156' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_documents_schema_dsl' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 Each is documented in its own page: [soft delete](/documents/deletes),
@@ -205,7 +205,7 @@ opts.Policies.ForAllDocuments(m => m.UseOptimisticConcurrency = true);
 // unmapped and gets no table. It means "if you store one of these, store it like so".
 opts.Policies.ForDocument<Catch>(m => m.TenancyStyle = TenancyStyle.Conjoined);
 ```
-<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Documentation/document_samples.cs#L149-L161' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_documents_store_policies' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Documentation/document_samples.cs#L161-L173' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_documents_store_policies' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 ::: tip
