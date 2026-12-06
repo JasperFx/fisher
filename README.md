@@ -101,7 +101,7 @@ All of it is documented rather than left to be discovered — see the
 ## Companion packages
 
 ```shell
-dotnet add package Fisher.AspNetCore          # streaming IResult types, ETags, a daemon health check
+dotnet add package Fisher.AspNetCore          # streaming IResult types, ETags, daemon health checks
 dotnet add package Fisher.EntityFrameworkCore # a DbContext inside Fisher's transaction
 dotnet add package Fisher.Aspire.Hosting      # AppHost: AddFisher(name) as a file-backed resource (Fisher 2)
 ```
