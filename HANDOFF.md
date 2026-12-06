@@ -12,9 +12,9 @@ equivalent for and never will.
 [CLAUDE.md](CLAUDE.md) has the architecture and the SQLite traps. This document is the compliance
 scoreboard and the things that are true right now but not obvious from either.
 
-**4633 tests green on net10.0 and 4660 on net11.0** — 4549 (net10.0) / 4576 (net11.0) in `Fisher.Tests`, 52 in
-`Fisher.AspNetCore.Tests` and 32 in `Fisher.EntityFrameworkCore.Tests`. 1094 of
-them are shared cross-store compliance tests — 850 event sourcing and 244 document.
+**4639 tests green on net10.0 and 4666 on net11.0** — 4555 (net10.0) / 4582 (net11.0) in `Fisher.Tests`, 52 in
+`Fisher.AspNetCore.Tests` and 32 in `Fisher.EntityFrameworkCore.Tests`. 1100 of
+them are shared cross-store compliance tests — 856 event sourcing and 244 document.
 The 27 tests only net11.0 runs are `Fisher.Tests.Unions`: C# 15 union types compile there alone.
 On JasperFx **3.22.0** / Weasel **10.0.0**, and the .NET 11 GA (11.0.0) Microsoft packages on net11.0.
 
@@ -1653,9 +1653,9 @@ Three of the seven turned up a real defect or a wrong premise, which is the usef
 
 ## Where we are against the compliance suites
 
-`JasperFx.Events.ComplianceTests` 3.21.2 ships 84 suites; Fisher enrolls **82 of them, 1094 tests**.
-Fisher passes **1094 of them, across all
-82 suites**. Every suite compiles; every one is also subclassed and running. The five that did not
+`JasperFx.Events.ComplianceTests` 3.22.0 ships 85 suites; Fisher enrolls **83 of them, 1100 tests**.
+Fisher passes **1100 of them, across all
+83 suites**. Every suite compiles; every one is also subclassed and running. The five that did not
 pass on the 2.65.0 pin were the upstream ones described at the top of this file, and 2.66.0 closed
 all five.
 
@@ -1824,9 +1824,9 @@ naming.
 **Green on all fifty-nine is not the same as feature-complete.** The suites cover what is portable
 across stores; "Deliberate gaps" below is still the honest list of what Fisher does not do.
 
-### Green — 82 suites, 1094 tests
+### Green — 83 suites, 1100 tests
 
-Event sourcing — 67 suites, 850 tests:
+Event sourcing — 68 suites, 856 tests:
 
 | Suite | Tests |
 |---|---|
