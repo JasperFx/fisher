@@ -12,11 +12,38 @@ equivalent for and never will.
 [CLAUDE.md](CLAUDE.md) has the architecture and the SQLite traps. This document is the compliance
 scoreboard and the things that are true right now but not obvious from either.
 
-**4588 tests green on net10.0 and 4615 on net11.0** — 4504 (net10.0) / 4531 (net11.0) in `Fisher.Tests`, 52 in
+**4621 tests green on net10.0 and 4648 on net11.0** — 4537 (net10.0) / 4564 (net11.0) in `Fisher.Tests`, 52 in
 `Fisher.AspNetCore.Tests` and 32 in `Fisher.EntityFrameworkCore.Tests`. 1094 of
 them are shared cross-store compliance tests — 850 event sourcing and 244 document.
 The 27 tests only net11.0 runs are `Fisher.Tests.Unions`: C# 15 union types compile there alone.
 On JasperFx **3.21.2** / Weasel **10.0.0**, and the .NET 11 GA (11.0.0) Microsoft packages on net11.0.
+
+## The shared-file guard under dynamic tenancy (fisher#733) and `[SoftDeletedAtMetadata]` (fisher#734)
+
+`DynamicTenancy` now overrides `SharedFiles()` and keeps an index of the tenants it knows, grouped by
+`SqliteDatabaseIdentity.KeyFor`, so #257's rules hold for runtime tenants as they do for configured ones.
+
+- **At startup.** The constructor seeds the index from what a source lists without I/O: every tenant of an
+  `InMemoryTenantSource`, a registry's seeded tenants (`MasterTableTenantSource.SeededRegistrations`). The default
+  tenant joins it when `DocumentStore` reads `Tenancy.Default`. `DocumentStore`'s existing
+  `AssertTenantsSharingAFileCanBeToldApart(options, Tenancy)` then checks it, so the message is the static one.
+- **At every registration after that.** `DocumentStore` calls `GuardRegistrations()` right after that check, and
+  from then on `register` (reached from `DatabaseFor`, `ExistingDatabaseFor`, `RefreshAsync` and `Default`) runs the
+  one-file overload of the guard under a lock before it builds the database. The lock is taken on a cache miss only.
+  Before that call nothing is checked per registration, because the configuration is not final when
+  `Tenancy.Default` is read.
+- **A refresh registers every tenant that passes and then throws the first refusal**, so host startup fails with it
+  and the daemon's tenant poll logs it each tick. The registry's control-table rows are first read there.
+- The tenant already using the file keeps it. A revoked tenant (suspended or removed) leaves the index;
+  `ForgetTenantAsync` does not remove it. A private `:memory:` key never counts as shared here
+  (`SqliteDatabaseIdentity.IsSharedAcrossDatabases`): each tenant has its own `FisherDatabase`, so its own memory
+  database. When a shared file appears, the tenancy republishes `StoreOptions.SharedTenantFiles`, so a type mapped
+  lazily later is caught at provisioning.
+- Still a `FisherDatabase` per tenant over a shared file in a conjoined store, unlike #252's one per file: #737.
+
+`[SoftDeletedAtMetadata]` is a sealed subclass of `[DeletedAtMetadata]`, which is unsealed with `Apply()` sealed,
+the shape #731 used for `[SoftDeletedMetadata]`. Property and field targets, as in Marten and Polecat. Neither name is
+obsolete. Tests: `dynamic_tenancy_shared_file_guard`, `soft_deleted_at_metadata_attribute`.
 
 ## The projection-lag health check (fisher#728)
 

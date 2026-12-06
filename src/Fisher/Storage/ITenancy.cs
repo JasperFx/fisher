@@ -370,6 +370,15 @@ public sealed class SeparateDatabaseTenancy : ITenancy
 ///         (<see href="https://github.com/JasperFx/fisher/issues/59">fisher#59</see>) rather than
 ///         guessed at.
 ///     </para>
+///     <para>
+///         <b>Held to fisher#257's shared-file guard, at startup and at every registration</b>
+///         (fisher#733). Two tenants whose registrations open one SQLite file get a
+///         <see cref="FisherDatabase" /> each over it, so unless the events are conjoined and every document
+///         type is <c>MultiTenanted()</c>, nothing in the file tells their rows apart. The file is compared
+///         with <see cref="SqliteDatabaseIdentity.KeyFor" />, as <see cref="SeparateDatabaseTenancy" />
+///         compares it, so <c>./a.db</c> and <c>a.db</c> are one file. See <see cref="SharedFiles" /> for
+///         where each check runs.
+///     </para>
 /// </remarks>
 public sealed class DynamicTenancy : ITenancy
 {
@@ -377,6 +386,17 @@ public sealed class DynamicTenancy : ITenancy
     private readonly ITenantSource _source;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, FisherDatabase> _databases =
         new(StringComparer.OrdinalIgnoreCase);
+
+    // fisher#733. The tenants whose file this tenancy knows, and the same tenants grouped by file, in the
+    // order they became known. Guarded by _registering, which a registration takes only on a cache miss,
+    // so DatabaseFor's hot path stays a lock-free read.
+    private readonly object _registering = new();
+    private readonly Dictionary<string, KnownTenant> _knownTenants = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, List<KnownTenant>> _tenantsByFile = new(StringComparer.Ordinal);
+    private IReadOnlyList<SharedTenantFile> _sharedFiles = [];
+    private bool _guardingRegistrations;
+
+    private sealed record KnownTenant(string TenantId, string FileKey, string ConnectionString);
 
     internal DynamicTenancy(StoreOptions options, ITenantSource source)
     {
@@ -389,14 +409,47 @@ public sealed class DynamicTenancy : ITenancy
         // ForgetTenantAsync's async path, because a source revokes from a synchronous method; the
         // difference is only that a pooled connection's close is not awaited, and clearing the pool
         // leaves a checked-out connection working either way.
+        //
+        // fisher#733: a revoked tenant stops counting against the shared-file guard too. Suspended or
+        // removed, it is not routable, and resolving it again checks it again.
         source.OnTenantRevoked = tenantId =>
         {
+            lock (_registering)
+            {
+                forget(tenantId);
+            }
+
             if (_databases.TryRemove(tenantId, out var database))
             {
                 database.Dispose();
             }
         };
+
+        // fisher#733: the tenants a source can list without I/O are known before anything resolves them,
+        // so the guard DocumentStore's constructor runs over SharedFiles() sees them as it sees a configured
+        // tenant. A registry's control table is read by the first refresh, which registers, and so checks,
+        // every tenant in it.
+        lock (_registering)
+        {
+            foreach (var registration in knownWithoutIo(source))
+            {
+                if (registration.IsActive)
+                {
+                    know(registration, SqliteDatabaseIdentity.KeyFor(registration.ConnectionString));
+                }
+            }
+        }
     }
+
+    private static IEnumerable<TenantRegistration> knownWithoutIo(ITenantSource source) => source switch
+    {
+        InMemoryTenantSource inMemory => inMemory.Registrations,
+        MasterTableTenantSource registry => registry.SeededRegistrations(),
+
+        // DirectoryTenantSource derives one file per tenant id, and enumerating it is a directory read. A
+        // source Fisher does not know has no listing without I/O; its tenants are checked as they register.
+        _ => []
+    };
 
     /// <summary>
     ///     The source this tenancy asks. Exposed so an application can reach a source it did not keep a
@@ -511,24 +564,78 @@ public sealed class DynamicTenancy : ITenancy
     ///     Pull every tenant the source knows about into this store, creating a database for each.
     /// </summary>
     /// <remarks>
-    ///     What the daemon calls to find tenants that have appeared since it started, and what
-    ///     <c>AllDatabases</c> reports from. Sessions do not need it — <see cref="DatabaseFor" /> resolves
-    ///     a tenant the moment it is asked for.
+    ///     <para>
+    ///         What the daemon calls to find tenants that have appeared since it started, and what
+    ///         <c>AllDatabases</c> reports from. Sessions do not need it — <see cref="DatabaseFor" /> resolves
+    ///         a tenant the moment it is asked for.
+    ///     </para>
+    ///     <para>
+    ///         <b>A tenant refused by fisher#257's shared-file guard does not stop the others</b>
+    ///         (fisher#733). Every tenant that passes is registered, and then the first refusal is thrown,
+    ///         so the caller hears about it: a host's startup fails with it, and the daemon's tenant poll
+    ///         logs it every tick until the registration is corrected.
+    ///     </para>
     /// </remarks>
     public async ValueTask RefreshAsync(CancellationToken token = default)
     {
+        System.Runtime.ExceptionServices.ExceptionDispatchInfo? firstRefusal = null;
+
         foreach (var registration in await _source.AllAsync(token).ConfigureAwait(false))
         {
-            if (registration.IsActive)
+            if (registration.IsActive && register(registration, out var refusal) is null)
             {
-                Register(registration);
+                firstRefusal ??= refusal;
             }
         }
+
+        firstRefusal?.Throw();
     }
 
     private FisherDatabase Register(TenantRegistration registration)
-        => _databases.GetOrAdd(registration.TenantId, _ =>
+    {
+        var database = register(registration, out var refusal);
+        if (database is null)
         {
+            refusal!.Throw();
+        }
+
+        return database!;
+    }
+
+    /// <returns>The tenant's database, or null with the guard's refusal when it may not have one.</returns>
+    private FisherDatabase? register(TenantRegistration registration,
+        out System.Runtime.ExceptionServices.ExceptionDispatchInfo? refusal)
+    {
+        refusal = null;
+
+        if (_databases.TryGetValue(registration.TenantId, out var cached))
+        {
+            return cached;
+        }
+
+        lock (_registering)
+        {
+            if (_databases.TryGetValue(registration.TenantId, out cached))
+            {
+                return cached;
+            }
+
+            var file = SqliteDatabaseIdentity.KeyFor(registration.ConnectionString);
+
+            // fisher#733: checked before the database exists, so a refused tenant never gets one.
+            if (_guardingRegistrations && sharedWith(registration, file) is { } shared)
+            {
+                try
+                {
+                    SharedFileTenancyGuard.AssertTenantsSharingAFileCanBeToldApart(_options, shared);
+                }
+                catch (InvalidOperationException e)
+                {
+                    refusal = System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(e);
+                    return null;
+                }
+            }
+
             var database = new FisherDatabase(_options, registration.ConnectionString, registration.TenantId,
                 registration.TenantId)
             {
@@ -539,8 +646,140 @@ public sealed class DynamicTenancy : ITenancy
             // fisher#698: what the descriptor lists, and what `projections -t {tenant}` matches.
             database.TenantIds.Add(registration.TenantId);
 
+            know(registration, file);
+            _databases[registration.TenantId] = database;
+
             return database;
-        });
+        }
+    }
+
+    /// <summary>
+    ///     The file <paramref name="registration" /> would share, with every tenant sharing it, or null.
+    /// </summary>
+    private SharedTenantFile? sharedWith(TenantRegistration registration, string file)
+    {
+        if (!SqliteDatabaseIdentity.IsSharedAcrossDatabases(file)
+            || !_tenantsByFile.TryGetValue(file, out var tenants))
+        {
+            return null;
+        }
+
+        var others = tenants
+            .Where(x => !string.Equals(x.TenantId, registration.TenantId, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        return others.Count == 0
+            ? null
+            : new SharedTenantFile(others[0].ConnectionString,
+                others.Select(x => x.TenantId).Append(registration.TenantId)
+                    .OrderBy(x => x, StringComparer.Ordinal).ToList());
+    }
+
+    // Both under _registering.
+    private void know(TenantRegistration registration, string file)
+    {
+        if (_knownTenants.TryGetValue(registration.TenantId, out var known))
+        {
+            if (known.FileKey == file)
+            {
+                return;
+            }
+
+            forget(registration.TenantId);
+        }
+
+        var tenant = new KnownTenant(registration.TenantId, file, registration.ConnectionString);
+        _knownTenants[registration.TenantId] = tenant;
+
+        // A private in-memory database is one per FisherDatabase here, so it is shared with nobody.
+        if (!SqliteDatabaseIdentity.IsSharedAcrossDatabases(file))
+        {
+            return;
+        }
+
+        if (!_tenantsByFile.TryGetValue(file, out var tenants))
+        {
+            tenants = [];
+            _tenantsByFile[file] = tenants;
+        }
+
+        tenants.Add(tenant);
+
+        if (tenants.Count > 1)
+        {
+            publishSharedFiles();
+        }
+    }
+
+    private void forget(string tenantId)
+    {
+        if (!_knownTenants.Remove(tenantId, out var known)
+            || !_tenantsByFile.TryGetValue(known.FileKey, out var tenants))
+        {
+            return;
+        }
+
+        var wasShared = tenants.Count > 1;
+        tenants.RemoveAll(x => string.Equals(x.TenantId, tenantId, StringComparison.OrdinalIgnoreCase));
+        if (tenants.Count == 0)
+        {
+            _tenantsByFile.Remove(known.FileKey);
+        }
+
+        if (wasShared)
+        {
+            publishSharedFiles();
+        }
+    }
+
+    // Rebuilt only when a shared file gains or loses a tenant, so registering a tenant with a file of its
+    // own, the ordinary case, costs nothing here.
+    private void publishSharedFiles()
+    {
+        _sharedFiles = _tenantsByFile.Values
+            .Where(x => x.Count > 1)
+            .Select(x => new SharedTenantFile(x[0].ConnectionString,
+                x.Select(t => t.TenantId).OrderBy(t => t, StringComparer.Ordinal).ToList()))
+            .ToList();
+
+        // What a session reads at table provisioning for a document type mapped after startup.
+        _options.SharedTenantFiles = _sharedFiles;
+    }
+
+    /// <summary>
+    ///     The files shared by the tenants this tenancy knows right now (fisher#733).
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         <b>A snapshot, not the whole answer, because the tenant set can change.</b> When the store is
+    ///         built it holds the tenants a source lists without I/O (every tenant of an
+    ///         <see cref="InMemoryTenantSource" />, a registry's seeded tenants) and the default tenant, and
+    ///         <c>DocumentStore</c>'s constructor runs fisher#257's guard over it exactly as it does for
+    ///         <see cref="SeparateDatabaseTenancy" />. From then on each tenant is checked as it registers,
+    ///         through <see cref="DatabaseFor" />, <see cref="ExistingDatabaseFor" /> or
+    ///         <see cref="RefreshAsync" />, against every tenant known by then, and refused with the same
+    ///         exception and message before it gets a database. The tenant already using the file keeps it.
+    ///     </para>
+    ///     <para>
+    ///         <b>A tenant counts until it is revoked</b>, suspended or removed from its source.
+    ///         <see cref="ForgetTenantAsync" /> releases connections and does not remove a tenant, so a
+    ///         forgotten tenant still counts.
+    ///     </para>
+    /// </remarks>
+    public IReadOnlyList<SharedTenantFile> SharedFiles() => _sharedFiles;
+
+    /// <summary>
+    ///     Start checking each registration against fisher#257's guard. Called once the store's
+    ///     configuration is final and the constructor's own check has passed, since the default tenant is
+    ///     registered before either.
+    /// </summary>
+    internal void GuardRegistrations()
+    {
+        lock (_registering)
+        {
+            _guardingRegistrations = true;
+        }
+    }
 
     /// <remarks>
     ///     Only the tenants this store has actually resolved. <see cref="RefreshAsync" /> is what makes

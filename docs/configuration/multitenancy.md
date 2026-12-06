@@ -174,6 +174,25 @@ opening a session — has to answer without I/O, which the directory convention 
 Enumerating every tenant is a startup and daemon concern, where an `await` is available.
 :::
 
+::: warning Two runtime tenants in one file follow the sharding rules
+A source can name the same file for two tenants, and the rules from
+[sharding](#sharding-several-tenants-per-file) apply to them exactly as they do to configured tenants:
+the events must be conjoined and every document type `MultiTenanted()`. The file is compared as SQLite
+opens it, so `./tenants/acme.db` and `tenants/acme.db` are one file. New in 2.0, Fisher checks at two
+points:
+
+- **When the store is built**, for the tenants it already knows: every tenant of an
+  `InMemoryTenantSource`, and a registry's seeded tenants. The store fails to build with the same
+  message as the static case.
+- **Whenever a tenant is resolved or refreshed** after that, including the rows of a registry's
+  control table. A tenant that would share a file in a store not set up for it is refused with the
+  same exception and message, and never gets a database. The tenant already using the file keeps
+  working. A refresh registers every other tenant first and then throws, so a host fails to start, and
+  the daemon's tenant poll logs the refusal until the registration is fixed.
+
+A suspended or removed tenant stops counting until it is resolved again.
+:::
+
 ### Tenant ids under the directory convention
 
 Because the directory convention turns a tenant id into a **file name**, Fisher constrains what an id

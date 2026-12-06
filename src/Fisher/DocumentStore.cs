@@ -98,6 +98,10 @@ public partial class DocumentStore : IDocumentStore
         // provisioned, which is the only place it can be.
         SharedFileTenancyGuard.AssertTenantsSharingAFileCanBeToldApart(options, Tenancy);
 
+        // fisher#733. A dynamic tenancy's tenants keep arriving after this, so from here on it runs the
+        // same check for each one it registers.
+        (Tenancy as DynamicTenancy)?.GuardRegistrations();
+
         // fisher#335. Conjoined events projected into a single-tenant document fold two tenants'
         // same-id streams into one row, silently. Here for the same reason as the two checks above:
         // the projection and the document's tenancy may be configured in either order, or by an

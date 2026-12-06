@@ -211,6 +211,20 @@ public sealed class MasterTableTenantSource
         return false;
     }
 
+    /// <summary>
+    ///     The seeded tenants, which are the ones this source knows without I/O while the store is being built
+    ///     (fisher#733).
+    /// </summary>
+    /// <remarks>
+    ///     <see cref="DynamicTenancy" /> holds them to fisher#257's shared-file guard at construction. The
+    ///     tenants in the control table are checked as a refresh registers them, which is the first moment
+    ///     this process reads them.
+    /// </remarks>
+    internal IEnumerable<TenantRegistration> SeededRegistrations()
+        => _seeded
+            .Where(x => !_removed.Contains(x.Key) && !_disabled.Contains(x.Key))
+            .Select(x => new TenantRegistration(x.Key, Options.CorrectConnectionString(x.Value)));
+
     /// <inheritdoc />
     /// <remarks>
     ///     Reads the control table — the enabled rows through

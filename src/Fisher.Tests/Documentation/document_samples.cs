@@ -84,9 +84,9 @@ public class RetiredGear
 {
     public Guid Id { get; set; }
 
-    // [SoftDeletedMetadata] is Marten 10's name for it; [IsSoftDeletedMetadata] still works
+    // The names Marten 10 and Polecat 6 use; [IsSoftDeletedMetadata] and [DeletedAtMetadata] still work
     [SoftDeletedMetadata] public bool Retired { get; set; }
-    [DeletedAtMetadata] public DateTimeOffset? RetiredAt { get; set; }
+    [SoftDeletedAtMetadata] public DateTimeOffset? RetiredAt { get; set; }
 }
 #endregion
 

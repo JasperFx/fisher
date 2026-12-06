@@ -63,11 +63,25 @@ public sealed class SoftDeletedMetadataAttribute : IsSoftDeletedMetadataAttribut
 
 /// <summary>
 ///     Projects <c>deleted_at</c> onto this member. The member must be a settable
-///     <c>DateTimeOffset?</c> — it is null for as long as the document is live.
+///     <c>DateTimeOffset?</c> — it is null for as long as the document is live. Means the same as
+///     <see cref="SoftDeletedAtMetadataAttribute" />, the name Marten 10 and Polecat 6 use, which is the one to
+///     write in a document shared across stores.
 /// </summary>
-public sealed class DeletedAtMetadataAttribute : MetadataAttribute
+public class DeletedAtMetadataAttribute : MetadataAttribute
 {
-    internal override void Apply(DocumentMetadata metadata, MemberInfo member) => metadata.DeletedAt.MapTo(member);
+    internal sealed override void Apply(DocumentMetadata metadata, MemberInfo member)
+        => metadata.DeletedAt.MapTo(member);
+}
+
+/// <summary>
+///     fisher#734: projects <c>deleted_at</c> onto this member. The member must be a settable
+///     <c>DateTimeOffset?</c> — it is null for as long as the document is live. The same attribute as
+///     <see cref="DeletedAtMetadataAttribute" />, under the name Marten 10 and Polecat 6 give it, so one
+///     document class reads the timestamp the same way on Marten, Polecat and Fisher.
+/// </summary>
+[AttributeUsage(AttributeTargets.Property | AttributeTargets.Field)]
+public sealed class SoftDeletedAtMetadataAttribute : DeletedAtMetadataAttribute
+{
 }
 
 /// <summary>
