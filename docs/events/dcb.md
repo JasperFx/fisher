@@ -35,8 +35,68 @@ opts.Events.RegisterTagType<LibraryBookId>("book");
 reflection. In a trimmed or [Native AOT](/configuration/native-aot#dcb-tag-types) application, name the inner type and
 how to read it with `RegisterTagType<TTag, TInner>(id => id.Value)` instead.
 
-Registration is the one place a tag type comes into being. Fisher doesn't register a tag type from a projection's
-strong-typed identity, as Marten's `AutoDiscoverTagTypes` does, so register every tag type you tag events with.
+### Tag types from projection identities {#discovered-tag-types}
+
+A projection keyed by a strong-typed identifier makes that identifier a tag type, with no `RegisterTagType` line
+(fisher#721, as Marten does). Fisher registers it when the store is built, before it creates any table:
+
+<!-- snippet: sample_dcb_discovered_tag_type -->
+<a id='snippet-sample_dcb_discovered_tag_type'></a>
+```cs
+// A strong-typed identity, and an aggregate keyed by it
+public readonly record struct ReadingRoomId(Guid Value);
+
+public record ReadingRoomOpened(string Name);
+
+public record ReaderSeated(string Reader);
+
+public class ReadingRoom
+{
+    public ReadingRoomId Id { get; set; }
+    public string Name { get; set; } = "";
+    public int Seated { get; set; }
+
+    public static ReadingRoom Create(ReadingRoomOpened e) => new() { Name = e.Name };
+
+    public void Apply(ReaderSeated _) => Seated++;
+}
+```
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Events/dcb_tag_type_discovery.cs#L15-L33' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_dcb_discovered_tag_type' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+<!-- snippet: sample_dcb_tag_type_from_projection_identity -->
+<a id='snippet-sample_dcb_tag_type_from_projection_identity'></a>
+```cs
+// No RegisterTagType<ReadingRoomId>(): the projection's identity becomes a tag type
+opts.Projections.Snapshot<ReadingRoom>(SnapshotLifecycle.Inline);
+```
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Events/dcb_tag_type_discovery.cs#L64-L67' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_dcb_tag_type_from_projection_identity' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+`ReadingRoomId` is now a tag type with its own table, `fi_event_tag_reading_room_id`, the same suffix
+`RegisterTagType<ReadingRoomId>()` would give it, and `AggregateByTagsAsync<ReadingRoom>()` knows the aggregate it
+bounds. The rules are JasperFx's `EventRegistry.DiscoverTagTypesFrom()`, shared with Marten:
+
+- Only aggregate projections count (`Snapshot<T>()`, a single-stream or multi-stream projection), and their identity
+  has to be a wrapper around one primitive. A `Guid`, `string`, `int`, `long` or `short` identity is never a tag.
+- An explicit `RegisterTagType` wins, whichever order you write them in, so register the type yourself to choose the
+  table suffix.
+- Discovery works by reflection. An identity it can't register, which can happen in a trimmed or
+  [Native AOT](/configuration/native-aot#dcb-tag-types) build, is logged as a warning naming the
+  `RegisterTagType<TTag, TInner>` line to add. It never stops the store.
+
+Discovery is on by default in Fisher 2. Each discovered tag type is a table in the file, created by the ordinary
+migration, and it costs an append nothing unless the event carries that tag. To have only the tag types you register,
+as in Fisher 1, turn it off (`RestoreV1Defaults()` does too):
+
+<!-- snippet: sample_dcb_turning_off_tag_type_discovery -->
+<a id='snippet-sample_dcb_turning_off_tag_type_discovery'></a>
+```cs
+// Only the tag types registered with RegisterTagType, as in Fisher 1
+opts.Events.AutoDiscoverTagTypes = false;
+```
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Events/dcb_tag_type_discovery.cs#L158-L161' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_dcb_turning_off_tag_type_discovery' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
 
 ## Tagging events
 
@@ -168,7 +228,9 @@ string comparison is an instant comparison.
 
 ## Querying by tags
 
-Every tag read is on `session.Events`, and a plain query session has all of them, as does a document session.
+Every tag read is on `session.Events`, and a plain query session has all of them, as does a document session. They are
+declared on JasperFx's shared `IQueryEventStore` too (JasperFx 3.21.1), so store-agnostic code can read tags through
+it.
 
 <!-- snippet: sample_dcb_query_by_single_tag -->
 <a id='snippet-sample_dcb_query_by_single_tag'></a>
@@ -369,7 +431,8 @@ await daemon.RebuildProjectionAsync<MemberAccountProjection>(CancellationToken.N
 <!-- endSnippet -->
 
 ::: warning
-The tag type must be registered. `IdentityFromTag<TTag>()` over a tag type that isn't is refused when the store starts,
+The tag type must be registered, or [discovered](#discovered-tag-types) because it is the projection's own identity.
+`IdentityFromTag<TTag>()` over a tag type that is neither is refused when the store starts,
 with a message naming the `RegisterTagType` line to add. Without that refusal an inline projection would build
 documents from tags in memory that were never stored, and an async projection or a rebuild would then silently build
 nothing.

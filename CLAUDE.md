@@ -6873,10 +6873,16 @@ to an event after it was appended. `opts.Events.TagWith` / `TagEventsBy` / `TagR
 `EventMemberFactory` is the resolver: `QueryEventsAsync`, `AssignTagWhere`, `QueryRawEvents()`. It refuses any other
 resolver by name. No tenant term: `seq_id` is unique across tenants in a file.
 
-**What Fisher does not have that Marten does:** automatic tag type registration from a projection's strong-typed
-identity (jasperfx#1349 is the lift into `EventRegistry`), and the tag reads on the shared `IQueryEventStore`
-interface (jasperfx#1350; Fisher's query session answers them through its concrete `EventOperations`). Fisher has no
-event bulk insert, so marten#6231 does not apply. A record-class tag works as an `IdentityFromTag` identity
+**A projection's strong-typed identity is a tag type without `RegisterTagType`** (fisher#721, JasperFx 3.21.1,
+jasperfx#1349). `EventGraph`'s constructor sets the shared `EventRegistry.AutoDiscoverTagTypes` to true (Marten's
+default; `opts.Events.AutoDiscoverTagTypes` forwards to it, `RestoreV1Defaults()` turns it off), and `DocumentStore`'s
+constructor calls `EventGraph.DiscoverTagTypesFrom(Projections.All, logger)` **before `Projections.AssertValidity`**,
+which refuses `IdentityFromTag<TTag>()` over an unregistered tag type, so a projection whose identity is its own tag
+needs no registration either. Nothing reads `TagTypes` to build tables before that point. A discovered type takes
+`DefaultTagTableSuffixFor`, the snake_case suffix an explicit registration gets, and an explicit registration wins.
+The tag reads are declared on the shared `IQueryEventStore` since jasperfx#1350; Fisher's query session's `Events` is
+the full `EventOperations`, so it answers with no change. Fisher has no event bulk insert, so marten#6231 does not
+apply. A record-class tag works as an `IdentityFromTag` identity
 (marten#6227's shape), pinned by `identity_from_a_record_class_tag`.
 
 `IBatchedQuery` matches the siblings' shape but exists **for API parity, not for speed** — a batch

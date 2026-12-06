@@ -40,6 +40,11 @@ public partial class EventGraph : EventRegistry, IAggregationSourceFactory<IQuer
         // Fisher is QuickAppend-only, like Polecat. SQLite has no stored procedures and no server-side
         // sequence objects, so the Rich per-row path buys nothing it does not already have.
         AppendMode = EventAppendMode.Quick;
+
+        // fisher#721 / jasperfx#1349: on, as in Marten. A discovered tag type is one more empty tag table in the
+        // file, created by the ordinary additive migration, and it costs an append nothing unless an event carries
+        // that tag. RestoreV1Defaults() turns it off. DocumentStore's constructor runs the discovery.
+        AutoDiscoverTagTypes = true;
     }
 
     /// <summary>

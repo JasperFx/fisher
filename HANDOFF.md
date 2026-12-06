@@ -12,11 +12,27 @@ equivalent for and never will.
 [CLAUDE.md](CLAUDE.md) has the architecture and the SQLite traps. This document is the compliance
 scoreboard and the things that are true right now but not obvious from either.
 
-**4528 tests green on net10.0 and 4555 on net11.0** — 4449 (net10.0) / 4476 (net11.0) in `Fisher.Tests`, 47 in
-`Fisher.AspNetCore.Tests` and 32 in `Fisher.EntityFrameworkCore.Tests`. 1089 of
-them are shared cross-store compliance tests — 845 event sourcing and 244 document.
+**4538 tests green on net10.0 and 4565 on net11.0** — 4459 (net10.0) / 4486 (net11.0) in `Fisher.Tests`, 47 in
+`Fisher.AspNetCore.Tests` and 32 in `Fisher.EntityFrameworkCore.Tests`. 1093 of
+them are shared cross-store compliance tests — 849 event sourcing and 244 document.
 The 27 tests only net11.0 runs are `Fisher.Tests.Unions`: C# 15 union types compile there alone.
-On JasperFx **3.21.0** / Weasel **10.0.0**, and the .NET 11 GA (11.0.0) Microsoft packages on net11.0.
+On JasperFx **3.21.1** / Weasel **10.0.0**, and the .NET 11 GA (11.0.0) Microsoft packages on net11.0.
+
+## JasperFx 3.21.1: tag type discovery and query-session tag reads (fisher#721)
+
+From JasperFx 3.21.0. The two DCB pieces Marten had and Fisher lacked, lifted into JasperFx.Events
+(jasperfx#1349 / #1350, PR jasperfx#1354), plus per-assembly names for the generated `[DcbTag]` readers and input
+parsers (jasperfx#1348 / #1352 / #1353), which nothing in Fisher referenced by name.
+
+- **Tag type discovery** (`SupportsTagTypeDiscovery` on): `EventRegistry.AutoDiscoverTagTypes` is **on by default**,
+  as in Marten, and `DocumentStore`'s constructor calls `DiscoverTagTypesFrom(Projections.All)` before
+  `AssertValidity`. A discovered tag type is one more empty tag table, created by the ordinary migration, and costs an
+  append nothing unless an event carries the tag, so SQLite's single writer gives no reason to differ.
+  `RestoreV1Defaults()` turns it off. `opts.Events.AutoDiscoverTagTypes` forwards to the registry.
+- **Tag reads through a query session** (`SupportsTagQueriesThroughQuerySession` on): no Fisher change, the query
+  session's `Events` is the full `EventOperations`.
+
+`DcbTagQueryAndConsistencyCompliance` went from 33 to 37. No new suite.
 
 ## JasperFx 3.21.0: DCB parity with Marten 10 (fisher#716)
 
@@ -25,8 +41,9 @@ From JasperFx 3.20.1. The DCB parity release (jasperfx#1342 / #1343): `[DcbTag]`
 Three suites are new and enrolled, all green: `DcbTagRuleCompliance` (9), `DcbTagAttributeCompliance` (11) and
 `DcbIdentityFromTagCompliance` (6), with `SupportsTagRules` and `SupportsSharedTagSources` on.
 `DcbHasTagLinqCompliance` (6) is green too, since `HasTag` got a parser (`SupportsHasTagLinqPredicates` on). What
-Fisher still lacks against Marten is store-neutral and filed upstream: tag type auto-registration from a projection
-identity (jasperfx#1349) and the tag reads on the shared `IQueryEventStore` (jasperfx#1350). The same PR carries
+Fisher still lacked against Marten was store-neutral and filed upstream: tag type auto-registration from a projection
+identity (jasperfx#1349) and the tag reads on the shared `IQueryEventStore` (jasperfx#1350). Both arrived in 3.21.1
+(fisher#721, above). The same PR carries
 fisher#717 (nullable cursor keys), #718 (coordinator lifecycle lock, `ExposeDynamicTenantSource()`) and #719 (error
 reference pages).
 
@@ -1539,11 +1556,14 @@ Three of the seven turned up a real defect or a wrong premise, which is the usef
 
 ## Where we are against the compliance suites
 
-`JasperFx.Events.ComplianceTests` 3.21.0 ships 84 suites; Fisher enrolls **82 of them, 1089 tests**.
-Fisher passes **1089 of them, across all
+`JasperFx.Events.ComplianceTests` 3.21.1 ships 84 suites; Fisher enrolls **82 of them, 1093 tests**.
+Fisher passes **1093 of them, across all
 82 suites**. Every suite compiles; every one is also subclassed and running. The five that did not
 pass on the 2.65.0 pin were the upstream ones described at the top of this file, and 2.66.0 closed
 all five.
+
+**3.21.1 added four facts to `DcbTagQueryAndConsistencyCompliance`** (jasperfx#1349 / #1350): two for tag type
+discovery and two for tag reads through a query session. See "JasperFx 3.21.1" at the top of this file.
 
 **3.20.0 added `EventTagReadCompliance` (10), `TagValueListingCompliance` (20), `SingleStreamRebuildCompliance`
 (12) and `DocumentIndexUsageCompliance` (10), five facts to `DcbTagQueryAndConsistencyCompliance`, and cost five
@@ -1704,14 +1724,14 @@ naming.
 **Green on all fifty-nine is not the same as feature-complete.** The suites cover what is portable
 across stores; "Deliberate gaps" below is still the honest list of what Fisher does not do.
 
-### Green — 82 suites, 1089 tests
+### Green — 82 suites, 1093 tests
 
-Event sourcing — 67 suites, 845 tests:
+Event sourcing — 67 suites, 849 tests:
 
 | Suite | Tests |
 |---|---|
 | `EventQueryCompliance` | 53 |
-| `DcbTagQueryAndConsistencyCompliance` | 33 |
+| `DcbTagQueryAndConsistencyCompliance` | 37 |
 | `DcbAppendConditionCompliance` | 24 |
 | `DcbTagAttributeCompliance` | 11 |
 | `DcbTagRuleCompliance` | 9 |

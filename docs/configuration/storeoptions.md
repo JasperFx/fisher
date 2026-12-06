@@ -127,6 +127,7 @@ Other event options worth knowing:
 | `Events.EnableSideEffectsOnInlineProjections` | Lets inline projections publish messages. On by default since Fisher 2.0. |
 | `Events.RegisterTagType<T>()` | Registers a [DCB tag](/events/dcb) type and its table. |
 | `Events.RegisterTagType<T, TInner>(Func<T, TInner>)` | The same, from an explicit unwrapper, for [Native AOT](/configuration/native-aot#dcb-tag-types). |
+| `Events.AutoDiscoverTagTypes` | Registers each projection's strong-typed identity as a [DCB tag type](/events/dcb#discovered-tag-types). On by default since Fisher 2.0. |
 
 ## Document schema DSL
 
