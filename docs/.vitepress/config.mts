@@ -184,6 +184,17 @@ const config: UserConfig<DefaultTheme.Config> = {
           ]
         },
         {
+          text: 'Error Reference',
+          collapsed: true,
+          items: [
+            { text: 'Overview', link: '/errors/' },
+            { text: 'UnknownTenantException', link: '/errors/unknown-tenant-exception' },
+            { text: 'DisabledTenantException', link: '/errors/disabled-tenant-exception' },
+            { text: 'TenantMigrationException', link: '/errors/tenant-migration-exception' },
+            { text: 'UnknownNaturalKeyException', link: '/errors/unknown-natural-key-exception' },
+          ]
+        },
+        {
           text: 'Migration Guide',
           link: '/migration-guide',
         },

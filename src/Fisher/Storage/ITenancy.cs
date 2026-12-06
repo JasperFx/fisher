@@ -635,10 +635,14 @@ public class UnknownTenantException : JasperFx.MultiTenancy.UnknownTenantIdExcep
                    + $"{string.Join(", ", known.OrderBy(x => x, StringComparer.Ordinal))}. A tenant's database "
                    + "is named at configuration time under MultiTenantedDatabases; falling back to another "
                    + "tenant's file would be the one failure database-per-tenant exists to make impossible.";
+        HelpLink = Fisher.Exceptions.FisherErrorReference.UnknownTenant;
     }
 
-    /// <inheritdoc />
-    public override string Message => _message;
+    /// <summary>
+    ///     Fisher's wording, ending with a "See &lt;link&gt;" line naming this exception's page in Fisher's error
+    ///     reference (fisher#719).
+    /// </summary>
+    public override string Message => JasperFx.ExceptionHelpLink.AppendTo(_message, HelpLink);
 }
 
 /// <summary>
@@ -751,7 +755,13 @@ public class TenantMigrationException : AggregateException
     {
         Migrated = migrated;
         Failures = failures;
+        HelpLink = Fisher.Exceptions.FisherErrorReference.TenantMigration;
     }
+
+    /// <summary>
+    ///     Ends with a "See &lt;link&gt;" line naming this exception's page in Fisher's error reference (fisher#719).
+    /// </summary>
+    public override string Message => JasperFx.ExceptionHelpLink.AppendTo(base.Message, HelpLink);
 
     /// <summary>The databases the migration completed for.</summary>
     public IReadOnlyList<string> Migrated { get; }

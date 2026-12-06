@@ -3,7 +3,8 @@
   "scripts": {
     "docs": "mdsnippets && vitepress dev docs --port 5173 --open",
     "docs-build": "mdsnippets && vitepress build docs",
-    "docs-preview": "vitepress preview docs"
+    "docs-preview": "vitepress preview docs",
+    "ai-skills:covers": "node docs/.vitepress/refresh-ai-skills-covers.mjs"
   },
   "devDependencies": {
     "markdown-it-block-embed": "^0.0.3",

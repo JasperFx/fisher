@@ -319,5 +319,8 @@ public class DisabledTenantException : JasperFx.MultiTenancy.DisabledTenantExcep
                + "for it. Resume it through the ITenantSource that owns it. Its database file is "
                + "untouched — Fisher never deletes a tenant's data.", tenantId)
     {
+        // fisher#719: Fisher's own page rather than the shared one the base sets, since the wording is Fisher's.
+        // The base's Message appends whichever link is set, once.
+        HelpLink = Fisher.Exceptions.FisherErrorReference.DisabledTenant;
     }
 }
