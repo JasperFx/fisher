@@ -191,6 +191,11 @@ points:
   the daemon's tenant poll logs the refusal until the registration is fixed.
 
 A suspended or removed tenant stops counting until it is resolved again.
+
+Tenants sharing a file share **one database**, as configured tenants do: `AllDatabases()` lists the file
+once, it has one connection pool and one projection daemon, and it reports no `TenantId` of its own.
+Suspending, removing or forgetting one of its tenants leaves the database to the others, and it is
+disposed when the last of them goes.
 :::
 
 ### Tenant ids under the directory convention
