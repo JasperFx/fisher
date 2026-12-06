@@ -176,8 +176,8 @@ public class AuditedOrder
 <sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Documentation/document_samples.cs#L66-L79' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_documents_metadata_attributes' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
-A soft-deleted type marks its flag with `[SoftDeletedMetadata]` (new in 2.0) and its
-timestamp with `[DeletedAtMetadata]`:
+A soft-deleted type marks its flag with `[SoftDeletedMetadata]` and its timestamp with
+`[SoftDeletedAtMetadata]` (both new in 2.0):
 
 <!-- snippet: sample_documents_soft_deleted_metadata_attribute -->
 <a id='snippet-sample_documents_soft_deleted_metadata_attribute'></a>
@@ -187,16 +187,17 @@ public class RetiredGear
 {
     public Guid Id { get; set; }
 
-    // [SoftDeletedMetadata] is Marten 10's name for it; [IsSoftDeletedMetadata] still works
+    // The names Marten 10 and Polecat 6 use; [IsSoftDeletedMetadata] and [DeletedAtMetadata] still work
     [SoftDeletedMetadata] public bool Retired { get; set; }
-    [DeletedAtMetadata] public DateTimeOffset? RetiredAt { get; set; }
+    [SoftDeletedAtMetadata] public DateTimeOffset? RetiredAt { get; set; }
 }
 ```
 <sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Documentation/document_samples.cs#L81-L91' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_documents_soft_deleted_metadata_attribute' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
-`[SoftDeletedMetadata]` is the name Marten 10 uses too, so a document class shared between stores can carry
-it. The older `[IsSoftDeletedMetadata]` still works and means exactly the same thing.
+`[SoftDeletedMetadata]` and `[SoftDeletedAtMetadata]` are the names Marten 10 and Polecat 6 use too, so a
+document class shared between stores can carry them. The older `[IsSoftDeletedMetadata]` and
+`[DeletedAtMetadata]` still work and mean exactly the same thing.
 
 ### 3. The DSL
 

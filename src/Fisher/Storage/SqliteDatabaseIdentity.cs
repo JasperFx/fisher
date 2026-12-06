@@ -74,6 +74,21 @@ internal static class SqliteDatabaseIdentity
         return "file:" + FullPath(dataSource);
     }
 
+    /// <summary>
+    ///     Whether two <see cref="FisherDatabase" />s opened over connection strings with this key reach one
+    ///     database (fisher#733).
+    /// </summary>
+    /// <remarks>
+    ///     True for a file and for a named shared-cache in-memory database. False for a private in-memory
+    ///     database, which each <see cref="FisherDatabase" /> holds for itself, and for a connection string
+    ///     that does not parse. <see cref="SeparateDatabaseTenancy" /> does not need this: it builds one
+    ///     <see cref="FisherDatabase" /> per key, so tenants with one key share whatever it opens.
+    ///     <see cref="DynamicTenancy" /> builds one per tenant, so two tenants over <c>:memory:</c> are two
+    ///     databases there and share nothing.
+    /// </remarks>
+    internal static bool IsSharedAcrossDatabases(string key)
+        => !key.StartsWith("text:", StringComparison.Ordinal);
+
     /// <summary>The full path of a file's <c>Data Source</c>, folded to one case where the platform's is.</summary>
     internal static string FullPath(string dataSource)
     {

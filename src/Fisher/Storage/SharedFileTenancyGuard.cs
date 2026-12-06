@@ -37,12 +37,18 @@ namespace Fisher.Storage;
 ///     </para>
 ///     <para>
 ///         <b>Two checkpoints, because one cannot be complete.</b>
-///         <see cref="AssertTenantsSharingAFileCanBeToldApart" /> runs in <c>DocumentStore</c>'s
+///         <see cref="AssertTenantsSharingAFileCanBeToldApart(StoreOptions, ITenancy)" /> runs in <c>DocumentStore</c>'s
 ///         constructor and covers everything registered at configuration time, which is the common
 ///         case and the one worth reporting early by name. Document mappings are created lazily,
 ///         though, so a type nothing registered is invisible there —
-///         <see cref="AssertDocumentTypeCanBeToldApart" /> runs where such a type first becomes real,
+///         <see cref="AssertDocumentTypeCanBeToldApart(IReadOnlyList{SharedTenantFile}, DocumentMapping)" /> runs where such a type first becomes real,
 ///         at table provisioning, beside the <c>AutoCreate.None</c> check that is already there.
+///     </para>
+///     <para>
+///         <b>A dynamic tenancy adds a third, because its tenants arrive at runtime</b> (fisher#733).
+///         <see cref="DynamicTenancy" /> reports the files shared by the tenants it knows when the store is
+///         built, so the constructor's check covers those, and it runs the same check for one file each
+///         time it registers a tenant afterwards, before it hands out that tenant's database.
 ///     </para>
 ///     <para>
 ///         <b>The check cannot live in <c>DocumentSchema.MappingFor</c></b>, which is the placement
@@ -69,12 +75,26 @@ internal static class SharedFileTenancyGuard
 
         foreach (var file in shared)
         {
-            AssertEventsCanBeToldApart(options, file);
+            AssertTenantsSharingAFileCanBeToldApart(options, file);
+        }
+    }
 
-            foreach (var mapping in options.Schema.AllMappings())
-            {
-                AssertDocumentTypeCanBeToldApart(mapping, file);
-            }
+    /// <summary>
+    ///     The same check for one file: the event store and every document type the schema has mapped so
+    ///     far.
+    /// </summary>
+    /// <remarks>
+    ///     <see cref="DynamicTenancy" /> runs this when a tenant it registers at runtime would share a file
+    ///     with one it already knows (fisher#733), so a tenant added after startup is refused with exactly
+    ///     the message a configured one is.
+    /// </remarks>
+    internal static void AssertTenantsSharingAFileCanBeToldApart(StoreOptions options, SharedTenantFile file)
+    {
+        AssertEventsCanBeToldApart(options, file);
+
+        foreach (var mapping in options.Schema.AllMappings())
+        {
+            AssertDocumentTypeCanBeToldApart(mapping, file);
         }
     }
 

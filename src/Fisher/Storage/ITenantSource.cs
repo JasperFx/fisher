@@ -266,6 +266,11 @@ public sealed class InMemoryTenantSource : ITenantSource
     public bool TryFind(string tenantId, out TenantRegistration registration)
         => _tenants.TryGetValue(tenantId, out registration!);
 
+    /// <summary>
+    ///     Every tenant registered so far, read without I/O while the store is being built (fisher#733).
+    /// </summary>
+    internal IEnumerable<TenantRegistration> Registrations => _tenants.Values;
+
     public ValueTask<IReadOnlyList<TenantRegistration>> AllAsync(CancellationToken token = default)
         => ValueTask.FromResult<IReadOnlyList<TenantRegistration>>(_tenants.Values.ToList());
 }
