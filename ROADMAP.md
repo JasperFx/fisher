@@ -3,8 +3,12 @@
 Where Fisher is, what comes next, and why in this order. See [CLAUDE.md](CLAUDE.md) for
 architecture and the SQLite-specific decisions.
 
-Status: **four open issues: two for 2.1 and two intermittent tests.** 2.0.0-rc.4 is the release candidate, on
-JasperFx 3.20.0. It adds the CritterWatch 2.0 diagnostics: a `DcbConcurrencyException` that names the event and the
+Status: **two open issues, both for 2.1.** 2.0.0-rc.5 is the release candidate, on JasperFx 3.21.1. It brings full DCB
+parity with Marten 10 (tag rules, `[DcbTag]`, `HasTag` LINQ, `IdentityFromTag`, tag type discovery; [#716](https://github.com/JasperFx/fisher/issues/716),
+[#721](https://github.com/JasperFx/fisher/issues/721)), error reference links ([#719](https://github.com/JasperFx/fisher/issues/719)), nullable-key cursor paging
+([#717](https://github.com/JasperFx/fisher/issues/717)) and a serialized daemon coordinator ([#718](https://github.com/JasperFx/fisher/issues/718)). The two intermittent tests,
+[#703](https://github.com/JasperFx/fisher/issues/703) and [#704](https://github.com/JasperFx/fisher/issues/704), are closed. 2.0.0-rc.4, on
+JasperFx 3.20.0, added the CritterWatch 2.0 diagnostics: a `DcbConcurrencyException` that names the event and the
 tag values that moved the boundary ([#706](https://github.com/JasperFx/fisher/issues/706)), DCB tags on events read
 back ([#707](https://github.com/JasperFx/fisher/issues/707)), a tag's values listed by value ([#709](https://github.com/JasperFx/fisher/issues/709)), and
 `DescribeIndexUsageAsync` ([#705](https://github.com/JasperFx/fisher/issues/705)), and the store-agnostic
@@ -458,11 +462,7 @@ lock until the commit (#689).
      holds this region to the real set at release prep (fisher#265). What a release FINISHED belongs
      in the Status block too — just outside these markers. -->
 
-What is left is two items for 2.1, and two intermittent tests.
-
-[#703](https://github.com/JasperFx/fisher/issues/703) and [#704](https://github.com/JasperFx/fisher/issues/704): an
-identity rebuild compliance fact refused as "shard has not committed anything yet", and the logging seam's
-zero-allocation fact measuring allocations, each seen once.
+What is left is two items for 2.1.
 
 [#643](https://github.com/JasperFx/fisher/issues/643): the projection backfill seam JasperFx 3.7.0 added to
 `IEventStore`. The event-range marks and the stored-event rewrite are done. The backfill itself is deferred: Jeremy is
