@@ -244,6 +244,71 @@ public class dcb_parity : IAsyncLifetime
 
     public record UnregisteredShelf(string Value);
 
+    // A struct tag type, for the typed rule's struct overload
+    public record struct FinedMemberId(Guid Value);
+
+    private static void TypedTagRules(StoreOptions opts)
+    {
+        opts.Events.RegisterTagType<FinedMemberId>("fined_member");
+
+        #region sample_dcb_typed_tag_rules
+        // The second type argument is the tag type the rule produces
+        opts.Events.TagWith<ILibraryMemberEvent, LibraryMemberId>(e => new LibraryMemberId(e.Member));
+
+        // A struct tag type works too, and null still leaves the event untagged
+        opts.Events.TagWith<FineCharged, FinedMemberId>(e =>
+            e.Amount == 0m ? null : new FinedMemberId(e.Member));
+        #endregion
+    }
+
+    /// <summary>
+    ///     fisher#724 (jasperfx#1356): typed rules through the public <c>opts.Events</c> tag exactly like the untyped
+    ///     ones, and the store's registry reports the tag types they produce, which is what an Event Model reads.
+    /// </summary>
+    [Fact]
+    public async Task typed_tag_rules_tag_an_ordinary_append_and_report_their_tag_types()
+    {
+        var store = await StoreAsync(TypedTagRules);
+        await LendAndFineAsync(store);
+
+        await using (var session = store.LightweightSession())
+        {
+            session.Events.StartStream(Guid.NewGuid(), new FineCharged(_grace.Value, 0m));
+            await session.SaveChangesAsync(Token);
+        }
+
+        await using (var query = store.QuerySession())
+        {
+            (await query.Events.QueryByTagsAsync(new EventTagQuery().Or(_ada), Token))
+                .Select(x => x.Data.GetType()).ShouldBe([typeof(BookBorrowed), typeof(FineCharged)]);
+
+            (await query.Events.QueryByTagsAsync(new EventTagQuery().Or(new FinedMemberId(_ada.Value)), Token))
+                .Single().Data.ShouldBeOfType<FineCharged>();
+
+            // The zero fine was tagged with the member, but the struct rule returned null
+            (await query.Events.QueryByTagsAsync(new EventTagQuery().Or(_grace), Token)).Count.ShouldBe(1);
+            (await query.Events.QueryByTagsAsync(new EventTagQuery().Or(new FinedMemberId(_grace.Value)), Token))
+                .ShouldBeEmpty();
+        }
+
+        // The rule declared on the interface counts for every event that implements it. [DcbTag] members are not
+        // rules, so BookBorrowed reports none.
+        var registry = store.Options.EventGraph;
+        registry.TagTypesFromRules(typeof(FineCharged)).ShouldBe([typeof(LibraryMemberId), typeof(FinedMemberId)]);
+        registry.TagTypesFromRules(typeof(FinePaid)).ShouldBe([typeof(LibraryMemberId)]);
+        registry.TagTypesFromRules(typeof(BookBorrowed)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void an_untyped_rule_does_not_report_a_tag_type()
+    {
+        var opts = new StoreOptions();
+        opts.Events.TagWith<FineCharged>(e => new LibraryMemberId(e.Member));
+        opts.Events.TagWith<FineCharged, FinedMemberId>(e => new FinedMemberId(e.Member));
+
+        opts.EventGraph.TagTypesFromRules(typeof(FineCharged)).ShouldBe([typeof(FinedMemberId)]);
+    }
+
     // ---- reads through a plain query session (marten's dcb_tag_queries_on_a_query_session) ----
 
     [Fact]
