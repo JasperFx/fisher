@@ -257,6 +257,43 @@ public static class FisherServiceCollectionExtensions
             return (T)Activator.CreateInstance(typeof(TImplementation), options)!;
         });
 
+    // fisher#718: marks a store whose tenancy is already exposed, so a second ExposeDynamicTenantSource() call never
+    // puts two entries into GetServices<IDynamicTenantSource<string>>()
+    private sealed class DynamicTenantSourceRegistration<TStore> where TStore : class, IDocumentStore;
+
+    /// <summary>
+    ///     fisher#718 (marten#6196, polecat#1144): register the store's tenant source as
+    ///     <c>IDynamicTenantSource&lt;string&gt;</c>, resolved lazily from the built store.
+    /// </summary>
+    /// <remarks>
+    ///     Every <c>AddFisher</c> / <c>AddFisherStore</c> form builds its <see cref="StoreOptions" /> when the store is
+    ///     first resolved, so the tenancy isn't known at registration and this is an explicit opt-in. A factory that
+    ///     returned null for a store that isn't dynamic would leave that null in <c>GetServices()</c>, which its
+    ///     consumers don't filter, so a store that turns out not to be dynamic is an error instead.
+    /// </remarks>
+    internal static void RegisterDynamicTenantSource<TStore>(IServiceCollection services)
+        where TStore : class, IDocumentStore
+    {
+        if (services.Any(x => !x.IsKeyedService && x.ServiceType == typeof(DynamicTenantSourceRegistration<TStore>)))
+        {
+            return;
+        }
+
+        services.AddSingleton(new DynamicTenantSourceRegistration<TStore>());
+
+        services.AddSingleton<JasperFx.MultiTenancy.IDynamicTenantSource<string>>(sp =>
+        {
+            var tenancy = sp.GetRequiredService<TStore>().Tenancy;
+
+            return (tenancy as Storage.DynamicTenancy)?.Source as JasperFx.MultiTenancy.IDynamicTenantSource<string>
+                   ?? throw new InvalidOperationException(
+                       $"The {typeof(TStore).Name} store was registered with ExposeDynamicTenantSource(), but its "
+                       + $"tenancy ({tenancy.GetType().Name}) is not a dynamic tenant source. Only a tenant registry "
+                       + "(StoreOptions.MultiTenantedDatabasesInRegistry()) can be exposed as "
+                       + "IDynamicTenantSource<string>.");
+        });
+    }
+
     private static FisherStoreConfigurationExpression<T> AddFisherStore<T>(this IServiceCollection services,
         Func<IServiceProvider, StoreOptions> optionSource, Func<StoreOptions, T> build)
         where T : class, IDocumentStore
@@ -815,6 +852,13 @@ public sealed class FisherStoreConfigurationExpression<T> where T : class, IDocu
     /// </remarks>
     public IServiceCollection Services => _services;
 
+    /// <inheritdoc cref="FisherConfigurationExpression.ExposeDynamicTenantSource" />
+    public FisherStoreConfigurationExpression<T> ExposeDynamicTenantSource()
+    {
+        FisherServiceCollectionExtensions.RegisterDynamicTenantSource<T>(_services);
+        return this;
+    }
+
     /// <inheritdoc cref="FisherConfigurationExpression.ApplyAllDatabaseChangesOnStartup" />
     public FisherStoreConfigurationExpression<T> ApplyAllDatabaseChangesOnStartup()
     {
@@ -917,6 +961,31 @@ public sealed class FisherConfigurationExpression
     ///     integration has to make the caller pass the collection a second time.
     /// </remarks>
     public IServiceCollection Services => _services;
+
+    /// <summary>
+    ///     Expose this store's tenant registry as
+    ///     <see cref="JasperFx.MultiTenancy.IDynamicTenantSource{T}">IDynamicTenantSource&lt;string&gt;</see>, which
+    ///     store-agnostic tenant administration (CritterWatch's tenant handlers, JasperFx's
+    ///     <c>DynamicTenantSources()</c>) resolves through <c>GetServices()</c> (fisher#718, marten#6196).
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         The source is the store's <see cref="Storage.MasterTableTenantSource" />, from
+    ///         <see cref="StoreOptions.MultiTenantedDatabasesInRegistry(string)" />, resolved lazily from the built
+    ///         store. Resolving it throws when the store's tenancy turns out not to be a registry, rather than handing
+    ///         a null to consumers that don't filter one out.
+    ///     </para>
+    ///     <para>
+    ///         An explicit call, because every <c>AddFisher</c> form builds its options when the store is first
+    ///         resolved, so Fisher can't tell at registration whether the tenancy will be dynamic. Calling it twice is
+    ///         harmless.
+    ///     </para>
+    /// </remarks>
+    public FisherConfigurationExpression ExposeDynamicTenantSource()
+    {
+        FisherServiceCollectionExtensions.RegisterDynamicTenantSource<IDocumentStore>(_services);
+        return this;
+    }
 
     /// <summary>
     ///     Apply every configured schema change when the host starts.
@@ -1229,12 +1298,27 @@ internal sealed class FisherStoreActivator : StoreActivator<IDocumentStore, IDoc
 ///         as an error, so being seen is the whole value. It stays a warning rather than a refusal:
 ///         a non-WAL store still projects correctly, just serialised against its writers.
 ///     </para>
+///     <para>
+///         <b>Every call that changes the daemons is serialized by one lock</b> (fisher#718, marten#5843,
+///         jasperfx#1148). Under <c>WebApplicationFactory</c> or Alba with JasperFx's <c>RunCommand</c>, two
+///         <c>IHost.StopAsync</c> calls are in flight at once, and JasperFx's <c>ProjectionCoordinatorBase</c>, which
+///         serializes its own, is the class this one deliberately doesn't derive from. Start, stop, pause, resume, the
+///         tenant poller's sweep and <see cref="DaemonForDatabase" />'s sweep all take it. Stop waits on it with no
+///         cancellation, so a shutdown always finishes. The poller waits with its own token, so a stop that cancels it
+///         while the poller is queued behind the stop doesn't deadlock. The daemon list is replaced, never mutated, so
+///         the readers that don't take the lock see a consistent snapshot.
+///     </para>
 /// </remarks>
 internal class FisherDaemonHostedService : IProjectionCoordinator, IDisposable
 {
     private readonly IDocumentStore _store;
     private readonly ILogger<FisherDaemonHostedService> _logger;
-    private readonly List<IProjectionDaemon> _daemons = [];
+    private readonly SemaphoreSlim _lifecycle = new(1, 1);
+
+    // Copy on write, under _lifecycle; read without it
+    private IProjectionDaemon[] _daemons = [];
+
+    // Only touched under _lifecycle
     private readonly HashSet<string> _running = new(StringComparer.OrdinalIgnoreCase);
 
     private CancellationTokenSource? _polling;
@@ -1260,6 +1344,19 @@ internal class FisherDaemonHostedService : IProjectionCoordinator, IDisposable
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
+        await _lifecycle.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await startAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _lifecycle.Release();
+        }
+    }
+
+    private async Task startAsync(CancellationToken cancellationToken)
+    {
         // Published so Advanced.ResetAllDataAsync can pause around a wipe (fisher#138). Set on every
         // start rather than in the constructor, because it is a claim that daemons are running, and
         // unwrapped because an ancillary store arrives here as its marker proxy.
@@ -1277,14 +1374,14 @@ internal class FisherDaemonHostedService : IProjectionCoordinator, IDisposable
         }
 
         // Agents on daemons this instance already holds, which is what a resume after PauseAsync
-        // needs: StartAnyNewDaemonsAsync skips a database already in _running, so on its own it would
+        // needs: startAnyNewDaemonsAsync skips a database already in _running, so on its own it would
         // resume nothing at all.
         foreach (var daemon in _daemons)
         {
             await daemon.StartAllAsync().ConfigureAwait(false);
         }
 
-        await StartAnyNewDaemonsAsync().ConfigureAwait(false);
+        await startAnyNewDaemonsAsync().ConfigureAwait(false);
 
         if (_store.Tenancy.Cardinality != DatabaseCardinality.DynamicMultiple)
         {
@@ -1297,8 +1394,8 @@ internal class FisherDaemonHostedService : IProjectionCoordinator, IDisposable
 
     /// <inheritdoc />
     public IProjectionDaemon DaemonForMainDatabase()
-        => _daemons.Count > 0
-            ? _daemons[0]
+        => _daemons is { Length: > 0 } daemons
+            ? daemons[0]
             : throw new InvalidOperationException(
                 "No projection daemon is running. AddAsyncDaemon() registers this coordinator as a "
                 + "hosted service, so its daemons exist only once the host has started — resolve it "
@@ -1314,19 +1411,27 @@ internal class FisherDaemonHostedService : IProjectionCoordinator, IDisposable
         // a tenancy that can gain a database; anywhere else the answer cannot change.
         if (_store.Tenancy.Cardinality == DatabaseCardinality.DynamicMultiple)
         {
-            await StartAnyNewDaemonsAsync().ConfigureAwait(false);
+            await _lifecycle.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                await startAnyNewDaemonsAsync().ConfigureAwait(false);
+            }
+            finally
+            {
+                _lifecycle.Release();
+            }
 
             if (TryFindDaemon(databaseIdentifier, out daemon)) return daemon;
         }
 
         throw new ArgumentOutOfRangeException(nameof(databaseIdentifier),
             $"No projection daemon is running for database '{databaseIdentifier}'. Running: "
-            + $"{string.Join(", ", _running)}.");
+            + $"{string.Join(", ", _daemons.Select(IdentifierOf))}.");
     }
 
     /// <inheritdoc />
     public ValueTask<IReadOnlyList<IProjectionDaemon>> AllDaemonsAsync()
-        => new((IReadOnlyList<IProjectionDaemon>)_daemons.ToArray());
+        => new((IReadOnlyList<IProjectionDaemon>)_daemons);
 
     /// <summary>
     ///     Stop every agent without disposing anything, so <see cref="ResumeAsync" /> can restart them.
@@ -1338,6 +1443,20 @@ internal class FisherDaemonHostedService : IProjectionCoordinator, IDisposable
     ///     exist yet.
     /// </remarks>
     public async Task PauseAsync()
+    {
+        // No cancellation: a pause, like the stop that is one, always finishes
+        await _lifecycle.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+        try
+        {
+            await pauseAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            _lifecycle.Release();
+        }
+    }
+
+    private async Task pauseAsync()
     {
         await StopPollingAsync().ConfigureAwait(false);
 
@@ -1382,18 +1501,24 @@ internal class FisherDaemonHostedService : IProjectionCoordinator, IDisposable
         return false;
     }
 
+    /// <remarks>Called under <c>_lifecycle</c>. Each field is read once, into a local (fisher#718).</remarks>
     private async Task StopPollingAsync()
     {
-        if (_polling is not null)
+        var polling = _polling;
+        var poller = _poller;
+        _polling = null;
+        _poller = null;
+
+        if (polling is not null)
         {
-            await _polling.CancelAsync().ConfigureAwait(false);
+            await polling.CancelAsync().ConfigureAwait(false);
         }
 
-        if (_poller is not null)
+        if (poller is not null)
         {
             try
             {
-                await _poller.ConfigureAwait(false);
+                await poller.ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -1401,12 +1526,11 @@ internal class FisherDaemonHostedService : IProjectionCoordinator, IDisposable
             }
         }
 
-        _polling?.Dispose();
-        _polling = null;
-        _poller = null;
+        polling?.Dispose();
     }
 
-    private async Task StartAnyNewDaemonsAsync()
+    /// <remarks>Called under <c>_lifecycle</c>.</remarks>
+    private async Task startAnyNewDaemonsAsync()
     {
         var current = await _store.BuildProjectionDaemonsAsync(_logger).ConfigureAwait(false);
 
@@ -1423,7 +1547,7 @@ internal class FisherDaemonHostedService : IProjectionCoordinator, IDisposable
                 continue;
             }
 
-            _daemons.Add(daemon);
+            _daemons = [.. _daemons, daemon];
             await daemon.StartAllAsync().ConfigureAwait(false);
         }
     }
@@ -1438,9 +1562,9 @@ internal class FisherDaemonHostedService : IProjectionCoordinator, IDisposable
         var databases = _store.Tenancy.AllDatabases().Select(x => x.Identifier)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var daemon in _daemons.Where(x => !databases.Contains(IdentifierOf(x))).ToList())
+        foreach (var daemon in _daemons.Where(x => !databases.Contains(IdentifierOf(x))).ToArray())
         {
-            _daemons.Remove(daemon);
+            _daemons = _daemons.Where(x => !ReferenceEquals(x, daemon)).ToArray();
             _running.Remove(IdentifierOf(daemon));
 
             try
@@ -1468,7 +1592,18 @@ internal class FisherDaemonHostedService : IProjectionCoordinator, IDisposable
             try
             {
                 await Task.Delay(TenantPollingInterval, token).ConfigureAwait(false);
-                await StartAnyNewDaemonsAsync().ConfigureAwait(false);
+
+                // With the poller's own token: a stop holding the lock cancels it and then waits for this loop
+                // to end, so a sweep queued behind the stop must give up rather than wait for it.
+                await _lifecycle.WaitAsync(token).ConfigureAwait(false);
+                try
+                {
+                    await startAnyNewDaemonsAsync().ConfigureAwait(false);
+                }
+                finally
+                {
+                    _lifecycle.Release();
+                }
             }
             catch (OperationCanceledException)
             {
@@ -1489,6 +1624,7 @@ internal class FisherDaemonHostedService : IProjectionCoordinator, IDisposable
         // that is on its way out and then resume it.
         if (Concrete() is { } stopping) stopping.RunningDaemons = null;
 
+        // Never cancelled, so a shutdown always finishes (fisher#718)
         await PauseAsync().ConfigureAwait(false);
     }
 
@@ -1497,12 +1633,13 @@ internal class FisherDaemonHostedService : IProjectionCoordinator, IDisposable
     {
         _polling?.Dispose();
 
-        foreach (var daemon in _daemons)
+        // Taken and cleared in one step, so nothing is disposed twice
+        var daemons = Interlocked.Exchange(ref _daemons, []);
+        foreach (var daemon in daemons)
         {
             daemon.Dispose();
         }
 
-        _daemons.Clear();
         _running.Clear();
     }
 }
