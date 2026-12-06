@@ -16,6 +16,8 @@ Polecat 6 and Wolverine 7.
   [Aspire](/configuration/aspire).
 - **A failing async projection identity is parked** instead of skipping its event, with a health check that names
   what is parked and goes Unhealthy at the cap. See [parking](/events/projections/async-daemon#parking-a-failing-identity).
+- **A projection-lag health check**, `AddFisherAsyncDaemonHealthCheck()`, matching Marten's
+  `AddMartenAsyncDaemonHealthCheck`. See [projection lag health check](/documents/aspnetcore#projection-lag-health-check).
 - **Defaults follow Marten 10**: extended progression tracking, parking and inline projection side effects are on.
   Event metadata and the document metadata columns stay opt-in, as Marten 10 decided in marten#6144.
   `RestoreV1Defaults()` puts Fisher 1's defaults back.
