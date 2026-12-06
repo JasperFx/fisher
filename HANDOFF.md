@@ -12,11 +12,35 @@ equivalent for and never will.
 [CLAUDE.md](CLAUDE.md) has the architecture and the SQLite traps. This document is the compliance
 scoreboard and the things that are true right now but not obvious from either.
 
-**4621 tests green on net10.0 and 4648 on net11.0** — 4537 (net10.0) / 4564 (net11.0) in `Fisher.Tests`, 52 in
+**4633 tests green on net10.0 and 4660 on net11.0** — 4549 (net10.0) / 4576 (net11.0) in `Fisher.Tests`, 52 in
 `Fisher.AspNetCore.Tests` and 32 in `Fisher.EntityFrameworkCore.Tests`. 1094 of
 them are shared cross-store compliance tests — 850 event sourcing and 244 document.
 The 27 tests only net11.0 runs are `Fisher.Tests.Unions`: C# 15 union types compile there alone.
 On JasperFx **3.21.2** / Weasel **10.0.0**, and the .NET 11 GA (11.0.0) Microsoft packages on net11.0.
+
+## One database per file under dynamic tenancy (fisher#737)
+
+`DynamicTenancy` builds one `FisherDatabase` per `SqliteDatabaseIdentity.KeyFor`, as #252 made
+`SeparateDatabaseTenancy` do, so two runtime tenants sharing a file in a conjoined store get one database, one
+connection pool, one `AllDatabases()` entry (so `GetRecentStreamsAsync` reads the file once) and one daemon.
+
+- **Two maps.** The lock-free cache is `_tenants`: tenant (case-insensitive) to `ResolvedTenant(TenantId, Database,
+  DatabaseKey)`. `DatabaseFor`, `ExistingDatabaseFor` and `TenantIdFor` read it without a lock, as before. Under
+  `_registering`, `_databasesByKey` maps the key to the database and the set of tenants resolved to it, and
+  `AllDatabases()` returns a published array snapshot of it.
+- **`TenantId`.** A database built while other known tenants (an `InMemoryTenantSource`'s, a registry's seeded ones)
+  name the same file is built shared, as #252 builds one: identifier `acme+globex`, `TenantId` null. A tenant that
+  appears later joins the database it finds, which then calls `FisherDatabase.ShareAmongTenants()`: `TenantId`
+  becomes null, one way only, and the identifier stays, because the hosted daemon is keyed by it. A file that held two
+  tenants in this process is built shared again even if only one comes back, since the other's rows are still there.
+  `TenantIdFor` keeps each tenant's spelling on `ResolvedTenant` rather than reading the database's `TenantId`.
+- **Revocation is reference counted.** Suspending, removing (`OnTenantRevoked`) or `ForgetTenantAsync` drops the
+  tenant and disposes the database only when it was the last tenant on it, so the other tenant keeps the database,
+  its pool and its daemon. The hosted service retires a daemon when its identifier leaves `AllDatabases()`, which now
+  happens only with the last tenant.
+- **Private `:memory:`** keys (`IsSharedAcrossDatabases` false) are keyed per tenant, so still one per tenant.
+- Weasel's `TenantIds` on a shared database is the tenants resolved to it, added on join and removed on release.
+- Tests: `dynamic_tenancy_one_database_per_file` (in-memory and registry sources, the daemon and the hosted service).
 
 ## The shared-file guard under dynamic tenancy (fisher#733) and `[SoftDeletedAtMetadata]` (fisher#734)
 
@@ -39,7 +63,7 @@ On JasperFx **3.21.2** / Weasel **10.0.0**, and the .NET 11 GA (11.0.0) Microsof
   (`SqliteDatabaseIdentity.IsSharedAcrossDatabases`): each tenant has its own `FisherDatabase`, so its own memory
   database. When a shared file appears, the tenancy republishes `StoreOptions.SharedTenantFiles`, so a type mapped
   lazily later is caught at provisioning.
-- Still a `FisherDatabase` per tenant over a shared file in a conjoined store, unlike #252's one per file: #737.
+- One `FisherDatabase` per file since #737, below.
 
 `[SoftDeletedAtMetadata]` is a sealed subclass of `[DeletedAtMetadata]`, which is unsealed with `Apply()` sealed,
 the shape #731 used for `[SoftDeletedMetadata]`. Property and field targets, as in Marten and Polecat. Neither name is
