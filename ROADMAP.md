@@ -3,7 +3,7 @@
 Where Fisher is, what comes next, and why in this order. See [CLAUDE.md](CLAUDE.md) for
 architecture and the SQLite-specific decisions.
 
-Status: **seven open issues: two for 2.1, and five filed since 2.0.0-rc.5 (#726, #727, #728, #730, #731).** Since 2.0.0-rc.5, main compiles the
+Status: **six open issues: two for 2.1, and four filed since 2.0.0-rc.5 (#726, #727, #730, #731).** Since 2.0.0-rc.5, main compiles the
 `net11.0` assemblies without runtime-async unless a build opts in with `-p:FisherRuntimeAsync=true`, matching JasperFx
 and Marten: crossgen2 (ReadyToRun) crashes on some runtime-async code
 ([dotnet/runtime#137734](https://github.com/dotnet/runtime/issues/137734)), and
@@ -467,11 +467,8 @@ lock until the commit (#689).
      holds this region to the real set at release prep (fisher#265). What a release FINISHED belongs
      in the Status block too — just outside these markers. -->
 
-What is left is two items for 2.1, the runtime-async re-evaluation, and four GA items filed on 12/6 from the sweep of
+What is left is two items for 2.1, the runtime-async re-evaluation, and three GA items filed on 12/6 from the sweep of
 Marten changes and a tenancy bug report.
-
-[#728](https://github.com/JasperFx/fisher/issues/728): the projection-lag health check, `AddFisherAsyncDaemonHealthCheck`,
-at parity with Marten's `AddMartenAsyncDaemonHealthCheck` (2.0).
 
 [#730](https://github.com/JasperFx/fisher/issues/730): translate `CompareTo` in LINQ on value-type and strong-typed
 members, as Marten 10 does (2.0).
