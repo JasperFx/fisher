@@ -49,6 +49,10 @@ One `.sql` per feature — the event store, each document type, Hi-Lo, each flat
 `all.sql` that runs them in order. For a deployment that reviews schema changes per feature rather
 than as one wall of DDL.
 
+The files are named for the feature: `EventStore.sql`, `HiLo.sql`, `Document.Shop.Order.sql` (the
+document type's full name) and `FlatTable.order_totals.sql` (the table's name). The names hold no
+character that Windows refuses in a file name, so the same configuration writes the same files on every platform.
+
 ::: warning
 The directory is **cleaned first**, so point it at one this store owns.
 :::

@@ -8,15 +8,23 @@ namespace Fisher.Storage;
 ///     The Weasel feature schema for one document type's table.
 /// </summary>
 /// <remarks>
-///     One feature per document type rather than one for all of them, so adding a document type to an
-///     application produces a migration that touches only its own table.
+///     <para>
+///         One feature per document type rather than one for all of them, so adding a document type to an
+///         application produces a migration that touches only its own table.
+///     </para>
+///     <para>
+///         <b>The identifier is the exported script's file name</b> — Weasel writes each feature's script
+///         as <c>{Identifier}.sql</c> — so it holds no character a platform refuses in a file name
+///         (fisher#746). It was <c>Document:{FullName}</c>, and on NTFS the colon made the script an
+///         alternate data stream of an empty file called <c>Document</c>.
+///     </para>
 /// </remarks>
 internal class DocumentFeatureSchema : FeatureSchemaBase
 {
     private readonly DocumentMapping _mapping;
 
     public DocumentFeatureSchema(DocumentMapping mapping)
-        : base($"Document:{mapping.DocumentType.FullName}", new SqliteMigrator())
+        : base($"Document.{mapping.DocumentType.FullName}", new SqliteMigrator())
     {
         _mapping = mapping;
     }
