@@ -118,17 +118,19 @@ public class duplicated_and_declared_indexes : IDisposable
         await second.AssertDatabaseMatchesConfigurationAsync(Token);
     }
 
+    /// <summary>
+    ///     The refusal comes when the table is built, not when the store is created: Fisher builds a
+    ///     document's table lazily, so <c>DocumentStore.For</c> succeeds and the first apply throws.
+    /// </summary>
     [Fact]
-    public async Task a_partial_unique_index_over_a_duplicated_member_is_refused_at_configuration()
+    public async Task a_partial_unique_index_over_a_duplicated_member_is_refused_when_the_table_is_built()
     {
-        var ex = await Should.ThrowAsync<InvalidOperationException>(async () =>
-        {
-            await using var store = StoreFor(options => options.Schema.For<Subscriber>()
-                .Duplicate(x => x.Email)
-                .UniqueIndex(x => x.Email, predicate: x => x.Email != ""));
+        await using var store = StoreFor(options => options.Schema.For<Subscriber>()
+            .Duplicate(x => x.Email)
+            .UniqueIndex(x => x.Email, predicate: x => x.Email != ""));
 
-            await store.ApplyAllConfiguredChangesToDatabaseAsync(Token);
-        });
+        var ex = await Should.ThrowAsync<InvalidOperationException>(
+            async () => await store.ApplyAllConfiguredChangesToDatabaseAsync(Token));
 
         ex.Message.ShouldContain("Subscriber");
         ex.Message.ShouldContain("idx_fi_doc_subscriber_email");
