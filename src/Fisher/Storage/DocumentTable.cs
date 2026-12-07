@@ -20,6 +20,18 @@ namespace Fisher.Storage;
 /// </remarks>
 internal class DocumentTable : Table
 {
+    /// <summary>
+    ///     The index <see cref="AddDuplicatedFields" /> declared for each duplicated field, by reference,
+    ///     with the field it belongs to.
+    /// </summary>
+    /// <remarks>
+    ///     An explicit marker rather than a test of the index's shape (one column, not unique, no
+    ///     predicate): a declared index could have exactly that shape and still be the user's own, and
+    ///     <see cref="AddDeclaredIndexes" /> must only ever replace Fisher's.
+    /// </remarks>
+    private readonly Dictionary<Weasel.Sqlite.Tables.IndexDefinition, DuplicatedField> _duplicatedFieldIndexes =
+        new(ReferenceEqualityComparer.Instance);
+
     public DocumentTable(DocumentMapping mapping) : base(mapping.TableName)
     {
         // The identity column carries the primary key on its own for a single-tenant table. Under
@@ -220,6 +232,9 @@ internal class DocumentTable : Table
 
         var members = new Linq.Members.MemberFactory(mapping.StoreOptions, mapping);
 
+        // The members behind each index this method added, by name, for the sentence a collision throws.
+        var named = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
+
         foreach (var declared in mapping.Indexes)
         {
             var definition = new Weasel.Sqlite.Tables.IndexDefinition(
@@ -248,8 +263,93 @@ internal class DocumentTable : Table
                     declared.MemberChains.Select(chain => members.ResolveMember(chain).TypedLocator));
             }
 
+            if (TryResolveNameCollision(mapping, declared, definition, named))
+            {
+                continue;
+            }
+
             Indexes.Add(definition);
+            named[definition.Name] = declared.MemberNames;
         }
+    }
+
+    /// <summary>
+    ///     Decides what happens when a declared index would take the name of an index the table already
+    ///     has (fisher#744). Returns true when the declared index has been dealt with and must not be
+    ///     added.
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         The collision is by design of the names: a duplicated field's index and an unnamed declared
+    ///         index over the same member both render <c>idx_&lt;table&gt;_&lt;column&gt;</c>, so that a
+    ///         reader of <c>sqlite_master</c> cannot tell which mechanism created one. They are then
+    ///         <em>one</em> index, and the docs promise it: indexing a member that is also duplicated
+    ///         indexes the generated column.
+    ///     </para>
+    ///     <list type="bullet">
+    ///         <item>
+    ///             A unique declaration replaces the duplicated field's plain index, since it serves every
+    ///             lookup the plain one did.
+    ///         </item>
+    ///         <item>A non-unique one is identical to it and is not added a second time.</item>
+    ///         <item>
+    ///             Anything else sharing the name — a partial index, another column, a composite whose
+    ///             suffix renders the same name, two declared indexes — is a mistake the user has to
+    ///             resolve, the way <see cref="DocumentMapping" /> does for two declared ones.
+    ///         </item>
+    ///     </list>
+    ///     <para>
+    ///         Names compare case-insensitively, as SQLite compares index names. Weasel keys an index list
+    ///         by name, so two of one name would otherwise never create the second, and every later
+    ///         comparison with the file would throw.
+    ///     </para>
+    /// </remarks>
+    private bool TryResolveNameCollision(DocumentMapping mapping, DocumentIndex declared,
+        Weasel.Sqlite.Tables.IndexDefinition definition, Dictionary<string, string[]> named)
+    {
+        var existingIndex = -1;
+        for (var i = 0; i < Indexes.Count; i++)
+        {
+            if (string.Equals(Indexes[i].Name, definition.Name, StringComparison.OrdinalIgnoreCase))
+            {
+                existingIndex = i;
+                break;
+            }
+        }
+
+        if (existingIndex < 0)
+        {
+            return false;
+        }
+
+        var existing = Indexes[existingIndex];
+
+        if (_duplicatedFieldIndexes.TryGetValue(existing, out var field)
+            && declared.Predicate is null
+            && declared.Columns.Length == 0
+            && declared.MemberChains.Length == 1
+            && ReferenceEquals(mapping.DuplicateFor(declared.MemberChains[0]), field))
+        {
+            if (declared.IsUnique)
+            {
+                Indexes[existingIndex] = definition;
+                _duplicatedFieldIndexes.Remove(existing);
+                named[definition.Name] = declared.MemberNames;
+            }
+
+            return true;
+        }
+
+        var existingMembers = field is not null
+            ? field.MemberNames
+            : named.TryGetValue(existing.Name, out var members)
+                ? members
+                : [existing.Name];
+
+        throw new InvalidOperationException(
+            $"'{mapping.DocumentType.Name}' already declares an index named '{existing.Name}' over "
+            + $"{string.Join(", ", existingMembers)}, and the index over {string.Join(", ", declared.MemberNames)} "
+            + "would get the same name. Give one of the two an explicit name.");
     }
 
     /// <summary>
@@ -319,7 +419,7 @@ internal class DocumentTable : Table
 
             if (field.ShouldIndex)
             {
-                column.AddIndex();
+                column.AddIndex(index => _duplicatedFieldIndexes[index] = field);
             }
         }
     }
