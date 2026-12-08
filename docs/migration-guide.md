@@ -906,6 +906,12 @@ No table or column is involved: a mapped key reads its source's existing `fi_nat
   first in both (fisher#464, fisher#581). The session also implements the shared contract's `StoreObjects`,
   `AddTransactionParticipant(IDbTransactionParticipant)` and `AddSaveListener`, which threw
   `NotSupportedException` in Fisher 1 when Wolverine called them.
+- **The per-feature schema scripts are named `Document.<type>.sql` and `FlatTable.<table>.sql`.**
+  `WriteScriptsByTypeAsync` and `db-dump --by-feature` wrote `Document:<type>.sql` and `FlatTable:<table>.sql`
+  in Fisher 1. On Windows that colon made each script an NTFS alternate data stream of an empty file called
+  `Document` or `FlatTable`, so no visible file was written (fisher#746). The `.read` lines of `all.sql` change
+  with them. Nothing in the database file changes: regenerate the scripts, and update anything that names
+  one of the old files.
 - **`AdvancedSql` with an `object` result** returns the provider's own value: `long`, `double`, `string`, `byte[]`
   or null. Fisher 1 deserialized it as JSON, which gave a `JsonElement` for a number and threw for plain text
   (fisher#613).

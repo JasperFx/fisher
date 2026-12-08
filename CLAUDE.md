@@ -4666,7 +4666,10 @@ populates deliberately.
       back to `*DEFAULT*` and dedupes.
     - **`.github/workflows/windows.yml`** runs the directory-tenancy classes on Windows, path-filtered to
       the tenancy files rather than a leg of `fisher.yml`, because the org's concurrent-job ceiling is
-      shared across every JasperFx repository.
+      shared across every JasperFx repository. It also runs `feature_script_file_names` and
+      `migration_preview` (fisher#746): a feature's identifier is its script's file name, so it holds no
+      character Windows refuses, and the identifiers are `Document.<type>` and `FlatTable.<table>`, not
+      `Document:<type>`.
   - **The configuration path refuses the same ids**, through `TenantDatabases.InDirectory`. A store
     that accepted an id in configuration and refused it at runtime would be inconsistent about its own
     rule, and the failure would land at whichever call site came second.

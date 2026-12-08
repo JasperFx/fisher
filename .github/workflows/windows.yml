@@ -6,6 +6,12 @@ name: windows
 # `(default).db`. This keeps the tests that turn tenant ids into paths running on Windows, so that stays
 # a CI fact rather than a guess.
 #
+# fisher#746 added a second question of the same kind: a feature's identifier is its script's file name
+# (`WriteScriptsByTypeAsync`), and `Document:Shop.Order` made an NTFS alternate data stream of an empty
+# file called `Document`. The names are pinned on Linux by `feature_script_file_names` against a hard-coded
+# list of what Windows refuses; this runs it, and `migration_preview`'s by-feature export, on a real NTFS
+# volume.
+#
 # Deliberately NOT a leg of fisher.yml. JasperFx is on the Free org plan and the concurrent-job ceiling
 # is shared across every repository in the org (see fisher.yml's concurrency block), so a Windows job on
 # every pull request would cost marten, wolverine and weasel queue slots for a question that only the
@@ -20,6 +26,10 @@ on:
       - src/Fisher/Storage/ITenantSource.cs
       - src/Fisher/Storage/TenantFileName.cs
       - src/Fisher.Tests/Configuration/default_tenant_file_name.cs
+      - src/Fisher/Storage/DocumentFeatureSchema.cs
+      - src/Fisher/Projections/Flattened/FlatTableFeatureSchema.cs
+      - src/Fisher.Tests/Schema/feature_script_file_names.cs
+      - src/Fisher.Tests/Schema/migration_preview.cs
   workflow_dispatch:
 
 concurrency:
@@ -56,3 +66,12 @@ jobs:
             --filter-class "Fisher.Tests.Configuration.runtime_tenants" \
             --filter-class "Fisher.Tests.Configuration.tenant_id_validation" \
             --filter-class "Fisher.Tests.Configuration.database_per_tenant"
+
+      # fisher#746. The scripts of a by-feature export have to be files: on NTFS a ':' in a feature's
+      # identifier makes the script an alternate data stream of an empty file instead.
+      - name: Feature script names on Windows
+        shell: bash
+        run: |
+          src/Fisher.Tests/bin/Release/net10.0/Fisher.Tests.exe \
+            --filter-class "Fisher.Tests.Schema.feature_script_file_names" \
+            --filter-class "Fisher.Tests.Schema.migration_preview"
