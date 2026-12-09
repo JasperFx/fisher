@@ -238,7 +238,10 @@ internal static class SqliteDocumentStorageDescriptorBuilder
             versionReadIndex: versionReadIndex,
             resolveDocumentType: resolveDocumentType,
             docTypeReadIndex: docTypeReadIndex,
-            tableName: mapping.TableName.QualifiedName);
+            tableName: mapping.TableName.QualifiedName,
+            // fisher#751: Insert() of an id already stored throws DocumentAlreadyExistsException, as on
+            // Marten and Polecat. Keyed by the bare name, which is what SQLite's constraint message spells.
+            exceptionTransform: new SqliteDocumentExceptionTransform(mapping.TableName.Name));
     }
 
     /// <summary>

@@ -266,8 +266,10 @@ public class storing_documents : IAsyncLifetime
         await using var second = _store.LightweightSession();
         second.Insert(new Trail { Id = id, Name = "Duplicate" });
 
-        await Should.ThrowAsync<Exception>(
+        // fisher#751: the shared exception, as on Marten and Polecat, not SQLite's own.
+        var ex = await Should.ThrowAsync<DocumentAlreadyExistsException>(
             () => second.SaveChangesAsync(TestContext.Current.CancellationToken));
+        ex.Id.ShouldBe(id);
     }
 
     [Fact]

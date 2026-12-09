@@ -207,8 +207,8 @@ public class AdvancedOperations
     ///         which of its ids are already stored and queues only the rest. The probe deliberately ignores
     ///         the soft-delete and hierarchy filters an ordinary load applies (a soft-deleted or sub-class row
     ///         still occupies the primary key) and does scope by tenant. It is not inside the write
-    ///         transaction, and that window is not silent: a concurrent insert of the same id fails with its
-    ///         unique-constraint violation rather than being skipped. Closing it would mean holding
+    ///         transaction, and that window is not silent: a concurrent insert of the same id fails with
+    ///         <see cref="JasperFx.DocumentAlreadyExistsException" /> (fisher#751) rather than being skipped. Closing it would mean holding
     ///         <c>BEGIN IMMEDIATE</c> across the probe through an enlisted session, which forfeits the
     ///         <c>SQLITE_BUSY</c> retry.
     ///     </para>
