@@ -12,11 +12,44 @@ equivalent for and never will.
 [CLAUDE.md](CLAUDE.md) has the architecture and the SQLite traps. This document is the compliance
 scoreboard and the things that are true right now but not obvious from either.
 
-**4648 tests green on net10.0 and 4675 on net11.0** — 4564 (net10.0) / 4591 (net11.0) in `Fisher.Tests`, 52 in
+**4660 tests green on net10.0 and 4687 on net11.0** — 4576 (net10.0) / 4603 (net11.0) in `Fisher.Tests`, 52 in
 `Fisher.AspNetCore.Tests` and 32 in `Fisher.EntityFrameworkCore.Tests`. 1100 of
 them are shared cross-store compliance tests — 856 event sourcing and 244 document.
 The 27 tests only net11.0 runs are `Fisher.Tests.Unions`: C# 15 union types compile there alone.
-On JasperFx **3.22.0** / Weasel **10.0.0**, and the .NET 11 GA (11.0.0) Microsoft packages on net11.0.
+On JasperFx **3.23.0** / Weasel **10.0.1**, and the .NET 11 GA (11.0.0) Microsoft packages on net11.0.
+
+## JasperFx 3.23.0 and Weasel 10.0.1 (2.0.0)
+
+The GA pins, and one bug fixed before GA.
+
+- **JasperFx 3.23.0** is the Event Model labels and AOT manifest release (jasperfx#1362–#1376). Nothing in it reaches
+  Fisher's storage: no compile break, and `JasperFx.Events.ComplianceTests` 3.23.0 ships the same 85 suites as 3.22.0,
+  file for file, so the enrolled set and its counts are unchanged.
+- **Weasel 10.0.1** brings weasel#928 for Weasel.Sqlite: adding a column whose default is not a constant now rebuilds
+  the table (create, copy, swap, recreate the indexes). SQLite refuses `ALTER TABLE … ADD COLUMN` with a non-constant
+  default on a table that has rows. For Fisher that column is `created_at`, whose default is
+  `SqliteTimestamp.NowExpression`, so turning `CreatedAt` metadata on for a document type whose table already holds
+  rows used to fail the migration at startup. It now migrates. No Fisher test pins this; the Weasel fix is tested in
+  Weasel.
+- **`Insert()` of an id already stored throws `DocumentAlreadyExistsException`** (fisher#751), as on Marten and Polecat,
+  rather than SQLite's `UNIQUE constraint failed`. So `OnException<DocumentAlreadyExistsException>()` in a Wolverine
+  error policy now matches on Fisher.
+  - `SqliteDocumentExceptionTransform` goes on every document type's `DocumentStorageDescriptor` through Weasel's
+    `IOperationExceptionTransform` seam, so each path that runs the closed-shape operations through
+    `OperationBatchExecutor.TryTransform` gets it: the session's batch, the projection batch, and
+    `BulkInsertAsync(InsertsOnly)`, which queues `Insert()`s. All three insert operations (no concurrency, optimistic,
+    numeric revisions) share it.
+  - **Only the primary key.** The match is the extended code `SQLITE_CONSTRAINT_PRIMARYKEY` (1555) plus the table's
+    `id` column in SQLite's message, so a user's unique index (`SQLITE_CONSTRAINT_UNIQUE`, 2067) still surfaces as the
+    `SqliteException` it always did. That is narrower than Marten, which maps every unique violation on the document
+    table. Only an insert can raise it: the upsert and overwrite settle a key conflict with `on conflict`, and the
+    update never writes the id.
+  - The `SqliteException` is the inner exception. Under conjoined tenancy the key is `(tenant_id, id)`, so the same id
+    in another tenant is not a duplicate.
+  - Tests: `inserting_an_existing_document` (Guid, string and integer ids; optimistic and numeric revisions; among
+    other operations, with the rollback; twice in one session; bulk insert; conjoined; and two unique-index cases that
+    must stay `SqliteException`). `storing_documents.inserting_a_duplicate_identity_fails` and
+    `bulk_inserting.inserts_only_fails_on_a_duplicate` now assert the exception type.
 
 ## JasperFx 3.22.0: the shared projection-lag health check (fisher#736)
 
@@ -1653,7 +1686,7 @@ Three of the seven turned up a real defect or a wrong premise, which is the usef
 
 ## Where we are against the compliance suites
 
-`JasperFx.Events.ComplianceTests` 3.22.0 ships 85 suites; Fisher enrolls **83 of them, 1100 tests**.
+`JasperFx.Events.ComplianceTests` 3.23.0 ships 85 suites; Fisher enrolls **83 of them, 1100 tests**.
 Fisher passes **1100 of them, across all
 83 suites**. Every suite compiles; every one is also subclassed and running. The five that did not
 pass on the 2.65.0 pin were the upstream ones described at the top of this file, and 2.66.0 closed

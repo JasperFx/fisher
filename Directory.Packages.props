@@ -402,16 +402,16 @@
         <!-- JasperFx 3.22.0 (from 3.21.2), fisher#736. jasperfx#1359 / #1360: the projection-lag health check shared
              by Marten, Polecat and Fisher (ProjectionLagHealthCheck). AddFisherAsyncDaemonHealthCheck now registers it,
              and ProjectionLagHealthCheckCompliance is enrolled. -->
-        <PackageVersion Include="JasperFx" Version="3.22.0" />
-        <PackageVersion Include="JasperFx.Events" Version="3.22.0" />
+        <PackageVersion Include="JasperFx" Version="3.23.0" />
+        <PackageVersion Include="JasperFx.Events" Version="3.23.0" />
         <!-- The shared cross-store event sourcing compliance suites. Source-only package: the
              suites compile inside Fisher.Tests so JasperFx's aggregate source generator binds
              Fisher's own session types. See src/Fisher.Tests/Compliance. -->
-        <PackageVersion Include="JasperFx.Events.ComplianceTests" Version="3.22.0" />
-        <PackageVersion Include="JasperFx.Events.SourceGenerator" Version="3.22.0" />
+        <PackageVersion Include="JasperFx.Events.ComplianceTests" Version="3.23.0" />
+        <PackageVersion Include="JasperFx.Events.SourceGenerator" Version="3.23.0" />
         <!-- Fisher.Tests only: the Microsoft.Extensions.AI adapter to IEmbeddingProvider, so the
              vector projection page's provider-wiring sample compiles. Fisher itself never takes it. -->
-        <PackageVersion Include="JasperFx.Events.MicrosoftExtensionsAI" Version="3.22.0" />
+        <PackageVersion Include="JasperFx.Events.MicrosoftExtensionsAI" Version="3.23.0" />
 
         <!-- Weasel 9.46.0 (from 9.42.0, spanning 9.43.0, 9.44.0, 9.45.0 and 9.45.1). JasperFx floor
              2.90.2, which Fisher already pins. Reaching Fisher:
@@ -618,8 +618,8 @@
              target framework the way Fisher has since fisher#670: 10.0.15 on net10.0, 11.0.0 on net11.0, both on
              SQLitePCLRaw.bundle_e_sqlite3 3.0.5. Floors: JasperFx 3.12.1 (Weasel.Core) and JasperFx.Events 3.12.1
              (Weasel.Storage), matching the pins above. -->
-        <PackageVersion Include="Weasel.Sqlite" Version="10.0.0" />
-        <PackageVersion Include="Weasel.Storage" Version="10.0.0" />
+        <PackageVersion Include="Weasel.Sqlite" Version="10.0.1" />
+        <PackageVersion Include="Weasel.Storage" Version="10.0.1" />
 
         <PackageVersion Include="Microsoft.Data.Sqlite" Version="10.0.15" />
         <!-- Override the transitive SQLitePCLRaw 2.1.11 (vulnerable native lib,

@@ -76,7 +76,8 @@ public class bulk_inserting : IAsyncLifetime
         var anglers = Anglers(3);
         await _store.Advanced.BulkInsertAsync(anglers, token: Token);
 
-        await Should.ThrowAsync<Exception>(() =>
+        // fisher#751: the shared exception, as on Marten and Polecat, not SQLite's own.
+        await Should.ThrowAsync<DocumentAlreadyExistsException>(() =>
             _store.Advanced.BulkInsertAsync(anglers, BulkInsertMode.InsertsOnly, token: Token));
     }
 

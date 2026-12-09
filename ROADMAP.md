@@ -3,11 +3,15 @@
 Where Fisher is, what comes next, and why in this order. See [CLAUDE.md](CLAUDE.md) for
 architecture and the SQLite-specific decisions.
 
-Status: **three open issues: two for 2.1, and one filed since 2.0.0-rc.5 (#727).** Since 2.0.0-rc.5, main compiles the
+Status: **four open issues, all for 2.1.** 2.0.0 is the GA release, on JasperFx 3.23.0 and Weasel 10.0.1. It fixes
+`Insert()` of an id that is already stored, which now throws `DocumentAlreadyExistsException` as Marten and Polecat do
+rather than SQLite's `UNIQUE constraint failed` ([#751](https://github.com/JasperFx/fisher/issues/751)), and Weasel
+10.0.1's weasel#928 rebuilds a table to add a column with a non-constant default, so `CreatedAt` metadata can be turned
+on for a document type whose table already holds rows. Since 2.0.0-rc.5, main compiles the
 `net11.0` assemblies without runtime-async unless a build opts in with `-p:FisherRuntimeAsync=true`, matching JasperFx
 and Marten: crossgen2 (ReadyToRun) crashes on some runtime-async code
 ([dotnet/runtime#137734](https://github.com/dotnet/runtime/issues/137734)), and
-[#727](https://github.com/JasperFx/fisher/issues/727) re-evaluates the default once that is fixed. 2.0.0-rc.5 is the
+[#727](https://github.com/JasperFx/fisher/issues/727) re-evaluates the default once that is fixed. 2.0.0-rc.5 was the
 release candidate, on JasperFx 3.21.1. It brings full DCB
 parity with Marten 10 (tag rules, `[DcbTag]`, `HasTag` LINQ, `IdentityFromTag`, tag type discovery; [#716](https://github.com/JasperFx/fisher/issues/716),
 [#721](https://github.com/JasperFx/fisher/issues/721)), error reference links ([#719](https://github.com/JasperFx/fisher/issues/719)), nullable-key cursor paging
@@ -480,7 +484,12 @@ now registers the projection-lag health check JasperFx 3.22.0 shares with Marten
      holds this region to the real set at release prep (fisher#265). What a release FINISHED belongs
      in the Status block too — just outside these markers. -->
 
-What is left is two items for 2.1 and the runtime-async re-evaluation.
+What is left is four items, all for 2.1.
+
+[#750](https://github.com/JasperFx/fisher/issues/750): the XML doc comments on the event metadata flags
+(`EnableCorrelationId`, `EnableCausationId`, `EnableHeaders`, `EnableAllEventMetadata`) still say each one adds a column
+to `fi_events`. Since #664 the columns always exist and the flags decide only whether Fisher writes and reads them.
+Behaviour is unaffected.
 
 [#727](https://github.com/JasperFx/fisher/issues/727): turn runtime-async back on for the `net11.0` assemblies once a
 .NET 11 servicing release fixes the crossgen2 crash (dotnet/runtime#137734), together with JasperFx, Marten, Polecat and
