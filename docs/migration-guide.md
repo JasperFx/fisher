@@ -12,7 +12,8 @@ Polecat 6 and Wolverine 7.
 - **Targets `net10.0` and `net11.0`.** `net9.0` is dropped. The `net11.0` build uses the .NET 11 GA packages. Fisher's
   own assemblies are not compiled with runtime-async for now, so that ReadyToRun publishing works (see
   [below](#runtime-async-on-net11-0)).
-- **Dependencies:** JasperFx 3.21.1, Weasel.Sqlite and Weasel.Storage 10.0.0, and on `net11.0`
+  <!-- Jeremy to review -->
+- **Dependencies:** JasperFx 3.23.0, Weasel.Sqlite and Weasel.Storage 10.0.1, and on `net11.0`
   `Microsoft.Data.Sqlite` 11.0.0. The new `Fisher.Aspire.Hosting` package is the AppHost side of
   [Aspire](/configuration/aspire).
 - **A failing async projection identity is parked** instead of skipping its event, with a health check that names
@@ -412,12 +413,19 @@ JasperFx 3's `net11.0` build depends on the .NET 11 `Microsoft.Extensions.*` pac
 targeting `net11.0` has to reference the matching 11.x hosting and dependency-injection packages, or
 restore fails with `NU1605`.
 
+<!-- Jeremy to review -->
 Fisher's `net11.0` build uses the .NET 11 GA packages (11.0.0): `Microsoft.Data.Sqlite`, the
 `Microsoft.Extensions.*` hosting and dependency-injection packages, and for `Fisher.EntityFrameworkCore`,
-`Microsoft.EntityFrameworkCore.Relational`. The `net10.0` build keeps the 10.x versions
-(`Microsoft.Data.Sqlite` 10.0.15, EF Core 10.0.0). No .NET 11 preview or release candidate is left in
-Fisher's dependencies. An application on `net11.0` that references EF Core itself moves to EF Core 11 with
-`Fisher.EntityFrameworkCore`.
+`Microsoft.EntityFrameworkCore.Relational`. The `net10.0` build uses the 10.x versions:
+`Microsoft.Data.Sqlite` 10.0.15 (Fisher 1.29 had 10.0.9) and EF Core 10.0.0. No .NET 11 preview or release
+candidate is left in Fisher's dependencies.
+
+<!-- Jeremy to review -->
+**`Fisher.EntityFrameworkCore` moves from EF Core 9 to EF Core 10 on `net10.0`.** Fisher 1 referenced EF Core
+9.0.14 on both of its targets, `net10.0` included. Fisher 2 references EF Core 10.0.0 on `net10.0` and 11.0.0 on
+`net11.0`, so a `net10.0` application that references EF Core 9 packages itself, such as a provider or
+`Microsoft.EntityFrameworkCore.Design`, moves them to 10.x with the upgrade. An application on `net11.0` moves
+to EF Core 11.
 
 Test projects move with the stack: xunit.v3 4.x on Microsoft Testing Platform 2 (Fisher's own suite did,
 which is why the old "stay on MTP 1.x" note is gone).
@@ -441,7 +449,8 @@ only the assemblies it compiles; your own projects decide for themselves.
 
 ### JasperFx 3 and Weasel 10
 
-Fisher 2 requires JasperFx 3.21.1 and Weasel.Sqlite / Weasel.Storage 10.0.0. An
+<!-- Jeremy to review -->
+Fisher 2 requires JasperFx 3.23.0 and Weasel.Sqlite / Weasel.Storage 10.0.1. An
 application referencing either directly has to move them together; mixing a 2.x JasperFx with Fisher 2 does not
 restore. Weasel.Sqlite 10 depends on `Microsoft.Data.Sqlite` 10.0.15 on `net10.0` and 11.0.0 on `net11.0`, the same
 versions Fisher uses, so the two never pull different SQLite providers into one application. JasperFx's own
@@ -519,8 +528,12 @@ an `AssignTagWhere`, or a compaction changed the events it read. In Fisher 1 tho
 check only looked for events appended after the boundary's last sequence. See
 [Dynamic Consistency Boundary](/events/dcb#writing-against-a-boundary).
 
-**Effect on an existing file.** A store with a registered tag type gets two new tables,
-`fi_dcb_tag_version` and `fi_dcb_tag_version_sequence`. Under `AutoCreate.All` or `CreateOrUpdate` they are
+<!-- Jeremy to review -->
+**Effect on an existing file.** A store with a tag type gets two new tables, `fi_dcb_tag_version` and
+`fi_dcb_tag_version_sequence`. That includes a tag type discovered from a projection's strong-typed identity,
+which `Events.AutoDiscoverTagTypes` does by default in Fisher 2 (see the
+[defaults table](#store-defaults-that-follow-marten-10-and-restorev1defaults)), so a store that never called
+`RegisterTagType` gets them too when an aggregate projection has a strong-typed id. Under `AutoCreate.All` or `CreateOrUpdate` they are
 created the first time the store touches the event tables. Under `AutoCreate.None`, apply the migration
 first, or the first `FetchForWritingByTags` fails with `no such table`. Nothing is back-filled: a tag with
 no row reads as version 0, and Fisher checks that the events a boundary read are still there whenever one
@@ -571,6 +584,7 @@ var store = DocumentStore.For(opts =>
 });
 ```
 
+<!-- Jeremy to review -->
 ::: danger Inline projections now run their side effects
 **`Events.EnableSideEffectsOnInlineProjections` is on by default. An application whose inline projections
 publish messages or raise events starts doing so on upgrade, inside `SaveChangesAsync`.** In Fisher 1
@@ -579,7 +593,8 @@ them unless you configured one. Before you upgrade, check every inline projectio
 message or raises an event, and set `opts.Events.EnableSideEffectsOnInlineProjections = false` (or call
 `RestoreV1Defaults()`) to keep Fisher 1's behaviour. When the store is built, Fisher logs a warning naming
 each inline projection that overrides `RaiseSideEffects()` (fisher#682), so the projections this affects show
-up in your own log. Side effects run inside every `SaveChangesAsync()` that touches the projection, in its
+up in your own log. The warning needs the host's logger factory, so it comes from a store registered with
+`AddFisher` and not from one built with `DocumentStore.For(...)`. Side effects run inside every `SaveChangesAsync()` that touches the projection, in its
 transaction, which is their cost. Their value for CritterWatch is that a side-effect message carries the
 triggering event's correlation id.
 :::
@@ -661,10 +676,15 @@ The messages are JasperFx's now, so a test or a log query that matches Fisher 1'
 example, the archived-stream message ends "or start a new stream", and the unknown event type message starts
 "Unknown event type name alias".
 
-`DisabledTenantException` and `InvalidValueTypeException` stay Fisher's. Two tag-type registration errors change
-with the shared tag registry (fisher#574): a tag type Fisher cannot infer throws JasperFx's
-`InvalidOperationException` instead of `InvalidValueTypeException`, and registering a tag type a second time with a
-different inner type is refused, where Fisher 1 kept the first registration.
+<!-- Jeremy to review -->
+`UnknownTenantException`, `DisabledTenantException` and `TenantMigrationException` stay Fisher's, as does
+`UnknownNaturalKeyException` (which nothing throws any more, see [below](#natural-keys-at-parity-with-marten-10)).
+Their messages gain a last line, "See https://fisher.jasperfx.net/errors/…", naming the exception's page in
+Fisher's error reference, and `HelpLink` is set to the same address (fisher#719). Two tag-type registration errors
+change with the shared tag registry (fisher#574): a tag type Fisher cannot infer throws `InvalidOperationException`
+instead of `JasperFx.Core.Reflection.InvalidValueTypeException`, and registering a tag type a second time with a
+different inner type is refused, where Fisher 1 kept the first registration. `InvalidValueTypeException` was never
+Fisher's own type, and `RegisterValueType` still throws it.
 
 ### Patching follows the shared contract
 
@@ -798,6 +818,10 @@ them changes a table, but a query in this list can return different rows after t
 - **A `float` comparison** binds the `double` its stored text reads back as. `x.Weight == 0.3f` matched nothing on
   Fisher 1 and matches the row that stored `0.3f` now.
 - **A `[DuplicateField]` collection member** works with `Contains()`, `Any()` and `Count()` again.
+  <!-- Jeremy to review -->
+- **Keyset paging over a nullable ordering key** seeks the way SQLite sorts NULL, first ascending and last
+  descending (fisher#717, the port of marten#5836). Fisher 1 repeated the page of NULLs without end, and after a
+  descending value it dropped the rows whose key was NULL. See [keyset paging](/documents/querying/linq/paging#keyset-cursor-paging).
 
 See [Decimals](/documents/querying/linq/operators#decimals) and
 [`decimal` is a JSON number](/configuration/sqlite#decimal-is-a-json-number-and-it-compares-as-one).
@@ -899,6 +923,51 @@ stream. The exception type is still there, so the `catch` compiles, but nothing 
 
 No table or column is involved: a mapped key reads its source's existing `fi_natural_key_*` table.
 
+<!-- Jeremy to review -->
+### A duplicated field and an index on the same member are one index
+
+Landed in fisher#745 (fisher#744). A member that is duplicated with its default index and also gets an unnamed
+index, for example `Duplicate(x => x.Email)` with `UniqueIndex(x => x.Email)`, `[DuplicateField]` with
+`[UniqueIndex]`, or `ForeignKey<T>(x => x.AccountId)` with `UniqueIndex(x => x.AccountId)`, gave both indexes
+the name `idx_<table>_<column>`. Only the first, plain index was created, so **the unique index was never
+enforced**, and every later schema comparison against that file failed with
+`ArgumentException: An item with the same key has already been added`. Fisher 2 makes them one index: a unique
+declaration over the same single column with no predicate replaces the duplicated field's plain index, and a
+non-unique one is the same index. Any other index that renders the same name, such as a partial index or a
+composite, now throws `InvalidOperationException` ("Give one of the two an explicit name") when the type's table is
+built.
+
+**Effect on an existing file.** The first migration replaces the plain index with the unique one. If the table
+already holds duplicate values, which the missing constraint allowed, the migration drops the plain index and
+then fails with `UNIQUE constraint failed`, leaving the column with no index. Before you upgrade, look for
+duplicates in each affected column and remove them; then run the migration again. Under `AutoCreate.None`, apply
+it before you deploy.
+
+<!-- Jeremy to review -->
+### Tenants that share one file
+
+Database-per-tenant stores now decide whether two tenants share a file by the file SQLite opens, not by the
+connection-string text (fisher#726, fisher#733, fisher#737). `./tenants/acme.db`, `tenants/acme.db`, a `file:` URI
+and the same path with other options such as `Pooling` are one file. The rules for
+[several tenants per file](/configuration/multitenancy#sharding-several-tenants-per-file) apply to every such
+pair: the events must be conjoined and every document type `MultiTenanted()`, or Fisher throws the guard's
+`InvalidOperationException`.
+
+- **Configured tenants.** Fisher 1 grouped tenants by connection-string text, so two spellings of one file were
+  two databases over the same file, and the guard did not see them. Now the store fails to build if the sharing
+  rules are not met. If they are met, both tenants get one database, opened with the first connection string
+  configured.
+- **Tenants that appear at runtime** (an `InMemoryTenantSource` or the tenant registry). Fisher 1 did not check
+  them at all. Now the store fails to build for the tenants it knows up front, and a tenant resolved or refreshed
+  later that would share a file in a store not set up for it is refused and never gets a database. A refresh
+  registers every other tenant first and then throws. Tenants that do share a file in a conjoined store share one
+  database, with one connection pool and one projection daemon, and `AllDatabases()` lists the file once with no
+  `TenantId` of its own.
+
+If a store refuses to build after the upgrade, give each tenant its own file, or make the events conjoined and
+the document types `MultiTenanted()`. No table or column is involved. See
+[tenants that appear at runtime](/configuration/multitenancy#tenants-that-appear-at-runtime).
+
 ### Smaller behaviour changes
 
 - **The order of the commit hooks.** `SaveChangesAsync` and the async daemon's projection batch run the message
@@ -967,6 +1036,7 @@ All of it is additive: new tables, and nullable columns added with `ALTER TABLE 
 or `CreateOrUpdate` Fisher applies it the first time the store touches the tables. Under `AutoCreate.None`, apply
 the migration before you deploy.
 
+<!-- Jeremy to review: the fi_dcb_tag_version row now says "or discovered", and the fi_event_tag_<suffix> row is new -->
 | Table or column | When |
 | :--- | :--- |
 | `correlation_id`, `causation_id`, `headers`, `user_name` on `fi_events` | always |
@@ -976,6 +1046,13 @@ the migration before you deploy.
 | `mode` and `rebuild_threshold` on `fi_event_progression` | always |
 | `fi_rebuild_plan`, `fi_rebuild_queue` | always, with the event tables |
 | `fi_event_range_marks` | always, with the event tables |
-| `fi_dcb_tag_version`, `fi_dcb_tag_version_sequence` | when a tag type is registered |
+| `fi_dcb_tag_version`, `fi_dcb_tag_version_sequence` | when a tag type is registered or discovered |
+| `fi_event_tag_<suffix>` | for each tag type discovered from a projection's strong-typed identity (`Events.AutoDiscoverTagTypes`, on by default) |
 | `fi_slice_index_<projection>` | for a projection with `UseSliceIndex()` |
 | `fi_doc_<type>_<version>` | for an aggregation projection with `Version` above 1 (rebuild it once, see [above](#a-new-projection-version-gets-its-own-table)) |
+
+<!-- Jeremy to review -->
+One change is not additive: a document table whose duplicated field also has an unnamed unique index gets the
+unique index that Fisher 1 never created, in place of the plain one. That step fails if the column already holds
+duplicate values, so remove them first. See
+[a duplicated field and an index on the same member are one index](#a-duplicated-field-and-an-index-on-the-same-member-are-one-index).
