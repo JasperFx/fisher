@@ -3,7 +3,9 @@
 Where Fisher is, what comes next, and why in this order. See [CLAUDE.md](CLAUDE.md) for
 architecture and the SQLite-specific decisions.
 
-Status: **four open issues, all for 2.1.** 2.0.0 is the GA release, on JasperFx 3.23.0 and Weasel 10.0.1. It fixes
+Status: **two open issues, both for 2.1.** 2.1 on main adds `KeepUnchangedMembers` for composite projections
+([#109](https://github.com/JasperFx/fisher/issues/109)) and documents union-typed events
+([#752](https://github.com/JasperFx/fisher/issues/752)). 2.0.0 is the GA release, on JasperFx 3.23.0 and Weasel 10.0.1. It fixes
 `Insert()` of an id that is already stored, which now throws `DocumentAlreadyExistsException` as Marten and Polecat do
 rather than SQLite's `UNIQUE constraint failed` ([#751](https://github.com/JasperFx/fisher/issues/751)), and Weasel
 10.0.1's weasel#928 rebuilds a table to add a column with a non-constant default, so `CreatedAt` metadata can be turned
@@ -484,12 +486,7 @@ now registers the projection-lag health check JasperFx 3.22.0 shares with Marten
      holds this region to the real set at release prep (fisher#265). What a release FINISHED belongs
      in the Status block too — just outside these markers. -->
 
-What is left is four items, all for 2.1.
-
-[#750](https://github.com/JasperFx/fisher/issues/750): the XML doc comments on the event metadata flags
-(`EnableCorrelationId`, `EnableCausationId`, `EnableHeaders`, `EnableAllEventMetadata`) still say each one adds a column
-to `fi_events`. Since #664 the columns always exist and the flags decide only whether Fisher writes and reads them.
-Behaviour is unaffected.
+What is left is two items, both for 2.1.
 
 [#727](https://github.com/JasperFx/fisher/issues/727): turn runtime-async back on for the `net11.0` assemblies once a
 .NET 11 servicing release fixes the crossgen2 crash (dotnet/runtime#137734), together with JasperFx, Marten, Polecat and
@@ -500,10 +497,12 @@ Wolverine rather than in Fisher alone.
 holding projection backfill, so #648 was reverted, and `BackfillCompliance` is excused until it lands, as it is on
 Marten and Polecat.
 
-[#109](https://github.com/JasperFx/fisher/issues/109): honour per-member versions in composite member teardown.
-jasperfx#684 shipped in JasperFx 3.15.1 (`KeepUnchangedMembers`, `MembersToTearDownAsync`), so it is no longer blocked;
-`CompositeKeepUnchangedMembersCompliance` is excused until it lands.
 <!-- /open-issues -->
+
+Done on main for 2.1: [#109](https://github.com/JasperFx/fisher/issues/109) (composite members that didn't change keep
+their tables, `CompositeKeepUnchangedMembersCompliance` enrolled), [#750](https://github.com/JasperFx/fisher/issues/750)
+(the event metadata flags' XML docs) and [#752](https://github.com/JasperFx/fisher/issues/752) (union-typed events
+documented).
 
 The release train's one follow-up, [#543](https://github.com/JasperFx/fisher/issues/543) (three
 `fetch_for_writing_compliance` facts red over what `Append`'s expected version means), was already fixed when it
@@ -976,7 +975,7 @@ Test counts keep understating the suites that matter. `AsyncDaemonCompliance` is
 the whole daemon; `FlatTableProjectionCompliance` is eight that demand an upsert generator, a
 migration hook and rebuild teardown.
 
-Being green on all eighty-three is not the same as being feature-complete against Marten. The suites
+Being green on all eighty-four is not the same as being feature-complete against Marten. The suites
 cover what is portable across stores; the deliberate gaps listed in HANDOFF.md are still gaps.
 
 ## Filed follow-ups

@@ -544,7 +544,10 @@ of its tags has no row.
 Landed in fisher#638, matching Marten. An aggregation projection (single or multi stream) with `Version`
 above 1 now writes its documents to a table with the version on the end: `fi_doc_quest_2` for version 2 of a
 projection of `Quest`. Version 1 keeps `fi_doc_quest`. The members of a composite projection take the
-composite's `Version`, so bumping the composite gives every member new progression rows and new tables.
+composite's `Version`, so bumping the composite gives every member new progression rows and new tables. The
+exception, from Fisher 2.1, is a single-stage composite that
+[keeps its unchanged members](/events/projections/composite#keeping-members-that-didn-t-change): its members keep
+their own versions.
 
 In Fisher 1 the new version wrote into the old version's table. An aggregation loaded the document the old
 version had built and applied every event to it again, so a projection that counted events ended up with
