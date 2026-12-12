@@ -12,11 +12,21 @@ equivalent for and never will.
 [CLAUDE.md](CLAUDE.md) has the architecture and the SQLite traps. This document is the compliance
 scoreboard and the things that are true right now but not obvious from either.
 
-**4660 tests green on net10.0 and 4687 on net11.0** — 4576 (net10.0) / 4603 (net11.0) in `Fisher.Tests`, 52 in
-`Fisher.AspNetCore.Tests` and 32 in `Fisher.EntityFrameworkCore.Tests`. 1100 of
-them are shared cross-store compliance tests — 856 event sourcing and 244 document.
-The 27 tests only net11.0 runs are `Fisher.Tests.Unions`: C# 15 union types compile there alone.
+**4668 tests green on net10.0 and 4696 on net11.0** — 4584 (net10.0) / 4612 (net11.0) in `Fisher.Tests`, 52 in
+`Fisher.AspNetCore.Tests` and 32 in `Fisher.EntityFrameworkCore.Tests`. 1102 of
+them are shared cross-store compliance tests — 858 event sourcing and 244 document.
+The 28 tests only net11.0 runs are `Fisher.Tests.Unions` and the union-typed events docs sample
+(`union_event_samples`): C# 15 union types compile there alone.
 On JasperFx **3.23.0** / Weasel **10.0.1**, and the .NET 11 GA (11.0.0) Microsoft packages on net11.0.
+
+## Composite members that didn't change keep their tables (fisher#109, 2.1)
+
+`KeepUnchangedMembers` on a single-stage composite (jasperfx#684, as polecat#1147). Members keep their own versions
+rather than taking the composite's (fisher#638's `OverwriteVersion` is skipped for that case), and the rebuild teardown
+asks `CompositeProjection.MembersToTearDownAsync` which members to clear, leaving a kept member's tables and progression
+rows alone. `CompositeKeepUnchangedMembersCompliance` is enrolled and its excuse is gone; `composite_keep_unchanged_members`
+makes a real bump across two stores over one file, which the suite (it deletes the composite's row) never exercises. A
+multi-stage composite still tears down and replays every member.
 
 ## JasperFx 3.23.0 and Weasel 10.0.1 (2.0.0)
 
@@ -241,7 +251,7 @@ below the mark. Reproduced before the fix: a Version 2 tally read 1 where 4 even
 The pins the 2.0.0-rc.2 publish goes out on, with no Fisher code change. Fisher bundles the 3.15.1 source generator,
 so an application referencing Fisher alone gets the `JFXEVT010`–`JFXEVT017` natural key analyzers (fisher#690).
 3.15.1 ships one new suite, `CompositeKeepUnchangedMembersCompliance` (jasperfx#684), excused in
-`compliance_suite_inventory` until fisher#109 makes rebuild teardown honour `MembersToTearDownAsync`.
+`compliance_suite_inventory` until fisher#109 made rebuild teardown honour `MembersToTearDownAsync` (enrolled in 2.1).
 
 ## Natural keys at parity with Marten 10, and exclusive writes that lock (fisher#679, #688, #689)
 
@@ -1686,9 +1696,9 @@ Three of the seven turned up a real defect or a wrong premise, which is the usef
 
 ## Where we are against the compliance suites
 
-`JasperFx.Events.ComplianceTests` 3.23.0 ships 85 suites; Fisher enrolls **83 of them, 1100 tests**.
-Fisher passes **1100 of them, across all
-83 suites**. Every suite compiles; every one is also subclassed and running. The five that did not
+`JasperFx.Events.ComplianceTests` 3.23.0 ships 85 suites; Fisher enrolls **84 of them, 1102 tests**.
+Fisher passes **1102 of them, across all
+84 suites**. Every suite compiles; every one is also subclassed and running. The five that did not
 pass on the 2.65.0 pin were the upstream ones described at the top of this file, and 2.66.0 closed
 all five.
 
@@ -1857,9 +1867,9 @@ naming.
 **Green on all fifty-nine is not the same as feature-complete.** The suites cover what is portable
 across stores; "Deliberate gaps" below is still the honest list of what Fisher does not do.
 
-### Green — 83 suites, 1100 tests
+### Green — 84 suites, 1102 tests
 
-Event sourcing — 68 suites, 856 tests:
+Event sourcing — 69 suites, 858 tests:
 
 | Suite | Tests |
 |---|---|
@@ -1928,6 +1938,7 @@ Event sourcing — 68 suites, 856 tests:
 | `ActivityCorrelationCompliance` | 4 |
 | `AsyncDaemonCompliance` | 6 |
 | `CompositeProjectionCompliance` | 3 |
+| `CompositeKeepUnchangedMembersCompliance` | 2 |
 | `EventProjectionEnrichmentCompliance` | 3 |
 | `EventProjectionRegistrationCompliance` | 9 |
 | `AutoDiscoveredAggregateCompliance` | 2 |

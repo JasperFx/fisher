@@ -8,10 +8,11 @@ namespace Fisher.Tests.Compliance;
  * Fisher's session pair through FisherComplianceFixture. Marten and Polecat enroll the same way, so
  * these tests cannot drift between the products.
  *
- * Suites were added one at a time as Fisher grew into them, and eighty-three are enrolled from
- * JasperFx.Events.ComplianceTests 3.23.0, which itself ships eighty-five concrete suites. The two left out are
- * excused in compliance_suite_inventory: BackfillCompliance (3.7.0) until the backfill half of fisher#643, and
- * CompositeKeepUnchangedMembersCompliance (3.15.1, jasperfx#684) until fisher#109. MultiDatabaseExplorerCompliance is one file holding two arms.
+ * Suites were added one at a time as Fisher grew into them, and eighty-four are enrolled from
+ * JasperFx.Events.ComplianceTests 3.23.0, which itself ships eighty-five concrete suites. The one left out is
+ * excused in compliance_suite_inventory: BackfillCompliance (3.7.0) until the backfill half of fisher#643.
+ * CompositeKeepUnchangedMembersCompliance (3.15.1, jasperfx#684) was the second until fisher#109.
+ * MultiDatabaseExplorerCompliance is one file holding two arms.
  *
  * Two suites are enrolled and gated off rather than green, each for a reason recorded at the flag on
  * FisherComplianceFixture rather than here: AggregateToLinqOperatorCompliance / AggregateToManyCompliance
@@ -180,6 +181,15 @@ public class event_data_query_compliance
 
 public class composite_projection_compliance
     : CompositeProjectionCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>;
+
+/// <summary>
+///     fisher#109 (jasperfx#684, JasperFx 3.15.1). With <c>KeepUnchangedMembers</c> on, a rebuild of a composite whose
+///     own version was bumped leaves every member that kept its version standing, documents and progression row both:
+///     Fisher's teardown asks <c>CompositeProjection.MembersToTearDownAsync</c> which members to tear down. The suite
+///     simulates the bump by deleting the composite's row; <c>composite_keep_unchanged_members</c> makes a real one.
+/// </summary>
+public class composite_keep_unchanged_members_compliance
+    : CompositeKeepUnchangedMembersCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>;
 
 /*
  * ---------------------------------------------------------------------------------------------

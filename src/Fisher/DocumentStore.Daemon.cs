@@ -358,8 +358,11 @@ public partial class DocumentStore : IEventStore<IDocumentSession, IQuerySession
     async Task IEventStore<IDocumentSession, IQuerySession>.TeardownExistingProjectionStateAsync(
         IEventDatabase database, string subscriptionName, CancellationToken token)
     {
-        var tables = PublishedTableNamesFor(subscriptionName);
         var target = DatabaseFrom(database);
+
+        // fisher#109 (jasperfx#684): asked before any progression row is deleted, because the answer reads them
+        var kept = await KeptCompositeMembersAsync(subscriptionName, database, token).ConfigureAwait(false);
+        var tables = TablesTornDownFor(subscriptionName, kept);
 
         // Outside the resilience pipeline below, so a retried SQLITE_BUSY does not warn twice about
         // one rebuild -- the same reason every other once-per-unit-of-work step sits outside it.
@@ -385,12 +388,25 @@ public partial class DocumentStore : IEventStore<IDocumentSession, IQuerySession
             // overwritten when the replay reached it; the progression write is now guarded on the
             // floor it started from, so a member row left at the old ceiling fails the replay's first
             // batch as out of order.
-            foreach (var name in ProgressionNamesClearedBy(subscriptionName))
+            //
+            // fisher#109: a kept member's row is the position the replay skips it to, so it stays. The
+            // exclusion is by prefix, matching the delete, so no other name's prefix can reach a kept row.
+            var keptNames = kept.Select(x => x.Name).Distinct(StringComparer.Ordinal).ToArray();
+            foreach (var name in ProgressionNamesClearedBy(subscriptionName).Except(keptNames, StringComparer.Ordinal))
             {
                 await using var command = connection.CreateCommand();
                 command.Transaction = transaction;
-                command.CommandText = $"delete from {EventGraph.ProgressionTableName} where name like @name";
+
+                var sql = new System.Text.StringBuilder(
+                    $"delete from {EventGraph.ProgressionTableName} where name like @name");
                 command.Parameters.AddWithValue("@name", name + "%");
+                for (var i = 0; i < keptNames.Length; i++)
+                {
+                    sql.Append($" and name not like @kept{i}");
+                    command.Parameters.AddWithValue($"@kept{i}", keptNames[i] + "%");
+                }
+
+                command.CommandText = sql.ToString();
                 await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
             }
 
@@ -419,6 +435,64 @@ public partial class DocumentStore : IEventStore<IDocumentSession, IQuerySession
         }, token).ConfigureAwait(false);
 
         Diagnostics.DaemonTrace.Record("teardown.done", subscriptionName);
+    }
+
+    /// <summary>
+    ///     fisher#109 (jasperfx#684): the members of the composite named <paramref name="subscriptionName" />
+    ///     that a rebuild leaves standing. Empty unless it is a composite with <c>KeepUnchangedMembers</c> on.
+    ///     Then JasperFx leaves out of <c>MembersToTearDownAsync</c> each member whose own progression row is
+    ///     ahead of the composite's: it kept its version through a bump of the composite's, and the replay
+    ///     skips it up to that row, so its documents and its row have to stay exactly as they are.
+    /// </summary>
+    /// <remarks>
+    ///     Fisher runs a composite under its store-global shard name only, so the composite's own row is the
+    ///     default <c>MembersToTearDownAsync</c> compares against.
+    /// </remarks>
+    private async Task<IReadOnlyList<IProjectionSource<IDocumentSession, IQuerySession>>> KeptCompositeMembersAsync(
+        string subscriptionName, IEventDatabase database, CancellationToken token)
+    {
+        if (!Options.Projections.TryFindProjection(subscriptionName, out var source)
+            || source is not JasperFx.Events.Projections.Composite.CompositeProjection<IDocumentSession, IQuerySession>
+                composite
+            || !composite.KeepUnchangedMembers)
+        {
+            return [];
+        }
+
+        var tornDown = await composite.MembersToTearDownAsync(database, token: token).ConfigureAwait(false);
+        return composite.AllProjections().Except(tornDown).ToList();
+    }
+
+    /// <summary>
+    ///     The tables a rebuild of <paramref name="subscriptionName" /> clears: everything it publishes, less
+    ///     what only its <paramref name="kept" /> members publish (fisher#109).
+    /// </summary>
+    /// <remarks>
+    ///     A composite's <c>PublishedTypes()</c> fans out to every member, kept or not, so a kept member's
+    ///     tables are taken back out of it. A table a torn-down member also publishes is still cleared, and so
+    ///     is one the composite's own options declare for teardown unless a kept member publishes it.
+    /// </remarks>
+    private IReadOnlyList<string> TablesTornDownFor(string subscriptionName,
+        IReadOnlyList<IProjectionSource<IDocumentSession, IQuerySession>> kept)
+    {
+        var tables = PublishedTableNamesFor(subscriptionName);
+        if (kept.Count == 0)
+        {
+            return tables;
+        }
+
+        Options.Projections.TryFindProjection(subscriptionName, out var source);
+        var composite = (JasperFx.Events.Projections.Composite.CompositeProjection<IDocumentSession, IQuerySession>)source!;
+
+        var tornDownTables = composite.AllProjections().Except(kept)
+            .SelectMany(PublishedTableNamesFor)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        var keptTables = kept.SelectMany(PublishedTableNamesFor)
+            .Where(x => !tornDownTables.Contains(x))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        return tables.Where(x => !keptTables.Contains(x)).ToList();
     }
 
     /// <summary>

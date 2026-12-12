@@ -239,6 +239,104 @@ var order = await session.Events.FetchLatest<Order>(orderId);
 The session's correlation id, causation id, user name and headers are copied onto each event that does
 not already carry its own, each gated on its `Enable*` option. See [Event Metadata](/events/metadata).
 
+## Union-typed events {#union-typed-events}
+
+On the `net11.0` build you can append a C# 15 union as an event. Fisher stores it as its **active
+case**. The union is never stored. Each case has its own event type name, and the JSON is the case's
+own, so a reader that does not know about the union reads the events as usual.
+
+<!-- snippet: sample_union_event_types -->
+<a id='snippet-sample_union_event_types'></a>
+```cs
+public record AccountOpened(string Owner);
+public record AmountDeposited(decimal Amount);
+public record AmountWithdrawn(decimal Amount, string Reason);
+
+// One union over the movements an account can make
+public union AccountMovement(AmountDeposited, AmountWithdrawn);
+```
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Documentation/union_event_samples.cs#L14-L21' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_union_event_types' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+Registering the union registers each of its cases as an event type. Registration is optional. A case is
+registered on first append, as any other event type is.
+
+<!-- snippet: sample_union_event_registration -->
+<a id='snippet-sample_union_event_registration'></a>
+```cs
+// Registers AmountDeposited and AmountWithdrawn, each under its own event type name.
+// The union itself is never an event type.
+options.Events.AddEventType<AccountMovement>();
+
+options.Projections.Snapshot<CashAccount>(SnapshotLifecycle.Inline);
+```
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Documentation/union_event_samples.cs#L59-L65' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_union_event_registration' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+Append the union value as you would any other event, with `StartStream` or `Append`:
+
+<!-- snippet: sample_appending_union_events -->
+<a id='snippet-sample_appending_union_events'></a>
+```cs
+await using var session = _store.LightweightSession();
+
+AccountMovement deposit = new AmountDeposited(100m);
+AccountMovement withdrawal = new AmountWithdrawn(30m, "rent");
+
+session.Events.StartStream<CashAccount>(accountId, new AccountOpened("Ann"), deposit, withdrawal);
+await session.SaveChangesAsync();
+
+// Each one was stored as its active case, not as the union
+var events = await session.Events.FetchStreamAsync(accountId);
+// events[1].Data is AmountDeposited, events[2].Data is AmountWithdrawn
+
+// Query a case, not the union
+var rent = await session.Events.QueryEventDataAsync<AmountWithdrawn>(x => x.Reason == "rent");
+```
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Documentation/union_event_samples.cs#L82-L97' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_appending_union_events' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+An aggregate can take the union in a single `Apply`. The source generator splits it into one `Apply` per
+case, so Fisher needs nothing more. A live aggregation, an inline snapshot and an async projection all
+fold it the same way:
+
+<!-- snippet: sample_union_event_aggregate -->
+<a id='snippet-sample_union_event_aggregate'></a>
+```cs
+public partial class CashAccount
+{
+    public Guid Id { get; set; }
+    public string Owner { get; set; } = string.Empty;
+    public decimal Balance { get; set; }
+
+    public static CashAccount Create(AccountOpened opened) => new() { Owner = opened.Owner };
+
+    // One Apply over the union. The source generator splits it into one Apply per case.
+    public void Apply(AccountMovement movement)
+    {
+        Balance += movement switch
+        {
+            AmountDeposited d => d.Amount,
+            AmountWithdrawn w => -w.Amount,
+            _ => 0
+        };
+    }
+}
+```
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Documentation/union_event_samples.cs#L23-L43' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_union_event_aggregate' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+Two things to know:
+
+- **Query a case, not the union.** `QueryEventDataAsync<T>` is constrained to classes, and a union is a
+  struct, so `QueryEventDataAsync<AmountWithdrawn>(...)` is the way to write it. The stored events are the
+  cases anyway.
+- **A default union is refused.** Appending `default(AccountMovement)` has no active case to store, and
+  throws `InvalidOperationException`.
+
+On `net10.0` no type is a union, so none of this applies. For union-typed **document** members, see
+[Union-typed members](/documents/querying/linq/operators#union-typed-members).
+
 ## Cross-tenant appends
 
 ```cs

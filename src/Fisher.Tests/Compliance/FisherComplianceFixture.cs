@@ -560,6 +560,12 @@ public class FisherComplianceFixture : EventStoreComplianceFixture<IDocumentSess
     public override bool SupportsAddingProjectionsToComposites => true;
 
     /// <summary>
+    ///     jasperfx#684, fisher#109: Fisher's rebuild teardown asks <c>CompositeProjection.MembersToTearDownAsync</c>
+    ///     which members to tear down, and leaves a kept member's documents and progression row as they are.
+    /// </summary>
+    public override bool SupportsKeepingUnchangedCompositeMembers => true;
+
+    /// <summary>
     ///     jasperfx#924 — <c>AllProjectionProgress</c> carries each progression row's own
     ///     <c>last_updated</c> as <c>ShardState.LastUpdated</c> (fisher#363).
     /// </summary>
@@ -1255,6 +1261,9 @@ public class FisherComplianceFixture : EventStoreComplianceFixture<IDocumentSess
             /// </remarks>
             public void Add(ProjectionBase projection, int stageNumber)
                 => _composite.Add((IProjectionSource<IDocumentSession, IQuerySession>)projection, stageNumber);
+
+            /// <summary>fisher#109 / jasperfx#684. The upstream member has a throwing default.</summary>
+            public void KeepUnchangedMembers() => _composite.KeepUnchangedMembers = true;
         }
 
         /// <summary>

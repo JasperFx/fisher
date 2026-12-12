@@ -80,6 +80,57 @@ produce, so a surviving row is invisible except where the replay *cannot* recrea
 against an id no event mentions.
 :::
 
+## Keeping members that didn't change {#keeping-members-that-didn-t-change}
+
+By default, bumping a composite's `Version` replays every member, including the ones whose code didn't
+change. Each member takes the composite's version, so each one gets a new progression row and, for an
+aggregation, a new table. On a big composite that means rebuilding a large read model because a small
+one next to it changed.
+
+Turn on `KeepUnchangedMembers` (Fisher 2.1, fisher#109) and each member runs under its own version
+instead. When you deploy a change, bump the composite's version **and** the version of each member you
+changed:
+
+<!-- snippet: sample_fisher_composite_keep_unchanged_members -->
+<a id='snippet-sample_fisher_composite_keep_unchanged_members'></a>
+```cs
+options.Projections.CompositeProjectionFor(CompositeName, composite =>
+{
+    // Bump the composite's version and the version of each member you changed...
+    composite.Version = compositeVersion;
+    composite.Add(new KeptStableTallyProjection());
+    composite.Add(new KeptChangingTallyProjection { Version = changingVersion });
+
+    // ...and the members whose version didn't change keep their documents and their progress
+    composite.KeepUnchangedMembers = keepUnchangedMembers;
+});
+```
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Projections/composite_keep_unchanged_members.cs#L45-L56' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_fisher_composite_keep_unchanged_members' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+The composite then replays from the start:
+
+- A member you changed has a new version, so it starts from nothing, in a document table of its own.
+- A member whose version didn't change still has its progression row. It skips the replay up to that
+  row, and its documents stay exactly as they are. Once the replay passes that row, it is an ordinary
+  member again.
+
+A rebuild right after a bump works the same way: the teardown asks JasperFx's
+`CompositeProjection.MembersToTearDownAsync` which members to clear, and leaves each kept member's
+documents and progression row alone. A rebuild with no bump is a repair, so it still rebuilds every
+member. To force a member to rebuild, bump its version.
+
+Two limits:
+
+- **One stage only.** A member in a later stage reads what the earlier stages produce as they replay,
+  and a kept member wouldn't produce anything. A composite with more than one stage replays and tears
+  down every member, its members take the composite's version as before, and the daemon logs a warning
+  saying so.
+- **No member may enrich itself from another member's stored documents.** A kept member's documents
+  are already at their latest state while the changed members replay, so an enrichment that reads them
+  would read the future. Turning the setting on is your statement that no member does this. Fisher
+  cannot check it, and getting it wrong gives a wrong read model, not an error.
+
 ## Document mappings
 
 A document a bare `IProjection` stores still needs a registered mapping, since Fisher only creates

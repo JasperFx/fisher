@@ -847,26 +847,33 @@ public class EventStoreOptions : IEventStoreInstrumentation
     public string? DatabaseSchemaName { get; set; }
 
     /// <summary>
-    ///     Enable tracking of correlation id metadata on events. Off by default (fisher#682): each flag adds a
-    ///     column to <c>fi_events</c> and a value to every append. See <see cref="EnableAllEventMetadata" />.
+    ///     Write and read correlation id metadata on events. Off by default (fisher#682): when on, every append
+    ///     writes a value to the <c>correlation_id</c> column and event reads populate it. The column itself always
+    ///     exists, whatever this flag says (fisher#664), so changing the flag between runs needs no
+    ///     schema change. See <see cref="EnableAllEventMetadata" />.
     /// </summary>
     public bool EnableCorrelationId { get; set; }
 
     /// <summary>
-    ///     Enable tracking of causation id metadata on events. Off by default (fisher#682): each flag adds a
-    ///     column to <c>fi_events</c> and a value to every append. See <see cref="EnableAllEventMetadata" />.
+    ///     Write and read causation id metadata on events. Off by default (fisher#682): when on, every append
+    ///     writes a value to the <c>causation_id</c> column and event reads populate it. The column itself always
+    ///     exists, whatever this flag says (fisher#664), so changing the flag between runs needs no
+    ///     schema change. See <see cref="EnableAllEventMetadata" />.
     /// </summary>
     public bool EnableCausationId { get; set; }
 
     /// <summary>
-    ///     Enable tracking of custom headers metadata on events. Off by default (fisher#682): each flag adds a
-    ///     column to <c>fi_events</c> and a value to every append. See <see cref="EnableAllEventMetadata" />.
+    ///     Write and read custom headers metadata on events. Off by default (fisher#682): when on, every append
+    ///     writes a value to the <c>headers</c> column and event reads populate it. The column itself always
+    ///     exists, whatever this flag says (fisher#664), so changing the flag between runs needs no
+    ///     schema change. See <see cref="EnableAllEventMetadata" />.
     /// </summary>
     public bool EnableHeaders { get; set; }
 
     /// <summary>
-    ///     Enable tracking of the user / last-modified-by metadata on events, persisted to the
-    ///     <c>user_name</c> column. Off by default (fisher#682). See <see cref="EnableAllEventMetadata" />.
+    ///     Write and read the user / last-modified-by metadata on events, persisted to the
+    ///     <c>user_name</c> column. Off by default (fisher#682). The column always exists, whatever this flag
+    ///     says (fisher#664). See <see cref="EnableAllEventMetadata" />.
     /// </summary>
     public bool EnableUserName { get; set; }
 
@@ -875,9 +882,10 @@ public class EventStoreOptions : IEventStoreInstrumentation
     ///     <see cref="EnableCausationId" />, <see cref="EnableHeaders" /> and
     ///     <see cref="EnableUserName" />. That includes the user name, so the session's
     ///     <c>LastModifiedBy</c> is stored on every appended event. The same set as Marten's
-    ///     <c>Events.MetadataConfig.EnableAll()</c>. Each flag adds a column to <c>fi_events</c>,
-    ///     so call this before the tables are created. All four are off by default (fisher#682, following
-    ///     marten#6144): they cost every append. Turn them on for CritterWatch, whose event query filters on
+    ///     <c>Events.MetadataConfig.EnableAll()</c>. The four columns on <c>fi_events</c> are always
+    ///     created (fisher#664); the flags decide only whether Fisher writes and reads them, so this can be
+    ///     called before or after the tables exist. All four are off by default (fisher#682, following
+    ///     marten#6144): writing them costs every append. Turn them on for CritterWatch, whose event query filters on
     ///     correlation id, causation id and user name, and for tracing a Wolverine conversation to the
     ///     events it appended.
     /// </summary>

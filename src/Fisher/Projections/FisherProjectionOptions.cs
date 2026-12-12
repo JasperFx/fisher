@@ -211,9 +211,17 @@ public class FisherProjectionOptions : ProjectionGraph<IProjection, IDocumentSes
         // fisher#638, as Marten does (ProjectionOptions.CompositeProjectionFor). A member keeps no
         // version of its own: bumping the composite has to give every member a new progression row and,
         // for an aggregation, a new table, or the new version writes into the old version's state.
-        foreach (var child in composite.AllProjections().OfType<ProjectionBase>())
+        //
+        // fisher#109 (jasperfx#684), as Polecat (polecat#1147): except with KeepUnchangedMembers on a
+        // single-stage composite. Then each member runs under its own version, and a member is kept across a
+        // bump of the composite by keeping its version, which it couldn't do if it took the composite's. You
+        // bump the members you changed as well as the composite.
+        if (!composite.MembersKeepTheirOwnVersions)
         {
-            child.OverwriteVersion(composite.Version);
+            foreach (var child in composite.AllProjections().OfType<ProjectionBase>())
+            {
+                child.OverwriteVersion(composite.Version);
+            }
         }
 
         foreach (var child in composite.AllProjections().OfType<ProjectionBase>())
@@ -502,7 +510,14 @@ public class FisherProjectionOptions : ProjectionGraph<IProjection, IDocumentSes
             if (composite.Lifecycle != ProjectionLifecycle.Async || composite.Version <= 1) continue;
             if (!composite.Options.StartsFromPriorVersionMark) continue;
 
-            var aggregates = AggregatesIn(composite).Select(x => x.AggregateType.FullNameInCode()).ToArray();
+            // A member normally carries the composite's version, so every aggregate member writes to a new table.
+            // With KeepUnchangedMembers (fisher#109) a member keeps its own version, and one still at version 1
+            // keeps its table and its progress, so only the members above version 1 can be the new, empty ones.
+            var aggregates = AggregatesIn(composite)
+                .Where(x => x.Version > 1)
+                .Select(x => x.AggregateType.FullNameInCode())
+                .Distinct()
+                .ToArray();
             if (aggregates.Length == 0) continue;
 
             messages.Add(PriorVersionMarkMessage(

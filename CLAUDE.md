@@ -1189,6 +1189,15 @@ the next reader does not have to rediscover it.
   produce, so a surviving row is invisible except where the replay *cannot* recreate it —
   `composite_member_teardown` plants one against an id no event mentions. Same discipline the
   flat-table (`IPublishesTables`) and EF Core teardowns each had to learn.
+- **`KeepUnchangedMembers` (fisher#109, jasperfx#684, as polecat#1147) has two halves in Fisher.**
+  `CompositeProjectionFor` skips fisher#638's `OverwriteVersion` for a single-stage composite with the
+  setting on (`FisherCompositeProjection.MembersKeepTheirOwnVersions`), because a member can only be
+  kept across a bump by keeping its own version. And the rebuild teardown asks
+  `CompositeProjection.MembersToTearDownAsync` **before deleting any progression row** (the answer reads
+  them), then leaves each kept member's tables and rows alone. The progression delete is a `like` on a
+  name prefix, so it also excludes the kept members' prefixes. `CompositeKeepUnchangedMembersCompliance`
+  simulates a bump by deleting the composite's row, which never exercises the version half;
+  `composite_keep_unchanged_members` makes a real bump across two stores over one file.
 
 ### Subscriptions
 

@@ -37,6 +37,14 @@ public class FisherCompositeProjection : CompositeProjection<IDocumentSession, I
     }
 
     /// <summary>
+    ///     fisher#109 (jasperfx#684): <c>KeepUnchangedMembers</c> is on and this composite has the single stage it
+    ///     needs, so each member keeps its own version. A multi-stage composite replays every member whatever the
+    ///     setting, and its members take its version as before (fisher#638).
+    /// </summary>
+    internal bool MembersKeepTheirOwnVersions =>
+        KeepUnchangedMembers && Stages.Count(x => x.Projections.Count > 0) <= 1;
+
+    /// <summary>
     ///     What this composite writes: every stage member's published types, plus the composite's own.
     /// </summary>
     /// <remarks>

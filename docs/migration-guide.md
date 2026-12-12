@@ -544,7 +544,10 @@ of its tags has no row.
 Landed in fisher#638, matching Marten. An aggregation projection (single or multi stream) with `Version`
 above 1 now writes its documents to a table with the version on the end: `fi_doc_quest_2` for version 2 of a
 projection of `Quest`. Version 1 keeps `fi_doc_quest`. The members of a composite projection take the
-composite's `Version`, so bumping the composite gives every member new progression rows and new tables.
+composite's `Version`, so bumping the composite gives every member new progression rows and new tables. The
+exception, from Fisher 2.1, is a single-stage composite that
+[keeps its unchanged members](/events/projections/composite#keeping-members-that-didn-t-change): its members keep
+their own versions.
 
 In Fisher 1 the new version wrote into the old version's table. An aggregation loaded the document the old
 version had built and applied every event to it again, so a projection that counted events ended up with
@@ -723,9 +726,24 @@ See [optimistic concurrency](/events/appending#optimistic-concurrency). No table
 
 ### Union-typed properties and events (`net11.0` only)
 
-Landed in 2.0.0-alpha.1 (fisher#466 via #536): LINQ over C# union-typed members through `json_extract` / `json_type`, with a type test and case access, and clear refusals for the shapes SQLite cannot answer. Unions are a C# 15 /
-.NET 11 language feature, so this is available on the `net11.0` build only. It adds a capability and
-changes nothing for an application that does not use unions.
+Landed in 2.0.0-alpha.1 (fisher#466 via #536). Unions are a C# 15 / .NET 11 language feature, so this is
+available on the `net11.0` build only. Fisher supports union-typed events and union-typed document members:
+
+- **Events:** a union-typed event is unwrapped to its active case when it is appended. The case is stored
+  under its own event type name, with its own JSON. Registering the union with `Events.AddEventType` registers
+  each case. An aggregate can take the union in one `Apply(TUnion)`, which the source generator splits per
+  case. Query a case with `QueryEventDataAsync<TCase>`, not the union. A default union is refused. See
+  [Union-typed events](/events/appending#union-typed-events).
+- **LINQ over a union-typed document member** goes through the union's `Value`, with `json_extract` /
+  `json_type` underneath. Fisher translates a type test (`x.Payment.Value is Card`), case access
+  (`((Card)x.Payment.Value).Last4`, `(int)x.Code.Value`) and null tests. The compiler refuses a union pattern
+  in an expression tree, which is why the query reaches through `Value`.
+- Fisher refuses with `BadLinqExpressionException`, rather than guessing, the shapes SQLite cannot answer:
+  a type that is no case, cases the stored JSON cannot tell apart, a nested union, and a union compared,
+  ordered or grouped as a whole. See [Union-typed members](/documents/querying/linq/operators#union-typed-members).
+
+On `net10.0` no type is a union, so none of this applies, and nothing changes for an application that does
+not use unions.
 
 ### Hosting: `AddFisher(name)` and .NET Aspire
 

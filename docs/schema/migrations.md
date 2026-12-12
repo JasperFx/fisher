@@ -132,11 +132,16 @@ may hold data is a migration rather than a configuration flag.
 ## Changing tenancy or event options
 
 ::: danger
-`Events.TenancyStyle`, `MultiTenanted()` and the four `Events.Enable*` flags are **schema decisions**.
-They change columns and, for tenancy, the **primary key** — so set them before the tables are created.
+`Events.TenancyStyle` and `MultiTenanted()` are **schema decisions**. They change columns and the
+**primary key**, so set them before the tables are created.
 
 Changing tenancy on a store that already holds data is a data migration, not a configuration change.
 :::
+
+The four event metadata flags (`Events.EnableCorrelationId`, `EnableCausationId`, `EnableHeaders` and
+`EnableUserName`) are not schema decisions. Since fisher#664 their `fi_events` columns are created whatever
+the flags say. The flags decide only whether Fisher writes and reads those columns, so you can turn them on
+or off between deployments without a schema migration.
 
 ## Production migrations
 
