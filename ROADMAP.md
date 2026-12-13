@@ -3,17 +3,19 @@
 Where Fisher is, what comes next, and why in this order. See [CLAUDE.md](CLAUDE.md) for
 architecture and the SQLite-specific decisions.
 
-Status: **two open issues, both for 2.1.** 2.1 on main adds `KeepUnchangedMembers` for composite projections
-([#109](https://github.com/JasperFx/fisher/issues/109)) and documents union-typed events
-([#752](https://github.com/JasperFx/fisher/issues/752)). 2.0.0 is the GA release, on JasperFx 3.23.0 and Weasel 10.0.1. It fixes
+Status: **one open issue, for 2.1.** 2.1 on main adds `KeepUnchangedMembers` for composite projections
+([#109](https://github.com/JasperFx/fisher/issues/109)), documents union-typed events
+([#752](https://github.com/JasperFx/fisher/issues/752)) and turns runtime-async back on for the `net11.0` assemblies
+([#727](https://github.com/JasperFx/fisher/issues/727)): the `ready-to-run` lane publishes Fisher, Fisher.AspNetCore and
+Fisher.EntityFrameworkCore with `PublishReadyToRun=true` and runs them, so the default no longer waits for a crossgen2
+fix, and `-p:FisherRuntimeAsync=false` opts out. 2.0.0 is the GA release, on JasperFx 3.23.0 and Weasel 10.0.1. It fixes
 `Insert()` of an id that is already stored, which now throws `DocumentAlreadyExistsException` as Marten and Polecat do
 rather than SQLite's `UNIQUE constraint failed` ([#751](https://github.com/JasperFx/fisher/issues/751)), and Weasel
 10.0.1's weasel#928 rebuilds a table to add a column with a non-constant default, so `CreatedAt` metadata can be turned
-on for a document type whose table already holds rows. Since 2.0.0-rc.5, main compiles the
-`net11.0` assemblies without runtime-async unless a build opts in with `-p:FisherRuntimeAsync=true`, matching JasperFx
-and Marten: crossgen2 (ReadyToRun) crashes on some runtime-async code
-([dotnet/runtime#137734](https://github.com/dotnet/runtime/issues/137734)), and
-[#727](https://github.com/JasperFx/fisher/issues/727) re-evaluates the default once that is fixed. 2.0.0-rc.5 was the
+on for a document type whose table already holds rows. From 2.0.0-rc.6 through 2.0.0, the
+`net11.0` assemblies were compiled without runtime-async unless a build opted in with `-p:FisherRuntimeAsync=true`,
+matching JasperFx and Marten, because crossgen2 (ReadyToRun) crashed on some runtime-async code
+([dotnet/runtime#137734](https://github.com/dotnet/runtime/issues/137734)). 2.0.0-rc.5 was the
 release candidate, on JasperFx 3.21.1. It brings full DCB
 parity with Marten 10 (tag rules, `[DcbTag]`, `HasTag` LINQ, `IdentityFromTag`, tag type discovery; [#716](https://github.com/JasperFx/fisher/issues/716),
 [#721](https://github.com/JasperFx/fisher/issues/721)), error reference links ([#719](https://github.com/JasperFx/fisher/issues/719)), nullable-key cursor paging
@@ -486,11 +488,7 @@ now registers the projection-lag health check JasperFx 3.22.0 shares with Marten
      holds this region to the real set at release prep (fisher#265). What a release FINISHED belongs
      in the Status block too — just outside these markers. -->
 
-What is left is two items, both for 2.1.
-
-[#727](https://github.com/JasperFx/fisher/issues/727): turn runtime-async back on for the `net11.0` assemblies once a
-.NET 11 servicing release fixes the crossgen2 crash (dotnet/runtime#137734), together with JasperFx, Marten, Polecat and
-Wolverine rather than in Fisher alone.
+What is left is one item, for 2.1.
 
 [#643](https://github.com/JasperFx/fisher/issues/643): the projection backfill seam JasperFx 3.7.0 added to
 `IEventStore`. The event-range marks and the stored-event rewrite are done. The backfill itself is deferred: Jeremy is
@@ -501,8 +499,9 @@ Marten and Polecat.
 
 Done on main for 2.1: [#109](https://github.com/JasperFx/fisher/issues/109) (composite members that didn't change keep
 their tables, `CompositeKeepUnchangedMembersCompliance` enrolled), [#750](https://github.com/JasperFx/fisher/issues/750)
-(the event metadata flags' XML docs) and [#752](https://github.com/JasperFx/fisher/issues/752) (union-typed events
-documented).
+(the event metadata flags' XML docs), [#752](https://github.com/JasperFx/fisher/issues/752) (union-typed events
+documented) and [#727](https://github.com/JasperFx/fisher/issues/727) (runtime-async on again for `net11.0`, held there by
+the `ready-to-run` lane, `smoke/ready-to-run-consumer`, rather than by a fix to dotnet/runtime#137734).
 
 The release train's one follow-up, [#543](https://github.com/JasperFx/fisher/issues/543) (three
 `fetch_for_writing_compliance` facts red over what `Append`'s expected version means), was already fixed when it

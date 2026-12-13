@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!--
+      fisher#727. ReadyToRun smoke for runtime-async, the same check Wolverine added under GH-6393 (wolverine#6468)
+      and Polecat under polecat#1189.
+
+      Fisher's net11.0 assemblies are compiled with the C# runtime-async feature (FisherRuntimeAsync in the
+      repository's Directory.Build.props). It was off for 2.0 because crossgen2 crashed on some runtime-async code
+      during PublishReadyToRun (dotnet/runtime#137734, jasperfx#1338, marten#6222). The `ready-to-run` job in
+      .github/workflows/fisher.yml publishes this project for net11.0 with PublishReadyToRun=true, so a crossgen2
+      failure on Fisher, Fisher.AspNetCore or Fisher.EntityFrameworkCore fails the publish. Then it runs the binary
+      with expect-ready-to-run, which asserts they really are ReadyToRun images with runtime-async methods in them,
+      and drives documents, LINQ and events against a SQLite file.
+
+      A project reference, like smoke/aot-consumer: the question is Fisher's code, not its packaging. Not in
+      fisher.slnx, for the same reason as the AOT smoke: a ReadyToRun publish is slow, and only the job needs it.
+    -->
+    <PropertyGroup>
+        <OutputType>Exe</OutputType>
+        <TargetFramework>net11.0</TargetFramework>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+        <InvariantGlobalization>true</InvariantGlobalization>
+    </PropertyGroup>
+
+    <!-- Mirrors the repository's Directory.Build.props, which this project does not import: the smoke asserts
+         runtime-async methods only when the build put them there -->
+    <PropertyGroup Condition="'$(FisherRuntimeAsync)' != 'false'">
+        <DefineConstants>$(DefineConstants);FISHER_RUNTIME_ASYNC</DefineConstants>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="../../src/Fisher/Fisher.csproj" />
+        <ProjectReference Include="../../src/Fisher.AspNetCore/Fisher.AspNetCore.csproj" />
+        <ProjectReference Include="../../src/Fisher.EntityFrameworkCore/Fisher.EntityFrameworkCore.csproj" />
+        <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="11.0.0" />
+        <!-- A project reference does not carry the analyzer the Fisher package bundles, so the generator is
+             referenced here as an application referencing JasperFx directly would. Kept in step with
+             Directory.Packages.props by hand. -->
+        <PackageReference Include="JasperFx.Events.SourceGenerator" Version="3.23.0" PrivateAssets="all" />
+    </ItemGroup>
+
+</Project>

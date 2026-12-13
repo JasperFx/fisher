@@ -25,20 +25,20 @@
 
     <!--
       Runtime-async (fisher#550; mirrors JasperFx's JasperFxRuntimeAsync, Marten's MartenRuntimeAsync and Wolverine's
-      WolverineRuntimeAsync). Off by default for the .NET 11 release: crossgen2 (ReadyToRun) crashes on some runtime-async
-      code (https://github.com/dotnet/runtime/issues/137734), which is why JasperFx (jasperfx#1338) and Marten
-      (marten#6222) already turned their own defaults off. A net11.0 app that references Fisher and publishes with
-      PublishReadyToRun=true must not trip over Fisher's assemblies. The default is re-evaluated, together with the rest
-      of the Critter Stack, in https://github.com/JasperFx/fisher/issues/727 once a .NET 11 servicing release fixes
-      crossgen2.
+      WolverineRuntimeAsync). ON by default for net11.0 since 2.1 (fisher#727). It was off for the 2.0 release because
+      crossgen2 (ReadyToRun) crashed on some runtime-async code (https://github.com/dotnet/runtime/issues/137734,
+      jasperfx#1338, marten#6222). Each store now decides on its own ReadyToRun result: Fisher's assemblies publish with
+      PublishReadyToRun=true and run, and the `ready-to-run` job in .github/workflows/fisher.yml
+      (smoke/ready-to-run-consumer) checks that on every change, so a crossgen2 that rejects one of them fails CI rather
+      than a consumer's publish.
 
-      Opt in with -p:FisherRuntimeAsync=true to compile the net11.0 assemblies with the C# compiler's runtime-async
-      feature; it also defines FISHER_RUNTIME_ASYNC, which runtime_async_defaults reads. net11.0 only: on net10.0 the
-      compiler refuses it (SYSLIB5007) and the runtime will not load it. Needs the .NET 11 SDK's compiler. Changing it
-      does not trigger a recompile, so build into a separate artifacts path (or clean bin/ and obj/) when you compare the
-      two. Fisher generates no code at runtime through JasperFx's GenerationRules, so this switch is the whole of it.
+      Opt out with -p:FisherRuntimeAsync=false to compile the net11.0 assemblies as state machines, as net10.0 is. When
+      on, it also defines FISHER_RUNTIME_ASYNC, which runtime_async_defaults reads. net11.0 only: on net10.0 the compiler
+      refuses it (SYSLIB5007) and the runtime will not load it. Needs the .NET 11 SDK's compiler. Changing it does not
+      trigger a recompile, so build into a separate artifacts path (or clean bin/ and obj/) when you compare the two.
+      Fisher generates no code at runtime through JasperFx's GenerationRules, so this switch is the whole of it.
     -->
-    <PropertyGroup Condition="'$(FisherRuntimeAsync)' == 'true' And '$(TargetFramework)' == 'net11.0'">
+    <PropertyGroup Condition="'$(FisherRuntimeAsync)' != 'false' And '$(TargetFramework)' == 'net11.0'">
         <Features>$(Features);runtime-async=on</Features>
         <DefineConstants>$(DefineConstants);FISHER_RUNTIME_ASYNC</DefineConstants>
     </PropertyGroup>

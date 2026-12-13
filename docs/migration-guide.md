@@ -9,9 +9,9 @@ connection string. This page is about the parts that do not.
 Fisher 2.0 is Fisher's part of the Critter Stack's .NET 11 release, beside JasperFx 3, Weasel 10, Marten 10,
 Polecat 6 and Wolverine 7.
 
-- **Targets `net10.0` and `net11.0`.** `net9.0` is dropped. The `net11.0` build uses the .NET 11 GA packages. Fisher's
-  own assemblies are not compiled with runtime-async for now, so that ReadyToRun publishing works (see
-  [below](#runtime-async-on-net11-0)).
+- **Targets `net10.0` and `net11.0`.** `net9.0` is dropped. The `net11.0` build uses the .NET 11 GA packages. Fisher
+  2.0's own assemblies are not compiled with runtime-async, so that ReadyToRun publishing works; 2.1 turns it back on
+  (see [below](#runtime-async-on-net11-0)).
   <!-- Jeremy to review -->
 - **Dependencies:** JasperFx 3.23.0, Weasel.Sqlite and Weasel.Storage 10.0.1, and on `net11.0`
   `Microsoft.Data.Sqlite` 11.0.0. The new `Fisher.Aspire.Hosting` package is the AppHost side of
@@ -432,20 +432,35 @@ which is why the old "stay on MTP 1.x" note is gone).
 
 ### Runtime-async on `net11.0` {#runtime-async-on-net11-0}
 
-The `net11.0` packages of Fisher are **not** compiled with the C# compiler's **runtime-async** feature. The 2.0
-prereleases from 2.0.0-alpha.2 through 2.0.0-rc.5 were (fisher#550), but crossgen2 (ReadyToRun) crashes on some
-runtime-async code ([dotnet/runtime#137734](https://github.com/dotnet/runtime/issues/137734)), so a `net11.0`
-application that publishes with `PublishReadyToRun=true` could fail on them. JasperFx
-([jasperfx#1338](https://github.com/JasperFx/jasperfx/issues/1338)) and Marten
-([marten#6222](https://github.com/JasperFx/marten/issues/6222)) turned their own runtime-async builds off for the same
-reason. Fisher's async methods therefore run as compiler-built state machines on `net11.0`, as they do on `net10.0`.
-The default is re-evaluated, together with the rest of the Critter Stack, once a .NET 11 servicing release fixes
-crossgen2 ([#727](https://github.com/JasperFx/fisher/issues/727)).
+**From 2.1**, the `net11.0` packages of Fisher are compiled with the C# compiler's **runtime-async** feature, so
+Fisher's async methods run as runtime-async methods on .NET 11 instead of compiler-built state machines. Nothing
+changes on `net10.0`, and nothing in Fisher's API depends on it either way.
 
-There is nothing to migrate and no table or column is involved. To build Fisher from source with runtime-async, pass
-`-p:FisherRuntimeAsync=true` and clean `bin/` and `obj/` first, since changing the switch does not trigger a recompile.
-It only affects the `net11.0` build, because the .NET 10 runtime cannot load runtime-async code. The setting governs
-only the assemblies it compiles; your own projects decide for themselves.
+**Fisher 2.0** shipped without it. The 2.0 prereleases from 2.0.0-alpha.2 through 2.0.0-rc.5 had it (fisher#550), but
+crossgen2 (ReadyToRun) crashed on some runtime-async code
+([dotnet/runtime#137734](https://github.com/dotnet/runtime/issues/137734)), so JasperFx
+([jasperfx#1338](https://github.com/JasperFx/jasperfx/issues/1338)), Marten
+([marten#6222](https://github.com/JasperFx/marten/issues/6222)) and Fisher turned it off for the .NET 11 release. For
+2.1 each store decides on its own ReadyToRun result ([#727](https://github.com/JasperFx/fisher/issues/727)): a
+`net11.0` application referencing Fisher, Fisher.AspNetCore and Fisher.EntityFrameworkCore publishes with
+`PublishReadyToRun=true`, crossgen2 compiles every one of them, and the application runs. Fisher's CI publishes that
+application on every change (the `ready-to-run` job), so a crossgen2 that rejects a Fisher assembly fails Fisher's
+build rather than yours.
+
+If a future SDK's crossgen2 does reject one, your publish fails with an error that names a method in it. Leave that
+one assembly out of ReadyToRun compilation; it is still JIT compiled at runtime and works as before:
+
+```xml
+<ItemGroup>
+  <!-- Leave one assembly out of ReadyToRun if crossgen2 fails on it -->
+  <PublishReadyToRunExclude Include="Fisher.dll" />
+</ItemGroup>
+```
+
+There is nothing to migrate and no table or column is involved. To build Fisher from source without runtime-async,
+pass `-p:FisherRuntimeAsync=false` and clean `bin/` and `obj/` first, since changing the switch does not trigger a
+recompile. It only affects the `net11.0` build, because the .NET 10 runtime cannot load runtime-async code. The
+setting governs only the assemblies it compiles; your own projects decide for themselves.
 
 ### JasperFx 3 and Weasel 10
 
