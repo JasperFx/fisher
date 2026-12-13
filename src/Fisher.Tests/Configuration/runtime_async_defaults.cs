@@ -4,10 +4,11 @@ using System.Runtime.CompilerServices;
 namespace Fisher.Tests.Configuration;
 
 /// <summary>
-///     fisher#550: Fisher's net11.0 assemblies compile with runtime-async only when a build opts in with
-///     <c>-p:FisherRuntimeAsync=true</c> (Directory.Build.props), which also defines <c>FISHER_RUNTIME_ASYNC</c>. It is
-///     off by default for the .NET 11 release because crossgen2 (ReadyToRun) crashes on some runtime-async code
-///     (dotnet/runtime#137734, jasperfx#1338); fisher#727 re-evaluates the default. The net10.0 assemblies never can,
+///     fisher#550: Fisher's net11.0 assemblies compile with runtime-async unless a build opts out with
+///     <c>-p:FisherRuntimeAsync=false</c> (Directory.Build.props); when on, it also defines <c>FISHER_RUNTIME_ASYNC</c>.
+///     It was off for the 2.0 release because crossgen2 (ReadyToRun) crashed on some runtime-async code
+///     (dotnet/runtime#137734, jasperfx#1338), and came back on in 2.1 once a ReadyToRun publish of Fisher passed
+///     (fisher#727, smoke/ready-to-run-consumer). The net10.0 assemblies never can,
 ///     because that runtime will not load runtime-async code. Modelled on Marten's <c>runtime_async_defaults_5886</c>
 ///     and Wolverine's <c>runtime_async_defaults_5150</c>.
 /// </summary>
@@ -23,7 +24,7 @@ public class runtime_async_defaults
     private const MethodImplAttributes AsyncFlag = (MethodImplAttributes)0x2000;
 
     [Fact]
-    public void fisher_is_compiled_with_runtime_async_only_when_opted_in_on_net11()
+    public void fisher_is_compiled_with_runtime_async_on_net11_unless_opted_out()
     {
         var types = typeof(DocumentStore).Assembly.GetTypes();
 

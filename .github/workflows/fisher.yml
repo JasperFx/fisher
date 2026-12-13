@@ -246,3 +246,31 @@ jobs:
             exit 1
           }
           ./artifacts/aot/AotConsumer
+
+  # fisher#727. ReadyToRun with runtime-async, the same check Wolverine added under GH-6393 (wolverine#6468) and
+  # Polecat under polecat#1189. A PublishReadyToRun=true publish of a net11.0 app runs crossgen2 over every Fisher
+  # assembly, which is where runtime-async code failed before (dotnet/runtime#137734, jasperfx#1338, marten#6222),
+  # so the publish fails the moment crossgen2 rejects one. Then the binary asserts Fisher, Fisher.AspNetCore and
+  # Fisher.EntityFrameworkCore really are ReadyToRun images with runtime-async methods in them, and drives
+  # documents, LINQ and events against a SQLite file. Its own job: a ReadyToRun publish is minutes of CPU nothing
+  # else here needs.
+  ready-to-run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+
+      - name: A ReadyToRun publish with runtime-async works
+        run: |
+          dotnet publish smoke/ready-to-run-consumer -c Release --use-current-runtime --self-contained false \
+            -p:PublishReadyToRun=true -o ./artifacts/ready-to-run
+          ./artifacts/ready-to-run/ReadyToRunConsumer expect-ready-to-run
