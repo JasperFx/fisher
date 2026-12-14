@@ -160,6 +160,38 @@ transaction would deadlock against your own write lock, so a missing table throw
 Apply the schema before enlisting.
 :::
 
+## Where the DDL goes
+
+Every statement Fisher applies, whether from an explicit apply or on first use, is written to the database's
+Weasel `IMigrationLogger`. By default that is Weasel's `DefaultMigrationLogger` over the console.
+`StoreOptions.MigrationLogger` sets it for every database the store manages, as Marten's `StoreOptions` does.
+Under database-per-tenant that includes the database of a tenant that first appears at runtime:
+
+<!-- snippet: sample_fisher_store_level_migration_logger -->
+<a id='snippet-sample_fisher_store_level_migration_logger'></a>
+```cs
+await using var store = DocumentStore.For(options =>
+{
+    options.MultiTenantedDatabasesInDirectory(directory);
+
+    // Every database this store builds writes its migration DDL here, including the database of a
+    // tenant that first appears at runtime
+    options.MigrationLogger = new DefaultMigrationLogger(ddl);
+});
+```
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Schema/store_level_migration_logger.cs#L111-L122' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_fisher_store_level_migration_logger' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+A database's own `MigrationLogger` can still be replaced afterwards, for that database only.
+
+::: warning A logger that swallows failures
+Weasel rethrows a failed statement only for a `DefaultMigrationLogger`. Any other logger gets `OnFailure`, and if
+that returns, an explicit apply carries on. Fisher keeps that for an explicit apply, but it does not then
+treat the schema as known to exist. On first use a failed statement always throws, with the database's own
+error, after the logger has seen it. A table that was never created is never remembered as created, and the
+next use tries again.
+:::
+
 ## Multi-tenancy
 
 Under [database-per-tenant](/configuration/multitenancy#database-per-tenant), migration is per

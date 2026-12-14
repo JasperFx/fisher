@@ -275,7 +275,8 @@ internal class HiloSequence : HiloSequenceBase
             .ConfigureAwait(false);
 
         await new SqliteMigrator()
-            .ApplyAllAsync(conn, migration, AutoCreate.CreateOrUpdate, _migrationLoggerSource.MigrationLogger, ct)
+            .ApplyAllAsync(conn, migration, AutoCreate.CreateOrUpdate,
+                FirstUseMigrationLogger.For(_migrationLoggerSource.MigrationLogger), ct)
             .ConfigureAwait(false);
 
         _tableEnsured = true;
@@ -299,7 +300,8 @@ internal class HiloSequence : HiloSequenceBase
             .GetAwaiter().GetResult();
 
         new SqliteMigrator()
-            .ApplyAllAsync(conn, migration, AutoCreate.CreateOrUpdate, _migrationLoggerSource.MigrationLogger)
+            .ApplyAllAsync(conn, migration, AutoCreate.CreateOrUpdate,
+                FirstUseMigrationLogger.For(_migrationLoggerSource.MigrationLogger))
             .GetAwaiter().GetResult();
 #pragma warning restore VSTHRD002
 

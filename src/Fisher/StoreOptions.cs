@@ -546,6 +546,41 @@ public class StoreOptions
     public void Logger(IFisherLogger logger)
         => _logger = logger ?? throw new ArgumentNullException(nameof(logger));
 
+    private Weasel.Core.Migrations.IMigrationLogger _migrationLogger =
+        new Weasel.Core.Migrations.DefaultMigrationLogger();
+
+    /// <summary>
+    ///     Where every database this store manages writes its migration DDL, tenant databases included
+    ///     (fisher#757). Defaults to Weasel's <see cref="Weasel.Core.Migrations.DefaultMigrationLogger" />
+    ///     over the console.
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         Marten's <c>StoreOptions</c> is the migration logger for every database it builds; this is
+    ///         the same reach. It is a property holding a logger rather than <c>StoreOptions</c>
+    ///         implementing the interface, because every Weasel provider checks for
+    ///         <c>DefaultMigrationLogger</c> to decide whether a failed statement rethrows, and the
+    ///         default has to stay that type so failure semantics do not change.
+    ///     </para>
+    ///     <para>
+    ///         <b>Read when a database is built.</b> Every database the store starts with takes it then, and
+    ///         so does a tenant database that appears at runtime, which is the one an application cannot
+    ///         reach any other way. Setting a database's own <c>MigrationLogger</c> afterwards still
+    ///         replaces it for that database only.
+    ///     </para>
+    ///     <para>
+    ///         A logger whose <c>OnFailure</c> does not throw is honoured by an explicit apply, as Weasel
+    ///         defines it, but not by the schema Fisher creates on first use: there a failed statement
+    ///         still throws after the logger has seen it (fisher#758), so a table that was never created
+    ///         is never remembered as ensured.
+    ///     </para>
+    /// </remarks>
+    public Weasel.Core.Migrations.IMigrationLogger MigrationLogger
+    {
+        get => _migrationLogger;
+        set => _migrationLogger = value ?? throw new ArgumentNullException(nameof(value));
+    }
+
     /// <summary>
     ///     Whether the logger <c>AddFisher</c> attaches writes the <em>values</em> bound to a command's
     ///     parameters. Defaults to <c>false</c>, which is a deliberate divergence from Marten.
