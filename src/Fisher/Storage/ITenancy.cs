@@ -415,6 +415,14 @@ public sealed class DynamicTenancy : ITenancy
     // fisher#737. Files that have held more than one tenant in this process. Under _registering.
     private readonly HashSet<string> _sharedBefore = new(StringComparer.Ordinal);
 
+    // fisher#761. A resolve reads the source outside _registering and registers under it, so a revoke can land in
+    // between and the resolve would register the tenant it had just revoked. Every revoke takes the next number
+    // and records it against the tenant; a resolve notes the number before it asks the source, and register
+    // refuses a registration read before the tenant's last revoke. Written under _registering, read without it
+    // only to take that note. One entry per tenant ever revoked in this process.
+    private long _revocations;
+    private readonly Dictionary<string, long> _revokedAt = new(StringComparer.OrdinalIgnoreCase);
+
     private sealed record KnownTenant(string TenantId, string FileKey, string ConnectionString);
 
     private sealed record ResolvedTenant(string TenantId, FisherDatabase Database, string DatabaseKey);
@@ -447,6 +455,10 @@ public sealed class DynamicTenancy : ITenancy
             FisherDatabase? orphaned;
             lock (_registering)
             {
+                // fisher#761: before anything else, so a resolve that read the source before this revoke and has
+                // not registered yet finds it inside register and asks again.
+                _revokedAt[tenantId] = Interlocked.Increment(ref _revocations);
+
                 forget(tenantId);
                 release(tenantId, out orphaned);
             }
@@ -508,9 +520,18 @@ public sealed class DynamicTenancy : ITenancy
     {
         get
         {
-            if (_source.TryFind(StorageConstants.DefaultTenantId, out var registration))
+            while (true)
             {
-                return Register(registration);
+                var seen = revocationsSeen();
+                if (!_source.TryFind(StorageConstants.DefaultTenantId, out var registration))
+                {
+                    break;
+                }
+
+                if (Register(registration, seen) is { } database)
+                {
+                    return database;
+                }
             }
 
             throw new InvalidOperationException(
@@ -532,22 +553,32 @@ public sealed class DynamicTenancy : ITenancy
     /// </remarks>
     public FisherDatabase DatabaseFor(string tenantId)
     {
-        if (_tenants.TryGetValue(tenantId, out var cached))
+        while (true)
         {
-            return cached.Database;
-        }
+            if (_tenants.TryGetValue(tenantId, out var cached))
+            {
+                return cached.Database;
+            }
 
-        if (!_source.TryFind(tenantId, out var registration))
-        {
-            throw new UnknownTenantException(tenantId, _tenants.Keys);
-        }
+            var seen = revocationsSeen();
 
-        if (!registration.IsActive)
-        {
-            throw new DisabledTenantException(tenantId);
-        }
+            if (!_source.TryFind(tenantId, out var registration))
+            {
+                throw new UnknownTenantException(tenantId, _tenants.Keys);
+            }
 
-        return Register(registration);
+            if (!registration.IsActive)
+            {
+                throw new DisabledTenantException(tenantId);
+            }
+
+            // Null when the tenant was revoked after the source answered (fisher#761): ask it again, and it now
+            // answers for the revoke.
+            if (Register(registration, seen) is { } database)
+            {
+                return database;
+            }
+        }
     }
 
     /// <inheritdoc cref="ITenancy.TenantIdFor" />
@@ -571,22 +602,31 @@ public sealed class DynamicTenancy : ITenancy
     /// </remarks>
     public FisherDatabase ExistingDatabaseFor(string tenantId)
     {
-        if (_tenants.TryGetValue(tenantId, out var cached))
+        while (true)
         {
-            return cached.Database;
-        }
+            if (_tenants.TryGetValue(tenantId, out var cached))
+            {
+                return cached.Database;
+            }
 
-        if (!_source.TryFindExisting(tenantId, out var registration))
-        {
-            throw new UnknownTenantException(tenantId, _tenants.Keys);
-        }
+            var seen = revocationsSeen();
 
-        if (!registration.IsActive)
-        {
-            throw new DisabledTenantException(tenantId);
-        }
+            if (!_source.TryFindExisting(tenantId, out var registration))
+            {
+                throw new UnknownTenantException(tenantId, _tenants.Keys);
+            }
 
-        return Register(registration);
+            if (!registration.IsActive)
+            {
+                throw new DisabledTenantException(tenantId);
+            }
+
+            // As in DatabaseFor (fisher#761).
+            if (Register(registration, seen) is { } database)
+            {
+                return database;
+            }
+        }
     }
 
     /// <summary>
@@ -604,14 +644,20 @@ public sealed class DynamicTenancy : ITenancy
     ///         so the caller hears about it: a host's startup fails with it, and the daemon's tenant poll
     ///         logs it every tick until the registration is corrected.
     ///     </para>
+    ///     <para>
+    ///         A tenant revoked while the source was being listed is skipped rather than registered from the
+    ///         stale list (fisher#761). The next refresh registers it if it is active again by then.
+    ///     </para>
     /// </remarks>
     public async ValueTask RefreshAsync(CancellationToken token = default)
     {
         System.Runtime.ExceptionServices.ExceptionDispatchInfo? firstRefusal = null;
 
+        var seen = revocationsSeen();
+
         foreach (var registration in await _source.AllAsync(token).ConfigureAwait(false))
         {
-            if (registration.IsActive && register(registration, out var refusal) is null)
+            if (registration.IsActive && register(registration, seen, out var refusal) is null)
             {
                 firstRefusal ??= refusal;
             }
@@ -620,19 +666,28 @@ public sealed class DynamicTenancy : ITenancy
         firstRefusal?.Throw();
     }
 
-    private FisherDatabase Register(TenantRegistration registration)
-    {
-        var database = register(registration, out var refusal);
-        if (database is null)
-        {
-            refusal!.Throw();
-        }
+    /// <summary>
+    ///     The revoke count to note before asking the source for a registration (fisher#761).
+    /// </summary>
+    private long revocationsSeen() => Interlocked.Read(ref _revocations);
 
-        return database!;
+    /// <returns>The tenant's database, or null when it was revoked after the source answered (fisher#761).</returns>
+    private FisherDatabase? Register(TenantRegistration registration, long revocationsSeen)
+    {
+        var database = register(registration, revocationsSeen, out var refusal);
+        refusal?.Throw();
+
+        return database;
     }
 
-    /// <returns>The tenant's database, or null with the guard's refusal when it may not have one.</returns>
-    private FisherDatabase? register(TenantRegistration registration,
+    /// <param name="revocationsSeen">
+    ///     The revoke count noted before the source was asked for <paramref name="registration" /> (fisher#761).
+    /// </param>
+    /// <returns>
+    ///     The tenant's database; or null with the guard's refusal when it may not have one; or null and no refusal
+    ///     when the tenant was revoked after the source answered, so the registration is stale.
+    /// </returns>
+    private FisherDatabase? register(TenantRegistration registration, long revocationsSeen,
         out System.Runtime.ExceptionServices.ExceptionDispatchInfo? refusal)
     {
         refusal = null;
@@ -647,6 +702,13 @@ public sealed class DynamicTenancy : ITenancy
             if (_tenants.TryGetValue(registration.TenantId, out cached))
             {
                 return cached.Database;
+            }
+
+            // fisher#761: revoked after the source answered. Registering now would bring back a tenant the source
+            // has switched off, and nothing would revoke it again.
+            if (_revokedAt.TryGetValue(registration.TenantId, out var revokedAt) && revokedAt > revocationsSeen)
+            {
+                return null;
             }
 
             var file = SqliteDatabaseIdentity.KeyFor(registration.ConnectionString);
@@ -739,16 +801,19 @@ public sealed class DynamicTenancy : ITenancy
         }
 
         // Nothing applied this file's schema at startup, because it may not have existed then.
+        // fisher#761: its TenantIds is written under _registering as tenants come and go, so Describe copies it
+        // under the same lock.
         if (sharers.Count == 1 && !_sharedBefore.Contains(key))
         {
             return new FisherDatabase(_options, registration.ConnectionString, registration.TenantId,
-                registration.TenantId) { MigratesOnFirstUse = true };
+                registration.TenantId) { MigratesOnFirstUse = true, TenantIdsLock = _registering };
         }
 
         _sharedBefore.Add(key);
 
         return new FisherDatabase(_options, registration.ConnectionString,
-            string.Join("+", sharers.OrderBy(x => x, StringComparer.Ordinal))) { MigratesOnFirstUse = true };
+                string.Join("+", sharers.OrderBy(x => x, StringComparer.Ordinal)))
+            { MigratesOnFirstUse = true, TenantIdsLock = _registering };
     }
 
     /// <summary>
