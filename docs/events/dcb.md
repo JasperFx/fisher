@@ -485,6 +485,38 @@ if (boundary.Aggregate is { OnLoan: < 5, Fines: 0 })
 An event appended through the boundary gets its tags from all three sources, so an event that declares `[DcbTag]`
 members, or that a rule tags, lands inside the boundary it was decided against without a `WithTag()` call.
 
+### Which stream an appended event lands on {#which-stream}
+
+An event appended through `AppendOne()` or `AppendMany()` belongs to exactly one stream, although all of its tags are
+written. The tags pick the stream, in the order they were added:
+
+- **The first tag whose tag type was registered with `ForAggregate<T>()` names the stream.** The tag's value is the
+  stream identity, and the event is appended to that stream, which is created if it doesn't exist yet with `T` as its
+  aggregate type. Every event carrying the same value of that tag ends up in the same stream.
+- **A tag value has to fit the store's stream identity.** With `StreamIdentity.AsString`, any value can name a stream.
+  With the default Guid identity, only a `Guid` value can, so a `ForAggregate` tag type that wraps a `string`, `int` or
+  `long` is passed over.
+- **When no tag names a stream, the event starts a new stream of its own**, with a new id, every time it is appended.
+
+The sample above registers its tag types without `ForAggregate`, so every `BookBorrowed` it appends starts a stream of
+its own. To keep a member's loans in one stream, name the aggregate on the tag type:
+
+<!-- snippet: sample_dcb_for_aggregate -->
+<a id='snippet-sample_dcb_for_aggregate'></a>
+```cs
+// Boundary appends tagged with a member go to that member's stream
+opts.Events.RegisterTagType<LibraryMemberId>("member").ForAggregate<MemberLoanLimit>();
+```
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Events/dcb_boundary_append_stream_routing.cs#L36-L39' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_dcb_for_aggregate' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+`ForAggregate` isn't required to read or decide by tags. `QueryByTagsAsync`, `AggregateByTagsAsync` and
+`FetchForWritingByTags` find the events by their tags either way, and the commit check covers them. What changes is the
+stream view: without it, nothing gathers the boundary's events into one stream, so `FetchStreamAsync`,
+`AggregateStreamAsync` and single-stream projections see one event per stream. A tag type that Fisher
+[discovers from a projection's identity](#discovered-tag-types) is already associated with the projected type, so it
+names streams too.
+
 If anything matching the boundary's query changed in the meantime, `SaveChangesAsync` throws a
 `DcbConcurrencyException`. Read the boundary again and decide again:
 
