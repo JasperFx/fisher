@@ -3,6 +3,7 @@ using JasperFx.Core.Reflection;
 using Microsoft.Data.Sqlite;
 using Polly;
 using Weasel.Core;
+using Weasel.Core.Migrations;
 using Weasel.Core.Sequences;
 using Weasel.Sqlite;
 
@@ -39,6 +40,14 @@ internal class HiloSequence : HiloSequenceBase
 {
     private readonly AutoCreate _autoCreate;
     private readonly SqliteDataSource _dataSource;
+
+    /// <summary>
+    ///     The database, read each time the table is ensured rather than once here, because an
+    ///     application can replace <see cref="IDatabaseWithMigrationLogger.MigrationLogger" /> after the
+    ///     store is built (fisher#755).
+    /// </summary>
+    private readonly IDatabaseWithMigrationLogger _migrationLoggerSource;
+
     private readonly string _quotedTable;
     private readonly ResiliencePipeline _resilience;
     private readonly string _schemaName;
@@ -52,7 +61,8 @@ internal class HiloSequence : HiloSequenceBase
     private static readonly AsyncLocal<string?> _refusingAdvanceFor = new();
 
     public HiloSequence(SqliteDataSource dataSource, string schemaName, string entityName,
-        IReadOnlyHiloSettings settings, ResiliencePipeline resilience, AutoCreate autoCreate)
+        IReadOnlyHiloSettings settings, ResiliencePipeline resilience, AutoCreate autoCreate,
+        IDatabaseWithMigrationLogger migrationLoggerSource)
         : base(entityName, settings)
     {
         _dataSource = dataSource;
@@ -60,6 +70,7 @@ internal class HiloSequence : HiloSequenceBase
         _quotedTable = FisherTableNaming.QuotedTableName(schemaName, HiloTable.TableSuffix);
         _resilience = resilience;
         _autoCreate = autoCreate;
+        _migrationLoggerSource = migrationLoggerSource;
     }
 
     /// <summary>
@@ -263,7 +274,8 @@ internal class HiloSequence : HiloSequenceBase
         var migration = await SchemaMigration.DetermineAsync(conn, ct, new HiloTable(_schemaName))
             .ConfigureAwait(false);
 
-        await new SqliteMigrator().ApplyAllAsync(conn, migration, AutoCreate.CreateOrUpdate, ct: ct)
+        await new SqliteMigrator()
+            .ApplyAllAsync(conn, migration, AutoCreate.CreateOrUpdate, _migrationLoggerSource.MigrationLogger, ct)
             .ConfigureAwait(false);
 
         _tableEnsured = true;
@@ -286,7 +298,8 @@ internal class HiloSequence : HiloSequenceBase
         var migration = SchemaMigration.DetermineAsync(conn, new HiloTable(_schemaName))
             .GetAwaiter().GetResult();
 
-        new SqliteMigrator().ApplyAllAsync(conn, migration, AutoCreate.CreateOrUpdate)
+        new SqliteMigrator()
+            .ApplyAllAsync(conn, migration, AutoCreate.CreateOrUpdate, _migrationLoggerSource.MigrationLogger)
             .GetAwaiter().GetResult();
 #pragma warning restore VSTHRD002
 

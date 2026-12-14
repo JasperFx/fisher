@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Weasel.Core.Migrations;
 using Weasel.Core.Sequences;
 using Weasel.Sqlite;
 
@@ -17,13 +18,16 @@ namespace Fisher.Storage.Sequences;
 internal sealed class SequenceFactory : ISequenceSource
 {
     private readonly SqliteDataSource _dataSource;
+    private readonly IDatabaseWithMigrationLogger _migrationLoggerSource;
     private readonly StoreOptions _options;
     private readonly ConcurrentDictionary<string, ISequence> _sequences = new();
 
-    public SequenceFactory(StoreOptions options, SqliteDataSource dataSource)
+    public SequenceFactory(StoreOptions options, SqliteDataSource dataSource,
+        IDatabaseWithMigrationLogger migrationLoggerSource)
     {
         _options = options;
         _dataSource = dataSource;
+        _migrationLoggerSource = migrationLoggerSource;
     }
 
     public ISequence SequenceFor(Type documentType)
@@ -43,6 +47,7 @@ internal sealed class SequenceFactory : ISequenceSource
             sequenceName,
             settings,
             _options.ResiliencePipeline,
-            _options.AutoCreateSchemaObjects));
+            _options.AutoCreateSchemaObjects,
+            _migrationLoggerSource));
     }
 }
