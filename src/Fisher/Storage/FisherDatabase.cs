@@ -38,7 +38,9 @@ public partial class FisherDatabase : SqliteDatabase, Weasel.Storage.IStorageDat
     internal FisherDatabase(StoreOptions options, string connectionString, string identifier,
         string? tenantId = null)
         : base(
-            new DefaultMigrationLogger(),
+            // fisher#757: the store's logger, so a tenant database, including one that appears at
+            // runtime, writes its DDL where the application pointed the store.
+            options.MigrationLogger,
             options.AutoCreateSchemaObjects,
             new SqliteMigrator(),
             identifier,
@@ -403,7 +405,9 @@ public partial class FisherDatabase : SqliteDatabase, Weasel.Storage.IStorageDat
             return;
         }
 
-        await Migrator.ApplyAllAsync(conn, migration, AutoCreate, MigrationLogger, token).ConfigureAwait(false);
+        // fisher#758: fatal whatever the logger, or a swallowed CREATE would be cached as ensured above.
+        await Migrator.ApplyAllAsync(conn, migration, AutoCreate, FirstUseMigrationLogger.For(MigrationLogger), token)
+            .ConfigureAwait(false);
     }
 
     /// <summary>
@@ -449,6 +453,14 @@ public partial class FisherDatabase : SqliteDatabase, Weasel.Storage.IStorageDat
     ///         hosted startup, <c>resources setup</c> and <c>db-apply</c> all come through here. Without a global
     ///         lock Weasel always applies, so a returned apply is a completed one.
     ///     </para>
+    ///     <para>
+    ///         <b>Unless the logger may have swallowed a failure</b> (fisher#758). Weasel rethrows a failed statement
+    ///         only for a <see cref="DefaultMigrationLogger" />; another logger gets <c>OnFailure</c> and the apply
+    ///         carries on, which is Weasel's contract for an explicit apply and is left alone here. So when such a
+    ///         logger saw an apply that changed something, nothing is marked, and the first use of each object
+    ///         checks it on its own path, where a failure is fatal. A runtime tenant's first-use migration comes
+    ///         through here too.
+    ///     </para>
     /// </remarks>
     public new async Task<SchemaPatchDifference> ApplyAllConfiguredChangesToDatabaseAsync(
         JasperFx.AutoCreate? @override = null, ReconnectionOptions? reconnectionOptions = null,
@@ -456,8 +468,17 @@ public partial class FisherDatabase : SqliteDatabase, Weasel.Storage.IStorageDat
     {
         var documentTypes = _options.Schema.AllMappings().Select(x => x.DocumentType).ToArray();
 
+        // fisher#758: only a DefaultMigrationLogger makes Weasel rethrow a failed statement. Any other logger
+        // may have swallowed one, so a returned apply that changed something does not prove that nothing failed.
+        var failuresThrow = MigrationLogger is DefaultMigrationLogger;
+
         var difference = await base.ApplyAllConfiguredChangesToDatabaseAsync(@override, reconnectionOptions, ct)
             .ConfigureAwait(false);
+
+        if (!failuresThrow && difference != SchemaPatchDifference.None)
+        {
+            return difference;
+        }
 
         _eventStorageEnsured = true;
         foreach (var documentType in documentTypes)
@@ -542,7 +563,9 @@ public partial class FisherDatabase : SqliteDatabase, Weasel.Storage.IStorageDat
 
                 if (migration.Difference != SchemaPatchDifference.None)
                 {
-                    await Migrator.ApplyAllAsync(conn, migration, AutoCreate, MigrationLogger, token).ConfigureAwait(false);
+                    // fisher#758: fatal whatever the logger, or a swallowed CREATE would set the flag below.
+                    await Migrator.ApplyAllAsync(conn, migration, AutoCreate, FirstUseMigrationLogger.For(MigrationLogger),
+                        token).ConfigureAwait(false);
                 }
             }
 

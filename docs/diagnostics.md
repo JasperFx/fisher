@@ -679,7 +679,7 @@ rename. Two of Marten's members are deliberately absent:
 | Marten member | Why Fisher does not carry it |
 | :--- | :--- |
 | `LogSuccess(NpgsqlBatch)` and its two siblings | There is no batch to log. `SqliteBatch` exists, but Fisher executes one command per storage operation on purpose — 1000 upserts take 4–6 ms as separate commands and 82–192 ms concatenated. The overload could never fire. |
-| `IMartenLogger.SchemaChange(string sql)` | Fisher already has that seam one layer down. All of Fisher's DDL goes through Weasel, and `FisherDatabase` implements `IDatabaseWithMigrationLogger` — so migration output can already be routed anywhere without this interface. Honouring it here would mean displacing the `DefaultMigrationLogger` every Weasel provider type-checks to decide whether a failed DDL statement rethrows with its original stack trace. |
+| `IMartenLogger.SchemaChange(string sql)` | Fisher already has that seam one layer down. All of Fisher's DDL goes through Weasel, and `FisherDatabase` implements `IDatabaseWithMigrationLogger` — so migration output can already be routed anywhere without this interface, for every database at once with `StoreOptions.MigrationLogger`. Honouring it here would mean displacing the `DefaultMigrationLogger` every Weasel provider type-checks to decide whether a failed DDL statement rethrows with its original stack trace. |
 
 ### The unlogged path costs nothing
 
