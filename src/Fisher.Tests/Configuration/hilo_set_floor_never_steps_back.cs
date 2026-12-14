@@ -90,7 +90,8 @@ public class hilo_set_floor_never_steps_back : IAsyncLifetime
 
         public FloorHeldSequence(DocumentStore store, string entityName, int maxLo, long? floor)
             : base(store.Database.DataSource, store.Options.DatabaseSchemaName, entityName,
-                new HiloSettings { MaxLo = maxLo }, store.Options.ResiliencePipeline, AutoCreate.All)
+                new HiloSettings { MaxLo = maxLo }, store.Options.ResiliencePipeline, AutoCreate.All,
+                store.Database)
         {
             _holdAbovePages = floor / maxLo;
         }

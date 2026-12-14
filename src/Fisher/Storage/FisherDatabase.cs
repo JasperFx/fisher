@@ -403,7 +403,7 @@ public partial class FisherDatabase : SqliteDatabase, Weasel.Storage.IStorageDat
             return;
         }
 
-        await Migrator.ApplyAllAsync(conn, migration, AutoCreate, ct: token).ConfigureAwait(false);
+        await Migrator.ApplyAllAsync(conn, migration, AutoCreate, MigrationLogger, token).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -542,7 +542,7 @@ public partial class FisherDatabase : SqliteDatabase, Weasel.Storage.IStorageDat
 
                 if (migration.Difference != SchemaPatchDifference.None)
                 {
-                    await Migrator.ApplyAllAsync(conn, migration, AutoCreate, ct: token).ConfigureAwait(false);
+                    await Migrator.ApplyAllAsync(conn, migration, AutoCreate, MigrationLogger, token).ConfigureAwait(false);
                 }
             }
 
@@ -596,7 +596,7 @@ public partial class FisherDatabase : SqliteDatabase, Weasel.Storage.IStorageDat
     /// <summary>
     ///     This store's Hi-Lo sequences, one per logical sequence name.
     /// </summary>
-    internal SequenceFactory SequenceSource => _sequences ??= new SequenceFactory(_options, _dataSource);
+    internal SequenceFactory SequenceSource => _sequences ??= new SequenceFactory(_options, _dataSource, this);
 
     DbConnection Weasel.Storage.IStorageDatabase.CreateStorageConnection() => _dataSource.CreateConnection();
 
