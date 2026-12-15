@@ -39,8 +39,8 @@ public class global_document_streaming : IAsyncLifetime
     #region sample_streaming_global_document
     public static StreamOne<SalesReport> GetSalesReport(IQuerySession session) =>
         // The stored JSON goes straight to the response, with a 404 until the daemon has written the report.
-        // The report carries no version, so there is no ETag to emit
-        new(session.Query<SalesReport>().Where(x => x.Id == SalesReport.TheReport)) { EmitETag = false };
+        // The report carries no version, so it is served without an ETag (fisher#769)
+        new(session.Query<SalesReport>().Where(x => x.Id == SalesReport.TheReport));
     #endregion
 
     [Fact]

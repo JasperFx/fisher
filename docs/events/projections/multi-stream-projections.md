@@ -141,7 +141,7 @@ var report = await session.LoadAsync<SalesReport>(SalesReport.TheReport, token);
 <!-- endSnippet -->
 
 From an HTTP endpoint, `StreamOne` from [Fisher.AspNetCore](/documents/aspnetcore) writes the stored JSON to the response
-without deserializing it. The report carries no version, so turn the ETag off. Wolverine HTTP endpoints can return it
+without deserializing it. The report carries no version, so it is served without an ETag. Wolverine HTTP endpoints can return it
 too, and Wolverine's `[Entity]` attribute loads the document as an argument when the request carries its id, for
 example from a `/reports/{id}` route.
 
@@ -150,8 +150,8 @@ example from a `/reports/{id}` route.
 ```cs
 public static StreamOne<SalesReport> GetSalesReport(IQuerySession session) =>
     // The stored JSON goes straight to the response, with a 404 until the daemon has written the report.
-    // The report carries no version, so there is no ETag to emit
-    new(session.Query<SalesReport>().Where(x => x.Id == SalesReport.TheReport)) { EmitETag = false };
+    // The report carries no version, so it is served without an ETag (fisher#769)
+    new(session.Query<SalesReport>().Where(x => x.Id == SalesReport.TheReport));
 ```
 <sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.AspNetCore.Tests/global_document_streaming.cs#L39-L44' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_streaming_global_document' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
