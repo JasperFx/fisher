@@ -110,6 +110,31 @@ internal sealed class FisherBatchedQuery : IBatchedQuery, IBatchEvents
     public Task<IEventBoundary<T>> FetchForWritingByTags<T>(EventTagQuery query) where T : class
         => Enqueue(t => _events.FetchForWritingByTags<T>(query, t));
 
+    // fisher#768: the read-only tag reads, through the session's own QueryByTagsAsync / AggregateByTagsAsync, so the
+    // SQL, the tenant term and the archived filter are the ones a direct read uses. No boundary is tracked. An empty
+    // query is refused here, when the read is declared, as Marten's batch does; the session's own read answers [].
+    public Task<IReadOnlyList<IEvent>> QueryByTags(EventTagQuery query)
+    {
+        assertHasConditions(query);
+        return Enqueue(t => _events.QueryByTagsAsync(query, t));
+    }
+
+    public Task<T?> AggregateByTags<T>(EventTagQuery query) where T : class
+    {
+        assertHasConditions(query);
+        return Enqueue(t => _events.AggregateByTagsAsync<T>(query, t));
+    }
+
+    private static void assertHasConditions(EventTagQuery query)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+
+        if (query.Conditions.Count == 0)
+        {
+            throw new ArgumentException("EventTagQuery must have at least one condition.", nameof(query));
+        }
+    }
+
     // ---- IBatchEvents (fisher#679) ----
 
     public IBatchEvents Events => this;
