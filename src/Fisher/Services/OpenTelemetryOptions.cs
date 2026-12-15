@@ -83,6 +83,11 @@ public sealed class OpenTelemetryOptions: JasperFx.OpenTelemetry.OpenTelemetryOp
     private Counter<long>? _writeLockRetries;
     private Counter<long>? _eventsAppended;
 
+    // fisher#762. Two concurrent Track… calls each created the instrument. The meter hands back the one it already
+    // has for the same name and shape, so nothing is lost today; the first call creating it and the second finding it
+    // is what keeps it that way rather than leaning on the meter.
+    private object? _instrumentsLock;
+
     public OpenTelemetryOptions(): base(MeterName)
     {
     }
@@ -184,15 +189,15 @@ public sealed class OpenTelemetryOptions: JasperFx.OpenTelemetry.OpenTelemetryOp
     /// </remarks>
     public void TrackWriteLockContention()
     {
-        _writeLockWait ??= Meter.CreateHistogram<double>(
+        LazyInitializer.EnsureInitialized(ref _writeLockWait, ref _instrumentsLock, () => Meter.CreateHistogram<double>(
             "fisher.write_lock.wait",
             "ms",
-            "Time spent waiting to take SQLite's single write lock at BEGIN IMMEDIATE");
+            "Time spent waiting to take SQLite's single write lock at BEGIN IMMEDIATE"));
 
-        _writeLockRetries ??= Meter.CreateCounter<long>(
+        LazyInitializer.EnsureInitialized(ref _writeLockRetries, ref _instrumentsLock, () => Meter.CreateCounter<long>(
             "fisher.write_lock.retries",
             "retries",
-            "SQLITE_BUSY / SQLITE_LOCKED failures the resilience pipeline retried");
+            "SQLITE_BUSY / SQLITE_LOCKED failures the resilience pipeline retried"));
     }
 
     /// <summary>
@@ -274,8 +279,9 @@ public sealed class OpenTelemetryOptions: JasperFx.OpenTelemetry.OpenTelemetryOp
     ///     </para>
     /// </remarks>
     public void TrackEventCounters()
-        => _eventsAppended ??= Meter.CreateCounter<long>("fisher.events.appended", "events",
-            "Events appended by a committed unit of work");
+        => LazyInitializer.EnsureInitialized(ref _eventsAppended, ref _instrumentsLock,
+            () => Meter.CreateCounter<long>("fisher.events.appended", "events",
+                "Events appended by a committed unit of work"));
 
     /// <summary>
     ///     Whether <c>fisher.events.appended</c> is on without being asked for. True in Fisher 2.0;

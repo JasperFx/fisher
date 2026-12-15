@@ -575,16 +575,21 @@ public class FisherProjectionOptions : ProjectionGraph<IProjection, IDocumentSes
     ///     </para>
     /// </remarks>
     internal Fisher.Events.Storage.NaturalKeyProjection NaturalKeyProjection
-        => _naturalKeyProjection ??= new Fisher.Events.Storage.NaturalKeyProjection(_events, NaturalKeys);
+        => Volatile.Read(ref _naturalKeyProjection) ?? LazyInitializer.EnsureInitialized(ref _naturalKeyProjection,
+            ref _lazyLock, () => new Fisher.Events.Storage.NaturalKeyProjection(_events, NaturalKeys));
 
     private IInlineProjection<IDocumentSession>[]? _inlineProjections;
+
+    // fisher#762. Taken only while a lazy above is first created, so two first readers build one.
+    private object? _lazyLock;
 
     /// <summary>
     ///     The inline projections to apply on every commit, built once.
     /// </summary>
     internal IInlineProjection<IDocumentSession>[] BuildInlineProjections()
-        => _inlineProjections ??= All
-            .Where(x => x.Lifecycle == ProjectionLifecycle.Inline)
-            .Select(x => x.BuildForInline())
-            .ToArray();
+        => Volatile.Read(ref _inlineProjections) ?? LazyInitializer.EnsureInitialized(ref _inlineProjections,
+            ref _lazyLock, () => All
+                .Where(x => x.Lifecycle == ProjectionLifecycle.Inline)
+                .Select(x => x.BuildForInline())
+                .ToArray());
 }

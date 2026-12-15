@@ -3,6 +3,7 @@ using System.Data.Common;
 using Fisher.Events;
 using Fisher.Events.Schema;
 using Fisher.Storage.Sequences;
+using JasperFx.Descriptors;
 using Microsoft.Data.Sqlite;
 using Weasel.Core;
 using Weasel.Core.Migrations;
@@ -99,6 +100,44 @@ public partial class FisherDatabase : SqliteDatabase, Weasel.Storage.IStorageDat
     ///     </para>
     /// </remarks>
     internal void ShareAmongTenants() => Volatile.Write(ref _tenantId, null);
+
+    /// <summary>
+    ///     The lock whoever writes Weasel's <see cref="Weasel.Core.Migrations.DatabaseBase{T}.TenantIds" /> after
+    ///     construction holds while writing it, so <see cref="Describe" /> can copy the list under the same one
+    ///     (fisher#761).
+    /// </summary>
+    /// <remarks>
+    ///     <see cref="DynamicTenancy" />'s registration lock, set when it builds the database; it adds and removes
+    ///     tenants as they resolve and are revoked. Null for every other database, whose tenant ids are written
+    ///     while it is built and never again.
+    /// </remarks>
+    internal object? TenantIdsLock { get; init; }
+
+    /// <summary>
+    ///     Weasel's descriptor, with the tenant ids copied under <see cref="TenantIdsLock" /> (fisher#761).
+    /// </summary>
+    /// <remarks>
+    ///     Weasel 10.0.1 copies the live <c>List&lt;string&gt;</c>, and <see cref="DynamicTenancy" /> writes it under
+    ///     its own lock while the daemon's database poll (<c>DescribeDatabasesAsync</c>) and the event store's usage
+    ///     read it on other threads, so the copy could throw or come out torn: a tenant twice, a null, one missing.
+    ///     The base is called under the lock rather than reimplemented, so the descriptor stays Weasel's. This goes
+    ///     when weasel#941's snapshot ships and Fisher moves onto it (fisher#763).
+    /// </remarks>
+    public override DatabaseDescriptor Describe()
+    {
+        // Null while Weasel's constructor calls this, before the initializer has run; nothing else can see the
+        // database yet.
+        var gate = TenantIdsLock;
+        if (gate is null)
+        {
+            return base.Describe();
+        }
+
+        lock (gate)
+        {
+            return base.Describe();
+        }
+    }
 
     internal EventGraph Events => _events;
 
@@ -230,6 +269,9 @@ public partial class FisherDatabase : SqliteDatabase, Weasel.Storage.IStorageDat
     private readonly ConcurrentDictionary<Type, Task> _ensuredDocumentTables = new();
     private ClosedShape.DocumentProviderRegistry? _providers;
     private SequenceFactory? _sequences;
+
+    // fisher#762. Taken only while _providers or _sequences is first created, so two first readers build one.
+    private object? _lazyLock;
 
     /// <summary>
     ///     Create this document type's table if it is not known to exist yet.
@@ -605,7 +647,8 @@ public partial class FisherDatabase : SqliteDatabase, Weasel.Storage.IStorageDat
            + "store.ApplyAllConfiguredChangesToDatabaseAsync() (or the generated DDL) otherwise.";
 
     internal Weasel.Storage.IProviderGraph Providers
-        => _providers ??= new ClosedShape.DocumentProviderRegistry(_options);
+        => Volatile.Read(ref _providers) ?? LazyInitializer.EnsureInitialized(ref _providers, ref _lazyLock,
+            () => new ClosedShape.DocumentProviderRegistry(_options));
 
     Weasel.Storage.IProviderGraph Weasel.Storage.IStorageDatabase.Providers => Providers;
 
@@ -619,7 +662,12 @@ public partial class FisherDatabase : SqliteDatabase, Weasel.Storage.IStorageDat
     /// <summary>
     ///     This store's Hi-Lo sequences, one per logical sequence name.
     /// </summary>
-    internal SequenceFactory SequenceSource => _sequences ??= new SequenceFactory(_options, _dataSource, this);
+    /// <remarks>
+    ///     Created once (fisher#762): two factories would be two Hi-Lo instances per sequence, each reserving a block.
+    /// </remarks>
+    internal SequenceFactory SequenceSource
+        => Volatile.Read(ref _sequences) ?? LazyInitializer.EnsureInitialized(ref _sequences, ref _lazyLock,
+            () => new SequenceFactory(_options, _dataSource, this));
 
     DbConnection Weasel.Storage.IStorageDatabase.CreateStorageConnection() => _dataSource.CreateConnection();
 
