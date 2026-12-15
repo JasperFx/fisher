@@ -464,9 +464,12 @@ as the identity, as a `record struct` does.
 
 ### `SingleTagProjection` {#single-tag-projection}
 
-When a tag's only job in the projection is to be its grouping, `SingleTagProjection<TDoc, TTag, TId>` says so in the
-type (Fisher 2.1, the same shape as Marten 10.2 and Polecat 6.2). It is a multi-stream projection whose constructor
-declares `IdentityFromTag<TTag>()`, keyed by `TId`, the simple value the tag wraps:
+When a tag's only job in the projection is to be its grouping, `SingleTagProjection<TDoc, TTag, TId>` (keyed by the value
+the tag wraps) or `SingleTagProjection<TDoc, TTag>` (keyed by the tag itself) says so in the type (Fisher 2.1, the same
+shape as Marten 10.2 and Polecat 6.2). It is a multi-stream projection whose constructor declares
+`IdentityFromTag<TTag>()`, so everything above applies. It is the form for a tag whose events are spread over many
+streams, such as a room number; a tag whose value is a stream's identity is better served by a
+[stream-identity tag](#stream-identity-tags) and a single-stream projection:
 
 <!-- snippet: sample_fisher_single_tag_projection -->
 <a id='snippet-sample_fisher_single_tag_projection'></a>
@@ -502,109 +505,11 @@ public partial class RoomProjection : SingleTagProjection<Room, RoomNumber, int>
 <sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Events/single_tag_projections.cs#L10-L40' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_fisher_single_tag_projection' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
-<!-- snippet: sample_fisher_registering_a_single_tag_projection -->
-<a id='snippet-sample_fisher_registering_a_single_tag_projection'></a>
-```cs
-options.Events.RegisterTagType<RoomNumber>("room");
-options.Projections.Add(new RoomProjection(), ProjectionLifecycle.Inline);
-```
-<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Events/single_tag_projections.cs#L181-L186' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_fisher_registering_a_single_tag_projection' title='Start of snippet'>anchor</a></sup>
-<!-- endSnippet -->
-
-`SingleTagProjection<TDoc, TTag>` keys the document by the tag itself, for a tag that is a strong-typed identifier:
-
-<!-- snippet: sample_fisher_single_tag_projection_keyed_by_the_tag -->
-<a id='snippet-sample_fisher_single_tag_projection_keyed_by_the_tag'></a>
-```cs
-// A tag that is a strong-typed identifier can be the document's identity itself
-public record struct SuiteNumber(int Value);
-
-public class SuiteCard
-{
-    public SuiteNumber Id { get; set; }
-    public int Nights { get; set; }
-}
-
-public partial class SuiteCardProjection : SingleTagProjection<SuiteCard, SuiteNumber>
-{
-    public SuiteCard Create(RoomBooked e) => new() { Nights = e.Nights };
-
-    public void Apply(RoomBooked e, SuiteCard card) => card.Nights += e.Nights;
-}
-```
-<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Events/single_tag_projections.cs#L42-L60' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_fisher_single_tag_projection_keyed_by_the_tag' title='Start of snippet'>anchor</a></sup>
-<!-- endSnippet -->
-
-It runs inline, through the async daemon, and inside a composite. A composite reads the stored tags back for its
-members, so a tag-grouped member of a composite builds its documents (before Fisher 2.1 it built nothing).
-
-### `[AggregateByTag]` documents {#aggregate-by-tag}
-
-A self-aggregating document can name its tag type with `[AggregateByTag]` and be registered with `Snapshot<T>()`, with
-no projection class at all. It works the same way in a composite's `Snapshot<T>()`:
-
-<!-- snippet: sample_fisher_aggregate_by_tag_document -->
-<a id='snippet-sample_fisher_aggregate_by_tag_document'></a>
-```cs
-// No projection class at all: the document says which tag groups its events
-[AggregateByTag(typeof(RoomNumber))]
-public class Housekeeping
-{
-    // Fisher needs an identity member: the value the tag wraps, or the tag itself
-    public int Id { get; set; }
-    public int Cleanings { get; set; }
-
-    public static Housekeeping Create(RoomBooked e) => new();
-
-    public void Apply(RoomCleaned e) => Cleanings++;
-}
-```
-<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Events/single_tag_projections.cs#L62-L77' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_fisher_aggregate_by_tag_document' title='Start of snippet'>anchor</a></sup>
-<!-- endSnippet -->
-
-<!-- snippet: sample_fisher_registering_an_aggregate_by_tag_document -->
-<a id='snippet-sample_fisher_registering_an_aggregate_by_tag_document'></a>
-```cs
-options.Events.RegisterTagType<RoomNumber>("room");
-options.Projections.Snapshot<Housekeeping>(SnapshotLifecycle.Inline);
-```
-<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Events/single_tag_projections.cs#L232-L237' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_fisher_registering_an_aggregate_by_tag_document' title='Start of snippet'>anchor</a></sup>
-<!-- endSnippet -->
-
-::: warning
-Every Fisher document needs an identity member, so an `[AggregateByTag]` document without an `Id` (of the tag type or
-the value it wraps) is refused when the store is built. The tag type is an attribute argument, not a generic one, so a
-Native AOT image refuses `Snapshot<T>()` of an `[AggregateByTag]` document by name; register
-`new SingleTagProjection<TDoc, TTag, TId>()` with `Projections.Add(...)` there instead.
-:::
-
-### Rebuilding one tag value's document {#rebuilding-one-tag-value}
-
-`Advanced.RebuildSingleTagAsync<T>()` folds one tag value's document again from every event in the tenant carrying the
-tag, and commits it. Pass the tag or the value it wraps:
-
-<!-- snippet: sample_fisher_rebuilding_one_tag_value -->
-<a id='snippet-sample_fisher_rebuilding_one_tag_value'></a>
-```cs
-// The tag, or the int it wraps
-await Store.Advanced.RebuildSingleTagAsync<Room>(new RoomNumber(101));
-```
-<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Events/single_tag_projections.cs#L297-L302' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_fisher_rebuilding_one_tag_value' title='Start of snippet'>anchor</a></sup>
-<!-- endSnippet -->
-
-The paths fit Fisher's one writer per file and single-node Solo daemon, as `RebuildSingleStreamAsync` does:
-
-- **An inline projection** is folded here over every committed event, in one transaction.
-- **An async projection whose shard this process's daemon is running** (hosted, or built with
-  `BuildProjectionDaemonAsync`) is rebuilt through that daemon, bound to the shard's next batch, so the fold commits with
-  the shard's progression and cannot race it.
-- **An async projection whose shard looks live but is not in this process** (another store object over the same file, or
-  another process, which Fisher does not support) is refused with `IdentityRebuildRefusedException`.
-- **Otherwise** it is folded here, reading only up to the shard's committed position, so the daemon does not apply the
-  later events a second time when it next runs.
-
-A tag value whose events fold to nothing, or to a delete, leaves no document. `IEventStore.RebuildSingleTagAsync` is the
-store-agnostic form, and `IEventStore.SupportsSingleTagRebuild` is true.
+A self-aggregating document marked `[AggregateByTag(typeof(TTag))]` and registered with `Snapshot<T>()` is the same
+projection with no projection class, and `Advanced.RebuildSingleTagAsync<T>(tagValue)` rebuilds one tag value's document.
+Registration, the inline and async lifecycles, [`[AggregateByTag]` documents](/events/projections/single-tag-projections#aggregate-by-tag),
+composites, [rebuilding one tag value](/events/projections/single-tag-projections#rebuilding-one-tag-value) and the
+limits are all in [Single Tag Projections](/events/projections/single-tag-projections).
 
 ## Writing against a boundary
 

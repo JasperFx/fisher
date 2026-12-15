@@ -150,3 +150,9 @@ behind independently, which is usually a feature.
 - A transaction boundary between stages. There is one transaction.
 - Database visibility between stages. See above.
 - Any inline behaviour.
+
+## Tag-grouped members
+
+Members grouped by a DCB tag (`IdentityFromTag()` projections, [single tag projections](/events/projections/single-tag-projections)
+and `[AggregateByTag]` snapshots) receive their events from Fisher 2.1 on, when the composite started reading the stored
+tags back. Before that they built nothing.

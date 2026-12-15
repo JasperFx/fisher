@@ -214,7 +214,15 @@ public class single_tag_projections : IAsyncLifetime
     [Fact]
     public async Task an_async_projection_folds_through_the_solo_daemon()
     {
-        build(options => options.Projections.Add(new RoomProjection(), ProjectionLifecycle.Async));
+        build(options =>
+        {
+            #region sample_fisher_registering_an_async_single_tag_projection
+
+            // The Solo daemon reads each event's stored RoomNumber tags back to group it
+            options.Projections.Add(new RoomProjection(), ProjectionLifecycle.Async);
+
+            #endregion
+        });
 
         await seedAsync();
         await catchUpAsync();
@@ -283,6 +291,52 @@ public class single_tag_projections : IAsyncLifetime
         var room = (await loadAsync<Room>(101)).ShouldNotBeNull();
         room.Nights.ShouldBe(3);
         room.Cleanings.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task a_single_tag_projection_and_an_aggregate_by_tag_document_in_one_composite()
+    {
+        build(options =>
+        {
+            #region sample_fisher_single_tag_projection_in_a_composite
+
+            options.Events.RegisterTagType<RoomNumber>("room");
+
+            // The composite reads the stored tags back for its tag-grouped members
+            options.Projections.CompositeProjectionFor("rooms", composite =>
+            {
+                composite.Add(new RoomProjection());
+                composite.Snapshot<Housekeeping>();
+            });
+
+            #endregion
+        });
+
+        #region sample_fisher_tagging_events_for_a_single_tag_projection
+
+        await using var session = Store.LightweightSession();
+
+        // Each event is in a stream of its own; the RoomNumber tag says which room it is about
+        var booking = session.Events.BuildEvent(new RoomBooked(3));
+        booking.WithTag(new RoomNumber(101));
+        session.Events.StartStream(Guid.NewGuid(), booking);
+
+        // One cleaning round covers two rooms, so it folds into both rooms' documents
+        var cleaning = session.Events.BuildEvent(new RoomCleaned());
+        cleaning.WithTag(new RoomNumber(101), new RoomNumber(102));
+        session.Events.StartStream(Guid.NewGuid(), cleaning);
+
+        await session.SaveChangesAsync();
+
+        #endregion
+
+        await catchUpAsync();
+
+        var room = (await loadAsync<Room>(101)).ShouldNotBeNull();
+        room.Nights.ShouldBe(3);
+        room.Cleanings.ShouldBe(1);
+
+        (await loadAsync<Housekeeping>(101)).ShouldNotBeNull().Cleanings.ShouldBe(1);
     }
 
     [Fact]
