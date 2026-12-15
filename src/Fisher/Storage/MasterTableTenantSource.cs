@@ -102,6 +102,12 @@ public sealed class MasterTableTenantSource
             SqliteMasterTenantTableDialect.Instance, StringComparer.OrdinalIgnoreCase)
     {
         _options = options;
+
+        // fisher#763 / weasel#942: the control table's DDL goes where the rest of the store's DDL goes. Taken here
+        // so a source used before its store is built still reports it, and again by DynamicTenancy when the store
+        // is built, since StoreOptions.MigrationLogger may be set after MultiTenantedDatabasesInRegistry.
+        MigrationLogger = options.MigrationLogger;
+
         _seeded = tenancyOptions.SeedDatabases.AllActiveByTenant()
             .ToDictionary(x => x.TenantId, x => x.Value, StringComparer.OrdinalIgnoreCase);
     }

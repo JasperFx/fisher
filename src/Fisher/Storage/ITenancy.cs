@@ -259,9 +259,13 @@ public sealed class SeparateDatabaseTenancy : ITenancy
                 : new FisherDatabase(options, connectionString,
                     string.Join("+", tenants.OrderBy(x => x, StringComparer.Ordinal)));
 
-            // fisher#698: Weasel's TenantIds is what Describe() copies into the descriptor, and what JasperFx's
+            // fisher#698: Weasel's tenant ids are what Describe() copies into the descriptor, and what JasperFx's
             // `projections rebuild/run -t {tenant}` matches a tenant against. Left empty, -t found no database.
-            database.TenantIds.AddRange(tenants.OrderBy(x => x, StringComparer.Ordinal));
+            // fisher#763: through Weasel's thread-safe AddTenantId rather than the obsolete TenantIds list.
+            foreach (var tenantId in tenants.OrderBy(x => x, StringComparer.Ordinal))
+            {
+                database.AddTenantId(tenantId);
+            }
 
             byFile[file] = database;
 
@@ -437,6 +441,13 @@ public sealed class DynamicTenancy : ITenancy
     {
         _options = options;
         _source = source;
+
+        // fisher#763: the registry's control-table DDL goes to the store's migration logger, read now that the
+        // options are final (see MasterTableTenantSource's constructor).
+        if (source is MasterTableTenantSource registry)
+        {
+            registry.MigrationLogger = options.MigrationLogger;
+        }
 
         // Without this a suspension only takes effect for a tenant nothing has resolved yet, because
         // DatabaseFor answers from the cache below and never asks the source again — see
@@ -734,7 +745,7 @@ public sealed class DynamicTenancy : ITenancy
             if (_databasesByKey.TryGetValue(key, out var entry))
             {
                 entry.Tenants.Add(registration.TenantId);
-                entry.Database.TenantIds.Add(registration.TenantId);
+                entry.Database.AddTenantId(registration.TenantId);
                 entry.Database.ShareAmongTenants();
                 _sharedBefore.Add(key);
             }
@@ -743,8 +754,9 @@ public sealed class DynamicTenancy : ITenancy
                 entry = new TenantDatabase(buildDatabase(registration, file, key));
                 entry.Tenants.Add(registration.TenantId);
 
-                // fisher#698: what the descriptor lists, and what `projections -t {tenant}` matches.
-                entry.Database.TenantIds.Add(registration.TenantId);
+                // fisher#698: what the descriptor lists, and what `projections -t {tenant}` matches. fisher#763:
+                // Weasel's AddTenantId, which Describe() reads back as a snapshot without this tenancy's lock.
+                entry.Database.AddTenantId(registration.TenantId);
 
                 _databasesByKey[key] = entry;
                 _allDatabases = _databasesByKey.Values.Select(x => x.Database).ToArray();
@@ -801,19 +813,17 @@ public sealed class DynamicTenancy : ITenancy
         }
 
         // Nothing applied this file's schema at startup, because it may not have existed then.
-        // fisher#761: its TenantIds is written under _registering as tenants come and go, so Describe copies it
-        // under the same lock.
         if (sharers.Count == 1 && !_sharedBefore.Contains(key))
         {
             return new FisherDatabase(_options, registration.ConnectionString, registration.TenantId,
-                registration.TenantId) { MigratesOnFirstUse = true, TenantIdsLock = _registering };
+                registration.TenantId) { MigratesOnFirstUse = true };
         }
 
         _sharedBefore.Add(key);
 
         return new FisherDatabase(_options, registration.ConnectionString,
                 string.Join("+", sharers.OrderBy(x => x, StringComparer.Ordinal)))
-            { MigratesOnFirstUse = true, TenantIdsLock = _registering };
+            { MigratesOnFirstUse = true };
     }
 
     /// <summary>
@@ -834,7 +844,7 @@ public sealed class DynamicTenancy : ITenancy
 
         var database = _databasesByKey[resolved.DatabaseKey];
         database.Tenants.Remove(tenantId);
-        database.Database.TenantIds.RemoveAll(x => string.Equals(x, tenantId, StringComparison.OrdinalIgnoreCase));
+        database.Database.RemoveTenantId(tenantId, StringComparison.OrdinalIgnoreCase);
 
         if (database.Tenants.Count == 0)
         {
