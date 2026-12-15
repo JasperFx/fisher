@@ -115,12 +115,30 @@ public sealed class StreamPagedByCursor<T> : IResult, IEndpointMetadataProvider 
     private static readonly JsonSerializerOptions StringOptions =
         new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
-    /// <summary>Advertises <c>200</c> to OpenAPI.</summary>
+    /// <summary>Advertises <c>200: CursorPagedResult&lt;T&gt;</c> to OpenAPI (fisher#769; it used to say <c>object</c>).</summary>
     public static void PopulateMetadata(MethodInfo method, EndpointBuilder builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
 
         builder.Metadata.Add(new ProducesResponseTypeMetadata(
-            StatusCodes.Status200OK, typeof(object), ["application/json"]));
+            StatusCodes.Status200OK, typeof(CursorPagedResult<T>), ["application/json"]));
     }
+}
+
+/// <summary>
+///     The JSON envelope <see cref="StreamPagedByCursor{T}" /> writes, the same shape as Marten's and Polecat's
+///     <c>CursorPagedResult&lt;T&gt;</c> (fisher#769). For OpenAPI and for a client reading the page:
+///     <see cref="StreamPagedByCursor{T}" /> writes the stored JSON and never materializes this type.
+/// </summary>
+/// <typeparam name="T">The document type on the page.</typeparam>
+public sealed class CursorPagedResult<T>
+{
+    /// <summary>The documents on this page.</summary>
+    public T[] Items { get; set; } = [];
+
+    /// <summary>
+    ///     The cursor for the next page, or null after the last one. The same value is in the
+    ///     <see cref="StreamPagedByCursor{T}.ContinuationHeader" /> header.
+    /// </summary>
+    public string? NextCursor { get; set; }
 }

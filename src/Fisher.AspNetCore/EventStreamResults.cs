@@ -81,6 +81,13 @@ public sealed class StreamEventState : IResult, IEndpointMetadataProvider
     public int OnFoundStatus { get; init; } = StatusCodes.Status200OK;
 
     /// <summary>
+    ///     Response content type. <c>application/json</c> by default, as Marten's (fisher#769): ASP.NET's own
+    ///     default for a serialized body is <c>application/json; charset=utf-8</c>, which every other Fisher result
+    ///     does not send.
+    /// </summary>
+    public string ContentType { get; init; } = "application/json";
+
+    /// <summary>
     ///     Whether to emit an <c>ETag</c> from the stream's version and honour <c>If-None-Match</c>.
     ///     On by default.
     /// </summary>
@@ -116,7 +123,7 @@ public sealed class StreamEventState : IResult, IEndpointMetadataProvider
 
         httpContext.Response.StatusCode = OnFoundStatus;
 
-        await httpContext.Response.WriteAsJsonAsync(StreamStateResponse.From(state),
+        await httpContext.Response.WriteAsJsonAsync(StreamStateResponse.From(state), options: null, ContentType,
             httpContext.RequestAborted).ConfigureAwait(false);
     }
 
@@ -167,6 +174,9 @@ public sealed class StreamEvents : IResult, IEndpointMetadataProvider
     /// <summary>Status written when the stream holds no matching events. <c>404</c> by default.</summary>
     public int OnEmptyStatus { get; init; } = StatusCodes.Status404NotFound;
 
+    /// <inheritdoc cref="StreamEventState.ContentType" />
+    public string ContentType { get; init; } = "application/json";
+
     /// <inheritdoc />
     [UnconditionalSuppressMessage("Trimming", "IL2046",
         Justification = "IResult.ExecuteAsync is not RUC-annotated; the contract lives on this override.")]
@@ -190,7 +200,7 @@ public sealed class StreamEvents : IResult, IEndpointMetadataProvider
 
         httpContext.Response.StatusCode = OnFoundStatus;
 
-        await httpContext.Response.WriteAsJsonAsync(EventResponse.From(events),
+        await httpContext.Response.WriteAsJsonAsync(EventResponse.From(events), options: null, ContentType,
             httpContext.RequestAborted).ConfigureAwait(false);
     }
 
@@ -229,6 +239,11 @@ public sealed class StreamAggregate<T> : IResult, IEndpointMetadataProvider wher
     private readonly StreamKey _stream;
 
     /// <summary>Project one stream live and write the result.</summary>
+    /// <remarks>
+    ///     Takes the query session, which is all a read needs. Marten's takes an <c>IDocumentSession</c>; Fisher's
+    ///     <see cref="IDocumentSession" /> is an <see cref="IQuerySession" />, so code written against Marten's
+    ///     signature compiles unchanged and a read-only endpoint can still pass a query session (fisher#769).
+    /// </remarks>
     public StreamAggregate(IQuerySession session, StreamKey stream)
     {
         _session = session ?? throw new ArgumentNullException(nameof(session));
@@ -240,6 +255,9 @@ public sealed class StreamAggregate<T> : IResult, IEndpointMetadataProvider wher
 
     /// <inheritdoc cref="StreamEventState.EmitETag" />
     public bool EmitETag { get; init; } = true;
+
+    /// <inheritdoc cref="StreamEventState.ContentType" />
+    public string ContentType { get; init; } = "application/json";
 
     /// <inheritdoc />
     [UnconditionalSuppressMessage("Trimming", "IL2046",
@@ -283,7 +301,7 @@ public sealed class StreamAggregate<T> : IResult, IEndpointMetadataProvider wher
 
         httpContext.Response.StatusCode = OnFoundStatus;
 
-        await httpContext.Response.WriteAsJsonAsync(aggregate, httpContext.RequestAborted)
+        await httpContext.Response.WriteAsJsonAsync(aggregate, options: null, ContentType, httpContext.RequestAborted)
             .ConfigureAwait(false);
     }
 

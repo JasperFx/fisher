@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Text;
@@ -54,10 +55,11 @@ public sealed class StreamOne<T> : IResult, IEndpointMetadataProvider where T : 
     ///     <c>If-None-Match</c> with a <c>304</c>. On by default.
     /// </summary>
     /// <remarks>
-    ///     <b>Requires the type to carry <c>guid_version</c></b> — that is,
-    ///     <c>UseOptimisticConcurrency()</c> or <c>IVersioned</c>. A query-only read normally drops
-    ///     that column, so <c>ToJsonFirstWithVersionAsync</c> asks for it explicitly and refuses by
-    ///     name for a type that has none. Set this false for a type without one.
+    ///     The ETag comes from <c>guid_version</c> (<c>UseOptimisticConcurrency()</c> or <c>IVersioned</c>) or from
+    ///     <c>revision</c> (<c>UseNumericRevisions()</c> or <c>IRevisioned</c>). <b>A type with neither is served
+    ///     without an ETag</b> rather than refused (fisher#769): the default used to answer every request for an
+    ///     unversioned document with a <c>500</c>, from <c>ToJsonFirstWithVersionAsync</c>'s refusal. Marten answers
+    ///     the same way.
     /// </remarks>
     public bool EmitETag { get; init; } = true;
 
@@ -72,7 +74,10 @@ public sealed class StreamOne<T> : IResult, IEndpointMetadataProvider where T : 
     {
         ArgumentNullException.ThrowIfNull(httpContext);
 
-        if (!EmitETag)
+        // fisher#769: a type with no version column has no validator to offer, so it is served as if EmitETag were
+        // off rather than refused with a 500.
+        var versionSource = EmitETag ? _queryable.VersionSourceFor() : DocumentVersionSource.None;
+        if (versionSource == DocumentVersionSource.None)
         {
             await WriteWithoutETagAsync(httpContext).ConfigureAwait(false);
             return;
@@ -85,7 +90,7 @@ public sealed class StreamOne<T> : IResult, IEndpointMetadataProvider where T : 
         // `revision` rather than refused. The two concurrency styles are alternatives, and a revision
         // validates a cached representation exactly as well as a Guid version does — refusing one of
         // them left the whole revisioned half of a store unable to emit an ETag at all.
-        var (json, etag) = _queryable.VersionSourceFor() switch
+        var (json, etag) = versionSource switch
         {
             DocumentVersionSource.NumericRevision => Unpack(
                 await _queryable.ToJsonFirstWithRevisionAsync(httpContext.RequestAborted).ConfigureAwait(false)),
@@ -230,12 +235,21 @@ public sealed class StreamMany<T> : IResult, IEndpointMetadataProvider where T :
 }
 
 /// <summary>
-///     Streams one offset page of documents, with the total count in a header.
+///     Streams one offset page of documents as a <see cref="PagedResult{T}" /> envelope, the same shape as Marten's
+///     and Polecat's: <c>{"pageNumber":3,"pageSize":25,"totalItemCount":1207,"pageCount":49,"hasNextPage":true,
+///     "hasPreviousPage":true,"items":[...]}</c>.
 /// </summary>
 /// <remarks>
-///     The total is what an offset pager needs and a cursor pager cannot give — see
-///     <see cref="StreamPagedByCursor{T}" /> for the other trade. It rides a response header rather
-///     than an envelope so the body stays the stored bytes.
+///     <para>
+///         The total is what an offset pager needs and a cursor pager cannot give — see
+///         <see cref="StreamPagedByCursor{T}" /> for the other trade. <b>The items are still the stored bytes</b>:
+///         the envelope is written around them, never deserialized and serialized again.
+///     </para>
+///     <para>
+///         <b>Fisher 2.1 (fisher#769) changed the body from a bare array to the envelope</b>, so a client reads the
+///         page the same way from all three stores. The total is still sent in the <c>x-total-count</c> header as
+///         well, for a client written against Fisher 2.0's shape that reads only the header.
+///     </para>
 /// </remarks>
 public sealed class StreamPaged<T> : IResult, IEndpointMetadataProvider where T : notnull
 {
@@ -284,20 +298,67 @@ public sealed class StreamPaged<T> : IResult, IEndpointMetadataProvider where T 
 
         httpContext.Response.StatusCode = OnFoundStatus;
         httpContext.Response.ContentType = ContentType;
-        httpContext.Response.Headers[TotalCountHeader] = total.ToString();
+        httpContext.Response.Headers[TotalCountHeader] = total.ToString(CultureInfo.InvariantCulture);
 
-        var bytes = Encoding.UTF8.GetBytes(json);
+        var bytes = Encoding.UTF8.GetBytes(Envelope(pageNumber, pageSize, total, json));
         httpContext.Response.ContentLength = bytes.Length;
 
         await httpContext.Response.Body.WriteAsync(bytes, httpContext.RequestAborted).ConfigureAwait(false);
     }
 
-    /// <summary>Advertises <c>200: IReadOnlyList&lt;T&gt;</c> to OpenAPI.</summary>
+    /// <summary>The <see cref="PagedResult{T}" /> envelope around a page's stored JSON array, in Marten's order.</summary>
+    internal static string Envelope(int pageNumber, int pageSize, int total, string itemsJsonArray)
+    {
+        var pageCount = total == 0 ? 0 : (total + pageSize - 1) / pageSize;
+
+        return new StringBuilder(itemsJsonArray.Length + 160)
+            .Append("{\"pageNumber\":").Append(pageNumber.ToString(CultureInfo.InvariantCulture))
+            .Append(",\"pageSize\":").Append(pageSize.ToString(CultureInfo.InvariantCulture))
+            .Append(",\"totalItemCount\":").Append(total.ToString(CultureInfo.InvariantCulture))
+            .Append(",\"pageCount\":").Append(pageCount.ToString(CultureInfo.InvariantCulture))
+            .Append(",\"hasNextPage\":").Append(pageNumber < pageCount ? "true" : "false")
+            .Append(",\"hasPreviousPage\":").Append(pageNumber > 1 ? "true" : "false")
+            .Append(",\"items\":").Append(itemsJsonArray)
+            .Append('}')
+            .ToString();
+    }
+
+    /// <summary>Advertises <c>200: PagedResult&lt;T&gt;</c> to OpenAPI.</summary>
     public static void PopulateMetadata(MethodInfo method, EndpointBuilder builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
 
         builder.Metadata.Add(new ProducesResponseTypeMetadata(
-            StatusCodes.Status200OK, typeof(IReadOnlyList<T>), ["application/json"]));
+            StatusCodes.Status200OK, typeof(PagedResult<T>), ["application/json"]));
     }
+}
+
+/// <summary>
+///     The JSON envelope <see cref="StreamPaged{T}" /> writes, the same shape as Marten's and Polecat's
+///     <c>PagedResult&lt;T&gt;</c> (fisher#769). For OpenAPI and for a client reading the page:
+///     <see cref="StreamPaged{T}" /> writes the stored JSON and never materializes this type.
+/// </summary>
+/// <typeparam name="T">The document type on the page.</typeparam>
+public sealed class PagedResult<T>
+{
+    /// <summary>1-based page number.</summary>
+    public int PageNumber { get; set; }
+
+    /// <summary>The number of items per page.</summary>
+    public int PageSize { get; set; }
+
+    /// <summary>The total number of items across all pages.</summary>
+    public int TotalItemCount { get; set; }
+
+    /// <summary>The total number of pages.</summary>
+    public int PageCount { get; set; }
+
+    /// <summary>Whether there is a page after this one.</summary>
+    public bool HasNextPage { get; set; }
+
+    /// <summary>Whether there is a page before this one.</summary>
+    public bool HasPreviousPage { get; set; }
+
+    /// <summary>The documents on this page.</summary>
+    public T[] Items { get; set; } = [];
 }
