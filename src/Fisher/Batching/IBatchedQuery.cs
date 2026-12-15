@@ -69,6 +69,12 @@ public interface IBatchedQuery
     /// </summary>
     Task<IEventBoundary<T>> FetchForWritingByTags<T>(EventTagQuery query) where T : class;
 
+    /// <inheritdoc cref="IBatchEvents.QueryByTags" />
+    Task<IReadOnlyList<JasperFx.Events.IEvent>> QueryByTags(EventTagQuery query) => Events.QueryByTags(query);
+
+    /// <inheritdoc cref="IBatchEvents.AggregateByTags{T}" />
+    Task<T?> AggregateByTags<T>(EventTagQuery query) where T : class => Events.AggregateByTags<T>(query);
+
     /// <summary>
     ///     The event store reads this batch can declare: stream state, stream events, and the aggregate
     ///     fetches by stream id, strong-typed id or natural key (fisher#679). Marten's <c>batch.Events</c>.

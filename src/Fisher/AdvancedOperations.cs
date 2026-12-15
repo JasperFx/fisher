@@ -1116,8 +1116,16 @@ public class AdvancedOperations
     ///     true when a daemon in this process rebuilt the stream, an exception when a shard this store cannot
     ///     reach is live, and false when neither applies and the caller should rebuild offline.
     /// </summary>
-    private async Task<bool> TryRebuildThroughDaemonAsync(IProjectionSource<IDocumentSession, IQuerySession> projection,
+    private Task<bool> TryRebuildThroughDaemonAsync(IProjectionSource<IDocumentSession, IQuerySession> projection,
         Internal.FisherSession session, object streamId, CancellationToken token)
+        => TryRebuildThroughDaemonAsync(projection, session, streamId,
+            () => Storage.AggregateIdentity.ProjectedIdentityFor(
+                ((JasperFx.Events.Aggregation.IAggregateProjection)projection).IdentityType, streamId), token);
+
+    /// <param name="described">What the refusal names: the stream, or the tag value.</param>
+    /// <param name="identity">The projection identity the daemon rebuilds.</param>
+    private async Task<bool> TryRebuildThroughDaemonAsync(IProjectionSource<IDocumentSession, IQuerySession> projection,
+        Internal.FisherSession session, object described, Func<object> identity, CancellationToken token)
     {
         var name = projection.Name;
         var database = session.FisherDatabase;
@@ -1150,10 +1158,7 @@ public class AdvancedOperations
                 continue;
             }
 
-            var identity = Storage.AggregateIdentity.ProjectedIdentityFor(
-                ((JasperFx.Events.Aggregation.IAggregateProjection)projection).IdentityType, streamId);
-
-            await fisherDaemon.RebuildIdentityAsync(name, tenantId, identity, token).ConfigureAwait(false);
+            await fisherDaemon.RebuildIdentityAsync(name, tenantId, identity(), token).ConfigureAwait(false);
             return true;
         }
 
@@ -1161,10 +1166,143 @@ public class AdvancedOperations
         foreach (var shard in shards)
         {
             var progression = await database.ReadShardLivenessAsync(shard.Identity, token).ConfigureAwait(false);
-            IdentityRebuildGuard.AssertNotLiveElsewhere(name, streamId, progression, now);
+            IdentityRebuildGuard.AssertNotLiveElsewhere(name, described, progression, now);
         }
 
         return false;
+    }
+
+    /// <summary>
+    ///     jasperfx#1420: rebuild the <typeparamref name="T" /> document one DCB tag value keys in a single-tag projection
+    ///     (a <see cref="Projections.SingleTagProjection{TDoc,TTag,TId}" />, or an
+    ///     <see cref="JasperFx.Events.Aggregation.AggregateByTagAttribute" /> document registered with
+    ///     <c>Snapshot&lt;T&gt;()</c>), folding it from nothing over every event in the tenant that carries the tag
+    ///     value, and commit it. The tag-keyed sibling of <see cref="RebuildSingleStreamAsync{T}(Guid, string, CancellationToken)" />.
+    /// </summary>
+    /// <param name="tagValue">The tag (<c>new RoomNumber(101)</c>), the simple value it wraps (<c>101</c>), or the document's identity.</param>
+    /// <param name="tenantId">The tenant whose document to rebuild. Null means the default tenant.</param>
+    /// <param name="token"></param>
+    /// <remarks>
+    ///     <para>
+    ///         <b>The single-stream rebuild's three paths, fitted to Fisher's one writer per file and single-node Solo
+    ///         daemon.</b> For an asynchronous projection: through this process's daemon when it runs the projection's
+    ///         shard, bound to the shard's next batch, so the fold commits with the shard's progression and cannot race
+    ///         it; refused with <see cref="IdentityRebuildRefusedException" /> when the shard's progression shows it live
+    ///         somewhere this store cannot reach (another store object, or another process over the file, which Fisher
+    ///         does not support); otherwise folded and stored here in one transaction.
+    ///     </para>
+    ///     <para>
+    ///         <b>Folded here, an asynchronous projection reads only up to its shard's committed position</b>, so the
+    ///         daemon does not apply the later events a second time when it next runs. An inline projection is folded
+    ///         over every committed event: the file's write lock means no append can commit between the read and the
+    ///         save that is not already inline-projected by its own transaction.
+    ///     </para>
+    ///     <para>
+    ///         A tag value whose events fold to nothing, or to a delete, leaves no document.
+    ///     </para>
+    /// </remarks>
+    /// <exception cref="ArgumentException">No single-tag projection produces <typeparamref name="T" />.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    ///     <paramref name="tagValue" /> is neither the projection's tag, the value it wraps, nor the document's identity.
+    /// </exception>
+    /// <exception cref="IdentityRebuildRefusedException">The projection's shard is running somewhere this store cannot reach.</exception>
+    public Task RebuildSingleTagAsync<T>(object tagValue, string? tenantId = null, CancellationToken token = default)
+        where T : notnull
+        => RebuildSingleTagAsync(typeof(T), tagValue, tenantId, token);
+
+    /// <summary>
+    ///     jasperfx#1420: <see cref="RebuildSingleTagAsync{T}" /> for a document type known only as a <see cref="Type" />,
+    ///     which <c>IEventStore.RebuildSingleTagAsync</c> forwards to.
+    /// </summary>
+    internal async Task RebuildSingleTagAsync(Type documentType, object tagValue, string? tenantId,
+        CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(documentType);
+        ArgumentNullException.ThrowIfNull(tagValue);
+
+        var (source, projection) = SingleTagProjectionFor(documentType);
+
+        // Refuses a value of the wrong type before anything is read or written
+        var identity = projection.ToIdentity(tagValue);
+
+        if (!_store.Options.Schema.HasMappingFor(documentType))
+        {
+            throw new NotSupportedException(
+                $"'{documentType.Name}' has no Fisher document mapping, so there is no fi_doc_* table for this to write "
+                + "into. Rebuild a projection registered through Projections.StorageProviders through the daemon instead.");
+        }
+
+        await using var session = _store.LightweightSession(tenantId);
+        var fisherSession = (Internal.FisherSession)session;
+
+        var ceiling = long.MaxValue;
+        if (source.Lifecycle == ProjectionLifecycle.Async)
+        {
+            if (await TryRebuildThroughDaemonAsync(source, fisherSession, tagValue, () => identity, token)
+                    .ConfigureAwait(false))
+            {
+                return;
+            }
+
+            ceiling = await CommittedPositionAsync(source, fisherSession, token).ConfigureAwait(false);
+        }
+
+        var events = await ((JasperFx.Events.IEventStore<IDocumentSession, IQuerySession>)_store)
+            .LoadEventsForIdentityAsync(fisherSession.FisherDatabase,
+                new JasperFx.Events.Projections.IdentityEventLoadRequest(
+                    JasperFx.Events.Projections.IdentityEventSource.Tag, session.TenantId, identity, 0, ceiling,
+                    int.MaxValue)
+                {
+                    TagType = projection.TagType,
+                    EventTypes = source is EventFilterable filterable ? filterable.IncludedEventTypes : [],
+                    IncludeArchivedEvents = source is EventFilterable { IncludeArchivedEvents: true },
+                    IncludeTags = true
+                }, token).ConfigureAwait(false);
+
+        await ((JasperFx.Events.Aggregation.ISingleTagProjection<IDocumentSession>)projection)
+            .RebuildIdentityAsync(session, session.TenantId, tagValue, events, token).ConfigureAwait(false);
+
+        await session.SaveChangesAsync(token).ConfigureAwait(false);
+    }
+
+    private (IProjectionSource<IDocumentSession, IQuerySession> Source,
+        JasperFx.Events.Aggregation.ISingleTagProjection Projection) SingleTagProjectionFor(Type documentType)
+    {
+        var matches = _store.Options.Projections.All
+            .Where(x => x is JasperFx.Events.Aggregation.ISingleTagProjection p && p.DocumentType == documentType)
+            .ToArray();
+
+        return matches.Length switch
+        {
+            1 => (matches[0], (JasperFx.Events.Aggregation.ISingleTagProjection)matches[0]),
+            0 => throw new ArgumentException(
+                $"No single-tag projection of this store produces {documentType.FullName}. Register a SingleTagProjection "
+                + "for it, or mark it [AggregateByTag] and register it with Snapshot<T>().", nameof(documentType)),
+            _ => throw new ArgumentException(
+                $"Several single-tag projections produce {documentType.FullName} "
+                + $"({string.Join(", ", matches.Select(x => x.Name))}), so which one to rebuild is ambiguous.",
+                nameof(documentType))
+        };
+    }
+
+    // The lowest position the projection's shards committed in this session's file, for this tenant's own shard too
+    // under per-tenant shards. A shard that never committed reads as zero.
+    private async Task<long> CommittedPositionAsync(IProjectionSource<IDocumentSession, IQuerySession> source,
+        Internal.FisherSession session, CancellationToken token)
+    {
+        var shards = _store.Options.Projections.AllShards()
+            .Select(x => x.Name)
+            .Where(x => x.Name == source.Name && (x.TenantId is null || x.TenantId == session.TenantId))
+            .ToArray();
+
+        var lowest = long.MaxValue;
+        foreach (var shard in shards)
+        {
+            lowest = Math.Min(lowest,
+                await session.FisherDatabase.ProjectionProgressFor(shard, token).ConfigureAwait(false));
+        }
+
+        return shards.Length == 0 ? 0 : lowest;
     }
 
     /// <summary>

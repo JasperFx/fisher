@@ -165,5 +165,6 @@ app.MapGet("/feed", (IQuerySession session, string? cursor) =>
         .StreamPagedByCursor(cursor, 20));
 ```
 
-The total comes back as a **header** rather than an envelope. See
-[ASP.NET Core Integration](/documents/aspnetcore).
+Both write an envelope around the stored bytes (`PagedResult<T>` / `CursorPagedResult<T>`, the shapes
+Marten and Polecat use), and the total and the next cursor also ride the `x-total-count` and
+`x-next-cursor` headers. See [ASP.NET Core Integration](/documents/aspnetcore#paging).

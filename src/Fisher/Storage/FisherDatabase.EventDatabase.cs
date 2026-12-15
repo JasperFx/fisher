@@ -28,6 +28,7 @@ namespace Fisher.Storage;
 public partial class FisherDatabase : IEventDatabase
 {
     private ShardStateTracker? _tracker;
+    private object? _trackerLock;
 
     /// <summary>
     ///     The daemon's in-memory view of where each shard has reached.
@@ -35,11 +36,17 @@ public partial class FisherDatabase : IEventDatabase
     /// <remarks>
     ///     Created lazily with a null logger. The daemon replaces it with a logging one when it starts,
     ///     which is why the setter exists — the tracker outlives any single daemon run.
+    ///     <para>
+    ///         Created once under a lock rather than by <c>??=</c> (fisher#762): the daemon's constructor reads it
+    ///         while sessions and status reads may be reading it for the first time too, and two trackers would leave
+    ///         one side watching a tracker the daemon never publishes to.
+    ///     </para>
     /// </remarks>
     public ShardStateTracker Tracker
     {
-        get => _tracker ??= new ShardStateTracker(Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
-        internal set => _tracker = value;
+        get => Volatile.Read(ref _tracker) ?? LazyInitializer.EnsureInitialized(ref _tracker, ref _trackerLock,
+            () => new ShardStateTracker(Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance));
+        internal set => Volatile.Write(ref _tracker, value);
     }
 
     public Uri DatabaseUri => Describe().DatabaseUri();

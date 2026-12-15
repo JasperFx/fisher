@@ -231,6 +231,9 @@ public partial class FisherDatabase : SqliteDatabase, Weasel.Storage.IStorageDat
     private ClosedShape.DocumentProviderRegistry? _providers;
     private SequenceFactory? _sequences;
 
+    // fisher#762. Taken only while _providers or _sequences is first created, so two first readers build one.
+    private object? _lazyLock;
+
     /// <summary>
     ///     Create this document type's table if it is not known to exist yet.
     /// </summary>
@@ -605,7 +608,8 @@ public partial class FisherDatabase : SqliteDatabase, Weasel.Storage.IStorageDat
            + "store.ApplyAllConfiguredChangesToDatabaseAsync() (or the generated DDL) otherwise.";
 
     internal Weasel.Storage.IProviderGraph Providers
-        => _providers ??= new ClosedShape.DocumentProviderRegistry(_options);
+        => Volatile.Read(ref _providers) ?? LazyInitializer.EnsureInitialized(ref _providers, ref _lazyLock,
+            () => new ClosedShape.DocumentProviderRegistry(_options));
 
     Weasel.Storage.IProviderGraph Weasel.Storage.IStorageDatabase.Providers => Providers;
 
@@ -619,7 +623,12 @@ public partial class FisherDatabase : SqliteDatabase, Weasel.Storage.IStorageDat
     /// <summary>
     ///     This store's Hi-Lo sequences, one per logical sequence name.
     /// </summary>
-    internal SequenceFactory SequenceSource => _sequences ??= new SequenceFactory(_options, _dataSource, this);
+    /// <remarks>
+    ///     Created once (fisher#762): two factories would be two Hi-Lo instances per sequence, each reserving a block.
+    /// </remarks>
+    internal SequenceFactory SequenceSource
+        => Volatile.Read(ref _sequences) ?? LazyInitializer.EnsureInitialized(ref _sequences, ref _lazyLock,
+            () => new SequenceFactory(_options, _dataSource, this));
 
     DbConnection Weasel.Storage.IStorageDatabase.CreateStorageConnection() => _dataSource.CreateConnection();
 

@@ -69,6 +69,21 @@ The alternative is a session and a transaction per tenant, which on one file mea
 lock N times in sequence and leaves a part-written admin operation if the process dies between two of
 them. See [Multi-Tenanted Documents](/documents/multi-tenancy#writing-across-tenants).
 
+### Which tenants have rows of a type
+
+`FisherDatabase.ListTenantIdsForAsync<T>()` lists the distinct tenant ids with at least one row of a conjoined document
+type in that database, soft-deleted rows included, in ordinal order. `ExistingTableForAsync<T>()` answers the type's
+table name, or null. Both read the catalog first and **never create the table**, so a diagnostics read leaves the file as
+it was (Fisher 2.1, for Wolverine's saga diagnostics):
+
+```cs
+var table = await store.Database.ExistingTableForAsync<OrderSaga>();      // null until something stored one
+var tenants = await store.Database.ListTenantIdsForAsync<OrderSaga>();     // ["acme", "globex"]
+```
+
+A type that is not conjoined has no tenant column, so it lists nothing; under a database per tenant, the file's tenants
+are `database.TenantIdsSnapshot`.
+
 ## Database per tenant
 
 **Arguably SQLite's best tenancy story rather than its worst.** The usual objection —
@@ -287,6 +302,9 @@ SQLite has no schemas, so `SchemaName` folds into the table name as it does ever
 Fisher: `fi_tenants`, or `reporting_fi_tenants` under a logical schema called `reporting`. Two
 logical stores can therefore share one registry file and keep separate tenant lists.
 :::
+
+Since Fisher 2.1 the control table's DDL goes to the store's `MigrationLogger` (by default Weasel's console logger), as
+the rest of the store's DDL does, rather than nowhere.
 
 **Re-adding a suspended tenant does not resume it.** The upsert corrects the connection string and
 leaves the disabled flag alone, matching Marten — resuming as a side effect of correcting a

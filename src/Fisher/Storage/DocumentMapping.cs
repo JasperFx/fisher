@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using Fisher.Attributes;
+using ImTools;
 using Fisher.Storage.Metadata;
 using JasperFx;
 using Weasel.Core;
@@ -633,6 +634,9 @@ public class DocumentMapping
         var mapping = new SubClassMapping(subclassType, name);
         SubClasses.Add(mapping);
 
+        // fisher#760: what MappingFor looks a sub-class up in, rather than scanning every mapping.
+        StoreOptions.Schema.RegisterSubClass(subclassType, this);
+
         return mapping;
     }
 
@@ -1054,6 +1058,12 @@ public class DocumentSchema
     private readonly System.Collections.Concurrent.ConcurrentDictionary<Type, DocumentMapping> _mappings = new();
     private readonly StoreOptions _options;
 
+    // fisher#760. Each registered sub-class, keyed to the hierarchy mapping it shares a table with. Read lock-free by
+    // MappingFor on every call; written by AddSubClass, copy-on-write under _subClassesLock, which is configuration
+    // time in practice and rare whenever it is not.
+    private ImHashMap<Type, DocumentMapping> _baseMappings = ImHashMap<Type, DocumentMapping>.Empty;
+    private readonly Lock _subClassesLock = new();
+
     internal DocumentSchema(StoreOptions options)
     {
         _options = options;
@@ -1076,13 +1086,25 @@ public class DocumentSchema
     {
         AssertNotEventStoreInfrastructure(documentType);
 
-        return BaseMappingFor(documentType)
-               ?? _mappings.GetOrAdd(documentType, type =>
-               {
-                   var mapping = new DocumentMapping(type, _options);
-                   if (_projectionVersionsFinal) applyProjectionVersion(mapping);
-                   return mapping;
-               });
+        // fisher#760: two keyed reads on the hot path. The sub-class index first, because a sub-class must never
+        // acquire a mapping of its own; then the cache, read before GetOrAdd so a type already mapped does not
+        // allocate the factory delegate.
+        if (BaseMappingFor(documentType) is { } baseMapping)
+        {
+            return baseMapping;
+        }
+
+        if (_mappings.TryGetValue(documentType, out var existing))
+        {
+            return existing;
+        }
+
+        return _mappings.GetOrAdd(documentType, type =>
+        {
+            var mapping = new DocumentMapping(type, _options);
+            if (_projectionVersionsFinal) applyProjectionVersion(mapping);
+            return mapping;
+        });
     }
 
     private bool _projectionVersionsFinal;
@@ -1171,15 +1193,38 @@ public class DocumentSchema
     ///         sub-class must never acquire a mapping of its own.
     ///     </para>
     ///     <para>
-    ///         Deliberately a scan rather than a second index. Hierarchies are few and this runs once
-    ///         per type per store — <c>DocumentProviderRegistry</c> caches the provider it builds from
-    ///         the answer.
+    ///         <b>A keyed lookup, not a scan</b> (fisher#760). It used to read <c>_mappings.Values</c> and walk
+    ///         every mapping's sub-classes, which was cheap only on the assumption that it ran once per type. It
+    ///         runs at the start of every <see cref="MappingFor" />, which the session calls on its hot paths, and
+    ///         <c>Values</c> on a <c>ConcurrentDictionary</c> takes every bucket lock and copies the lot. The
+    ///         index is filled by <see cref="DocumentMapping.AddSubClass" />, through <see cref="RegisterSubClass" />.
     ///     </para>
     /// </remarks>
     internal DocumentMapping? BaseMappingFor(Type documentType)
-        => _mappings.Values.FirstOrDefault(mapping =>
-            mapping.DocumentType != documentType
-            && mapping.SubClasses.Any(sub => sub.DocumentType == documentType));
+        => _baseMappings.TryFind(documentType, out var mapping) ? mapping : null;
+
+    /// <summary>
+    ///     Record that <paramref name="subclassType" /> is stored in <paramref name="baseMapping" />'s table (fisher#760).
+    /// </summary>
+    /// <remarks>
+    ///     The first hierarchy to claim a type keeps it, so the answer cannot change under a session that already
+    ///     resolved it. A sub-class registered against itself is no sub-class, as the scan this replaced ignored it.
+    /// </remarks>
+    internal void RegisterSubClass(Type subclassType, DocumentMapping baseMapping)
+    {
+        if (subclassType == baseMapping.DocumentType)
+        {
+            return;
+        }
+
+        lock (_subClassesLock)
+        {
+            if (!_baseMappings.TryFind(subclassType, out _))
+            {
+                _baseMappings = _baseMappings.AddOrUpdate(subclassType, baseMapping);
+            }
+        }
+    }
 
     /// <summary>
     ///     Every document mapping registered so far.

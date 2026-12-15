@@ -95,4 +95,23 @@ public interface IBatchEvents
 
     /// <inheritdoc cref="IBatchedQuery.FetchForWritingByTags{T}" />
     Task<IEventBoundary<T>> FetchForWritingByTags<T>(EventTagQuery query) where T : class;
+
+    /// <summary>
+    ///     Every event matching the tag query, in sequence order, as <c>QueryByTagsAsync</c> reads it: the conjoined
+    ///     tenant only, no archived events. Read-only, so it captures no DCB boundary and adds nothing for
+    ///     <c>SaveChangesAsync</c> to check (fisher#768, marten#6315).
+    /// </summary>
+    /// <exception cref="ArgumentException">The query has no conditions, refused when the read is declared.</exception>
+    /// <remarks>Default-implemented so an <see cref="IBatchEvents" /> written before Fisher 2.1 still loads.</remarks>
+    Task<IReadOnlyList<IEvent>> QueryByTags(EventTagQuery query)
+        => throw new NotSupportedException($"{GetType().Name} does not implement {nameof(QueryByTags)}.");
+
+    /// <summary>
+    ///     Fold every event matching the tag query into <typeparamref name="T" />, or null when none match, as
+    ///     <c>AggregateByTagsAsync</c> does. Read-only: no boundary is captured (fisher#768, marten#6315).
+    /// </summary>
+    /// <exception cref="ArgumentException">The query has no conditions, refused when the read is declared.</exception>
+    /// <remarks>Default-implemented so an <see cref="IBatchEvents" /> written before Fisher 2.1 still loads.</remarks>
+    Task<T?> AggregateByTags<T>(EventTagQuery query) where T : class
+        => throw new NotSupportedException($"{GetType().Name} does not implement {nameof(AggregateByTags)}.");
 }

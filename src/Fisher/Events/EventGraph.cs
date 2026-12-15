@@ -32,6 +32,7 @@ public partial class EventGraph : EventRegistry, IAggregationSourceFactory<IQuer
     internal Projections.SingleStreamProjectionFactory AggregateProjections { get; } = new();
 
     private object? _closedShapeEventStorage;
+    private object? _closedShapeEventStorageLock;
 
     internal EventGraph(StoreOptions options)
     {
@@ -189,7 +190,10 @@ public partial class EventGraph : EventRegistry, IAggregationSourceFactory<IQuer
     ///     <see cref="object" /> because <c>TId</c> is fixed by <see cref="StreamIdentity" />; callers
     ///     downcast to the concrete closure.
     /// </summary>
-    internal object ClosedShapeEventStorage => _closedShapeEventStorage ??= BuildClosedShapeEventStorage();
+    /// <remarks>Built once (fisher#762), where <c>??=</c> let two first readers each build one.</remarks>
+    internal object ClosedShapeEventStorage
+        => Volatile.Read(ref _closedShapeEventStorage) ?? LazyInitializer.EnsureInitialized(
+            ref _closedShapeEventStorage, ref _closedShapeEventStorageLock, BuildClosedShapeEventStorage);
 
     private Weasel.Storage.EventStorage<Guid> GuidEventStorage
         => (Weasel.Storage.EventStorage<Guid>)ClosedShapeEventStorage;
@@ -637,6 +641,7 @@ public class FisherEventType : IEventType
     public string Alias => EventTypeName;
 
     private Func<object, IEvent>? _wrapper;
+    private object? _wrapperLock;
 
     /// <summary>
     ///     Wrap raw event data into an <c>Event&lt;T&gt;</c> envelope carrying type metadata.
@@ -650,12 +655,13 @@ public class FisherEventType : IEventType
     ///     close over <c>T</c> without changing how <see cref="EventGraph.EventMappingFor" /> builds
     ///     mappings, so it caches the constructor as a delegate instead — the same pattern
     ///     JasperFx's <c>MessagePublishing</c> uses for <c>IMessageSink.PublishAsync&lt;T&gt;</c>, with the same
-    ///     BCL <c>Expression.Compile</c>. The lazy init races benignly: two threads may each compile,
-    ///     both delegates are correct, and one wins the field.
+    ///     BCL <c>Expression.Compile</c>. Compiled once, under a lock taken only on the first call (fisher#762):
+    ///     the read that follows is the same one <c>??=</c> made, and the closure is only built on a miss.
     /// </remarks>
     public IEvent Wrap(object eventData)
     {
-        var wrapper = _wrapper ??= CompileWrapper(EventType);
+        var wrapper = Volatile.Read(ref _wrapper)
+                      ?? LazyInitializer.EnsureInitialized(ref _wrapper, ref _wrapperLock, () => CompileWrapper(EventType));
         var @event = wrapper(eventData);
         @event.EventTypeName = EventTypeName;
         @event.DotNetTypeName = DotNetTypeName;

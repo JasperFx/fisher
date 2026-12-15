@@ -765,8 +765,14 @@ public class StoreOptions
     ///     <typeparamref name="TValueType" /> is not a usable wrapper, or wraps something Fisher cannot
     ///     store as an identity.
     /// </exception>
+    /// <exception cref="InvalidOperationException">
+    ///     A store has already been built from these options (fisher#762).
+    /// </exception>
     public JasperFx.Core.Reflection.ValueTypeInfo RegisterValueType<TValueType>() where TValueType : notnull
     {
+        // Refused by the Type overload too, but before anything is written here (fisher#762).
+        assertValueTypesOpen(typeof(TValueType));
+
         var info = RegisterValueType(typeof(TValueType));
 
         // The converter closed statically while the wrapper type is still a generic argument, so a
@@ -788,14 +794,44 @@ public class StoreOptions
     ///     <paramref name="type" /> is not a usable wrapper, or wraps something Fisher cannot store as
     ///     an identity.
     /// </exception>
+    /// <exception cref="InvalidOperationException">
+    ///     A store has already been built from these options (fisher#762).
+    /// </exception>
     public JasperFx.Core.Reflection.ValueTypeInfo RegisterValueType(Type type)
     {
+        assertValueTypesOpen(type);
+
         var info = Storage.StrongTypedId.Register(type);
         _valueTypes[type] = info;
         return info;
     }
 
     private readonly Dictionary<Type, JasperFx.Core.Reflection.ValueTypeInfo> _valueTypes = new();
+
+    // fisher#762. Set when a store is built from these options, after which _valueTypes and _valueTypeConverters are
+    // read concurrently and never written.
+    private volatile bool _valueTypesClosed;
+
+    /// <summary>
+    ///     Refuse a value type registered after a store was built from these options (fisher#762).
+    /// </summary>
+    /// <remarks>
+    ///     The serializer's converter factory and LINQ's member factory hold the registered value types by
+    ///     reference, and read them on every serialization and query from any thread. A registration that
+    ///     late would mutate a <c>Dictionary</c> under those reads; and if it got past them it would still have
+    ///     no effect on the store already built, whose JSON options go read-only at its first serialization. Refused, so it says
+    ///     so, rather than half-applied.
+    /// </remarks>
+    private void assertValueTypesOpen(Type type)
+    {
+        if (_valueTypesClosed)
+        {
+            throw new InvalidOperationException(
+                $"Cannot register the value type '{type.Name}': a DocumentStore has already been built from these "
+                + "StoreOptions, and its serializer and LINQ support read the registered value types from then on. "
+                + "Register value types in the store's configuration, before the store is built.");
+        }
+    }
 
     /// <summary>
     ///     The wrappers this store was told about by <see cref="RegisterValueType(Type)" />, keyed by
@@ -822,6 +858,9 @@ public class StoreOptions
     /// </remarks>
     internal void ApplyValueTypeConverters()
     {
+        // fisher#762: the configuration is final here, and from now on these are read without a lock.
+        _valueTypesClosed = true;
+
         if (_valueTypes.Count == 0 || Serializer is not Weasel.Core.SystemTextJsonSerializer stj)
         {
             return;

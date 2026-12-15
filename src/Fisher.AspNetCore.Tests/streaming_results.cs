@@ -100,12 +100,13 @@ public class streaming_results : IAsyncLifetime
     }
 
     /// <remarks>
-    ///     A type with no <c>guid_version</c> has no ETag to emit, so the read that asks for one
-    ///     refuses by name. <c>EmitETag = false</c> is the way through, and it still streams the stored
-    ///     bytes.
+    ///     fisher#769. A type with no <c>guid_version</c> or <c>revision</c> has no ETag to emit. The default
+    ///     (<c>EmitETag</c> on) used to ask for one anyway, and the read refused with an
+    ///     <see cref="InvalidOperationException" /> that became a <c>500</c>; it now serves the stored bytes with no
+    ///     ETag, exactly as <c>EmitETag = false</c> does.
     /// </remarks>
     [Fact]
-    public async Task a_type_without_a_version_streams_with_the_etag_turned_off()
+    public async Task a_type_without_a_version_streams_without_an_etag_by_default()
     {
         var buoy = new Buoy { Id = Guid.NewGuid(), Name = "North Cardinal" };
 
@@ -117,10 +118,12 @@ public class streaming_results : IAsyncLifetime
 
         await using var query = _store.LightweightSession();
 
-        var (failing, _) = NewContext();
-        await Should.ThrowAsync<InvalidOperationException>(async ()
-            => await new StreamOne<Buoy>(query.Query<Buoy>().Where(x => x.Id == buoy.Id))
-                .ExecuteAsync(failing));
+        var (byDefault, defaultBody) = NewContext();
+        await new StreamOne<Buoy>(query.Query<Buoy>().Where(x => x.Id == buoy.Id)).ExecuteAsync(byDefault);
+
+        byDefault.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
+        byDefault.Response.Headers.ETag.ToString().ShouldBeEmpty();
+        Read(defaultBody).ShouldBe(_store.Options.Serializer.ToJson(buoy));
 
         var (context, body) = NewContext();
         await new StreamOne<Buoy>(query.Query<Buoy>().Where(x => x.Id == buoy.Id)) { EmitETag = false }
@@ -128,6 +131,11 @@ public class streaming_results : IAsyncLifetime
 
         context.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
         Read(body).ShouldBe(_store.Options.Serializer.ToJson(buoy));
+
+        // And a miss is still a 404 on the default path.
+        var (missing, _) = NewContext();
+        await new StreamOne<Buoy>(query.Query<Buoy>().Where(x => x.Id == Guid.NewGuid())).ExecuteAsync(missing);
+        missing.Response.StatusCode.ShouldBe(StatusCodes.Status404NotFound);
     }
 
     [Fact]
@@ -167,20 +175,21 @@ public class streaming_results : IAsyncLifetime
     }
 
     /// <remarks>
-    ///     The total rides a header rather than an envelope, so the body stays the stored bytes — and
-    ///     it is a second statement rather than a window function, because a window function returns no
-    ///     row at all for a page past the end, which is exactly when a pager most needs the total.
+    ///     fisher#769: the page is a <c>PagedResult&lt;T&gt;</c> envelope, Marten's and Polecat's shape, with the
+    ///     items still the stored bytes. The total is a second statement rather than a window function, because a
+    ///     window function returns no row at all for a page past the end, which is exactly when a pager most needs
+    ///     the total; and it still rides the <c>x-total-count</c> header as well, as in Fisher 2.0.
     /// </remarks>
     [Fact]
-    public async Task stream_paged_reports_the_total_past_the_end()
+    public async Task stream_paged_writes_the_envelope_and_reports_the_total_past_the_end()
     {
+        var charts = Enumerable.Range(0, 5)
+            .Select(i => new Chart { Id = Guid.NewGuid(), Name = $"Chart {i}", Scale = i })
+            .ToArray();
+
         await using (var session = _store.LightweightSession())
         {
-            for (var i = 0; i < 5; i++)
-            {
-                session.Store(new Chart { Id = Guid.NewGuid(), Name = $"Chart {i}", Scale = i });
-            }
-
+            session.Store(charts);
             await session.SaveChangesAsync(Token);
         }
 
@@ -190,13 +199,29 @@ public class streaming_results : IAsyncLifetime
         await query.Query<Chart>().OrderBy(x => x.Name).StreamPaged(2, 2).ExecuteAsync(page);
 
         page.Response.Headers[StreamPaged<Chart>.TotalCountHeader].ToString().ShouldBe("5");
-        JsonDocument.Parse(Read(pageBody)).RootElement.GetArrayLength().ShouldBe(2);
+        Read(pageBody).ShouldBe(
+            "{\"pageNumber\":2,\"pageSize\":2,\"totalItemCount\":5,\"pageCount\":3,\"hasNextPage\":true," +
+            "\"hasPreviousPage\":true,\"items\":[" +
+            $"{_store.Options.Serializer.ToJson(charts[2])},{_store.Options.Serializer.ToJson(charts[3])}]}}");
+
+        var typed = JsonSerializer.Deserialize<PagedResult<Chart>>(Read(pageBody),
+            new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        typed.Items.Select(x => x.Name).ShouldBe(["Chart 2", "Chart 3"]);
+        typed.TotalItemCount.ShouldBe(5);
 
         var (beyond, beyondBody) = NewContext();
         await query.Query<Chart>().OrderBy(x => x.Name).StreamPaged(9, 2).ExecuteAsync(beyond);
 
         beyond.Response.Headers[StreamPaged<Chart>.TotalCountHeader].ToString().ShouldBe("5");
-        Read(beyondBody).ShouldBe("[]");
+        Read(beyondBody).ShouldBe(
+            "{\"pageNumber\":9,\"pageSize\":2,\"totalItemCount\":5,\"pageCount\":3,\"hasNextPage\":false," +
+            "\"hasPreviousPage\":true,\"items\":[]}");
+
+        var (empty, emptyBody) = NewContext();
+        await query.Query<Chart>().Where(x => x.Name == "nope").StreamPaged(1, 2).ExecuteAsync(empty);
+        Read(emptyBody).ShouldBe(
+            "{\"pageNumber\":1,\"pageSize\":2,\"totalItemCount\":0,\"pageCount\":0,\"hasNextPage\":false," +
+            "\"hasPreviousPage\":false,\"items\":[]}");
     }
 
     // ---- ETags ----

@@ -25,11 +25,28 @@ public class tenant_id_validation : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), $"fisher-tenants-{Guid.NewGuid():n}");
 
+    /// <remarks>
+    ///     Retried rather than deleted once (the 12/14 windows run of #766). The store is disposed by then, and disposal
+    ///     releases its pooled connections: an <c>lsof</c> probe on macOS found no handle on the tenant's file afterwards.
+    ///     Windows still refused the delete once with a sharing violation on <c>acme.db</c>, which is what a scanner holding
+    ///     a just-written file looks like, or a statement left for the finalizer keeping SQLite's handle open past
+    ///     <c>sqlite3_close_v2</c>. So the finalizers run and the delete is retried for a few seconds; a file that is still
+    ///     held after that is a real leak, and the failure stays.
+    /// </remarks>
     public void Dispose()
     {
-        if (Directory.Exists(_root))
+        for (var attempt = 1; Directory.Exists(_root); attempt++)
         {
-            Directory.Delete(_root, recursive: true);
+            try
+            {
+                Directory.Delete(_root, recursive: true);
+            }
+            catch (IOException) when (attempt < 20)
+            {
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+                Thread.Sleep(250);
+            }
         }
     }
 

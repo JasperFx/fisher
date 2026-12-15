@@ -676,13 +676,9 @@ public partial class DocumentStore : IEventStore
 
         foreach (var registration in EventGraph.TagTypes)
         {
-            usage.TagTypes.Add(new TagTypeDescriptor
-            {
-                TagType = registration.TagType.FullName ?? registration.TagType.Name,
-                SimpleType = registration.SimpleType.FullName ?? registration.SimpleType.Name,
-                TableSuffix = registration.TableSuffix,
-                AggregateType = registration.AggregateType?.FullName
-            });
+            // jasperfx#1419: the shared factory fills every field, IsStreamIdentity / IsPrimaryStreamIdentity included,
+            // so a field added upstream reaches the descriptor without a change here
+            usage.TagTypes.Add(TagTypeDescriptor.For(registration));
 
             usage.DcbTagTypes.Add(new DcbTagDescriptor(
                 Name: registration.TagType.Name,

@@ -4153,7 +4153,10 @@ Fisher side of polecat#1152). JasperFx picks the database whose descriptor lists
 (`ProjectionSelection.TryFilterUsage`) and builds the daemon with that database's **identifier**.
 - **Each `FisherDatabase` fills Weasel's `TenantIds`**, which `Describe()` copies into the descriptor:
   `SeparateDatabaseTenancy` with the tenants of the file, `DynamicTenancy.Register` with the registration's.
-  Empty, `-t` matched nothing and the command exited 0 having rebuilt nothing.
+  Empty, `-t` matched nothing and the command exited 0 having rebuilt nothing. ⚠️ **Write them through
+  `AddTenantId` / `RemoveTenantId`, never the obsolete `TenantIds` list** (fisher#763, weasel#941, Weasel 10.1):
+  `DynamicTenancy` adds and removes tenants while the daemon's poll and `TryCreateUsage` call `Describe()` on other
+  threads, and Weasel's `Describe()` now reads `TenantIdsSnapshot`. #761's interim `Describe()` override is gone.
 - **`BuildProjectionDaemonAsync` reads its argument as a tenant id, then as a database `Identifier`**
   (case-insensitive, over `AllDatabases()`, provisioning nothing), then refuses as before. A shared file is
   identified as `"a+b"`, which no tenant is called.
@@ -6896,6 +6899,32 @@ The tag reads are declared on the shared `IQueryEventStore` since jasperfx#1350;
 the full `EventOperations`, so it answers with no change. Fisher has no event bulk insert, so marten#6231 does not
 apply. A record-class tag works as an `IdentityFromTag` identity
 (marten#6227's shape), pinned by `identity_from_a_record_class_tag`.
+
+**Fisher 2.1: DCB parity with Marten 10.2 / Polecat 6.2** (JasperFx 3.25, jasperfx#1419 / #1420).
+
+- **Stream-identity tags** (`RegisterTagType<T>().AsStreamIdentity()`) need no Fisher code: the routing is the shared
+  `EventBoundary<T>`'s and the validation `ProjectionGraph.AssertValidity`'s. The usage descriptor is
+  `TagTypeDescriptor.For(registration)`, so `IsStreamIdentity` reaches it; a hand-built descriptor drops every field
+  added upstream, which is how it was missed.
+- **`Projections/SingleTagProjection.cs`**: `SingleTagProjection<TDoc,TTag[,TId]>` is a `MultiStreamProjection` over
+  `IdentityFromTag<TTag>()` implementing `ISingleTagProjection<IDocumentSession>`. `Snapshot<T>()` (store and composite)
+  builds one for an `[AggregateByTag]` document through `AggregateByTagProjections.Build`, which needs the identity
+  member (Fisher documents always have one, so `SupportsIdentityLessTagDocuments` stays false) and refuses by name in a
+  Native AOT image (the tag type is an attribute argument, so there is nothing to close statically).
+- ⚠️ **A composite reads stored tags only because `FisherEventLoader.includeEventTags` looks into its members.** The
+  composite itself never sets `IncludeEventTags`, so before 2.1 a tag-grouped member of a composite built nothing,
+  `IdentityFromTag` members included (the gap Marten's 10.2 prep commit and polecat#1229 found).
+- **`Advanced.RebuildSingleTagAsync<T>`** takes `RebuildSingleStreamAsync`'s paths (this process's daemon when it runs
+  the shard; refused when the shard looks live elsewhere; otherwise folded here). Folded here, an async projection
+  reads only up to its shard's committed position (`CommittedPositionAsync`), so the next daemon run does not apply
+  the later events twice. `single_tag_projections.rebuilding_an_async_projection_with_no_daemon_folds_up_to_the_committed_position`
+  is the discriminating test.
+- **Batch:** `IBatchEvents.QueryByTags` / `AggregateByTags<T>` (fisher#768), default interface members, read-only,
+  refusing an empty query when declared as Marten's batch does (the session's own read answers `[]`).
+- **Parity checks that did not apply:** Fisher has no event skipping (marten#6302 / #6314), no high-water skip
+  tracking or late-event probe (marten#6309 / #6312: one writer per file, so a sequence cannot commit after a later one),
+  no runtime natural-key projection registration (marten#6298: an unregistered key is refused by name), and its
+  batched tag reads already carried `StreamId`.
 
 `IBatchedQuery` matches the siblings' shape but exists **for API parity, not for speed** — a batch
 elsewhere collapses network round trips, and SQLite is embedded, so there are none to collapse. It is

@@ -210,6 +210,46 @@ public class soft_deleted_documents : IAsyncLifetime
         (await DeletionStateOf("fi_doc_lure", lure.Id)).DeletedAt.ShouldBe(planted);
     }
 
+    /// <summary>
+    ///     marten#6313 parity (polecat#1229): the second soft delete must not re-stamp <c>deleted_at</c> whichever form it
+    ///     takes. Each form carries <c>is_deleted = 0</c> (the by-id and by-document deletion through
+    ///     <c>FisherStorageRules.BuildDeletion</c>, <c>DeleteWhere</c> through its own guard); removing a guard fails its row.
+    /// </summary>
+    [Theory]
+    [InlineData("by-id")]
+    [InlineData("by-document")]
+    [InlineData("delete-where")]
+    public async Task a_second_soft_delete_does_not_restamp_deleted_at(string form)
+    {
+        var lure = await StoreLure("Again " + form, 3);
+        await DeleteLure(lure.Id);
+
+        const string planted = "2000-01-01T00:00:00.000Z";
+        await ExecuteAsync($"update fi_doc_lure set deleted_at = '{planted}' where id = '{lure.Id}'");
+
+        await using (var session = _store.LightweightSession())
+        {
+            switch (form)
+            {
+                case "by-id":
+                    session.Delete<Lure>(lure.Id);
+                    break;
+                case "by-document":
+                    session.Delete(lure);
+                    break;
+                default:
+                    session.DeleteWhere<Lure>(x => x.Name == lure.Name);
+                    break;
+            }
+
+            await session.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        var state = await DeletionStateOf("fi_doc_lure", lure.Id);
+        state.IsDeleted.ShouldBe(1);
+        state.DeletedAt.ShouldBe(planted);
+    }
+
     [Fact]
     public async Task delete_where_flags_the_matching_rows_only()
     {

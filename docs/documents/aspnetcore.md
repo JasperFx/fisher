@@ -46,9 +46,22 @@ whitespace and key order, and `nvarchar` needs an encoding decision.
 
 ## Paging
 
-`StreamPaged`'s total comes back as a **header**, not an envelope — and it is a second statement, not
-`count(*) over ()`. A window function returns no row for a page past the end, which is exactly when a
-pager most needs the total.
+Both pagers write an envelope around the stored bytes, the same shape as Marten's and Polecat's, and
+OpenAPI describes them as `PagedResult<T>` and `CursorPagedResult<T>`:
+
+```json
+{"pageNumber":3,"pageSize":25,"totalItemCount":1207,"pageCount":49,"hasNextPage":true,"hasPreviousPage":true,"items":[...]}
+{"items":[...],"nextCursor":"v1:..."}
+```
+
+`StreamPaged`'s total is a second statement, not `count(*) over ()`. A window function returns no row for
+a page past the end, which is exactly when a pager most needs the total. It is also sent in the
+`x-total-count` header, and the cursor in `x-next-cursor`, so a client can page without parsing the body.
+
+::: warning Fisher 2.1
+Fisher 2.0's `StreamPaged` body was a bare JSON array, with the total only in `x-total-count`. Since 2.1
+it is the `PagedResult<T>` envelope above. The header is still sent.
+:::
 
 ## Event stream results
 
@@ -77,7 +90,13 @@ Marten and Polecat narrow theirs to a read-only event surface; Fisher does not, 
 
 ## ETags
 
-`StreamOne` emits an ETag and honours `If-None-Match`, returning `304` with no body.
+`StreamOne` emits an ETag and honours `If-None-Match`, returning `304` with no body. A document type with
+no version (neither `UseOptimisticConcurrency()` / `IVersioned` nor `UseNumericRevisions()` /
+`IRevisioned`) is served without an ETag; before Fisher 2.1 the default answered it with a `500`.
+
+`StreamEventState`, `StreamEvents` and `StreamAggregate` take a `ContentType` (`application/json` by
+default, as every other result). `StreamAggregate` takes an `IQuerySession`; Marten's takes an
+`IDocumentSession`, which is an `IQuerySession` here, so code written against either signature compiles.
 
 ::: tip
 It serves a [numeric-revisioned](/documents/concurrency#numeric-revisions) document from its
