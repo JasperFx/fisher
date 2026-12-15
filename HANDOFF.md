@@ -12,12 +12,25 @@ equivalent for and never will.
 [CLAUDE.md](CLAUDE.md) has the architecture and the SQLite traps. This document is the compliance
 scoreboard and the things that are true right now but not obvious from either.
 
-**4696 tests green on net10.0 and 4724 on net11.0** — 4612 (net10.0) / 4640 (net11.0) in `Fisher.Tests`, 52 in
-`Fisher.AspNetCore.Tests` and 32 in `Fisher.EntityFrameworkCore.Tests`. 1102 of
-them are shared cross-store compliance tests — 858 event sourcing and 244 document.
+**4767 tests green on net10.0 and 4795 on net11.0** — 4677 (net10.0) / 4705 (net11.0) in `Fisher.Tests`, 58 in
+`Fisher.AspNetCore.Tests` and 32 in `Fisher.EntityFrameworkCore.Tests`. 1129 of
+them are shared cross-store compliance tests — 885 event sourcing and 244 document.
 The 28 tests only net11.0 runs are `Fisher.Tests.Unions` and the union-typed events docs sample
 (`union_event_samples`): C# 15 union types compile there alone.
-On JasperFx **3.23.0** / Weasel **10.0.1**, and the .NET 11 GA (11.0.0) Microsoft packages on net11.0.
+On JasperFx **3.25.0** / Weasel **10.1.0**, and the .NET 11 GA (11.0.0) Microsoft packages on net11.0.
+
+## JasperFx 3.25.0 and Weasel 10.1.0 (2.1)
+
+- **JasperFx 3.25.0** (through 3.24.x) is the DCB parity release with Marten 10.2 / Polecat 6.2 (jasperfx#1419 / #1420).
+  `JasperFx.Events.ComplianceTests` 3.25.0 ships 87 suites, two of them new and both enrolled:
+  `DcbStreamIdentityTagCompliance` (13, green) and `SingleTagProjectionCompliance` (14: 13 green, the identity-less
+  fact skipped because every Fisher document needs an identity member). See "DCB tags" in CLAUDE.md for
+  `SingleTagProjection`, `[AggregateByTag]`, `RebuildSingleTagAsync` and the composite tag-loading fix. jasperfx#1421
+  moved System.Linq.Dynamic.Core into `JasperFx.DynamicLinq`; Fisher needs no reference (Fisher.Tests gets the engine
+  through the compliance package).
+- **Weasel 10.1.0** carries weasel#941/#942: `DatabaseBase.AddTenantId` / `RemoveTenantId` / `TenantIdsSnapshot`, which
+  Fisher now writes tenant ids through (fisher#763, replacing #761's interim `Describe()` override), and
+  `MasterTableTenancyBase.MigrationLogger`, set from `StoreOptions.MigrationLogger`.
 
 ## Composite members that didn't change keep their tables (fisher#109, 2.1)
 
@@ -1700,9 +1713,9 @@ Three of the seven turned up a real defect or a wrong premise, which is the usef
 
 ## Where we are against the compliance suites
 
-`JasperFx.Events.ComplianceTests` 3.23.0 ships 85 suites; Fisher enrolls **84 of them, 1102 tests**.
-Fisher passes **1102 of them, across all
-84 suites**. Every suite compiles; every one is also subclassed and running. The five that did not
+`JasperFx.Events.ComplianceTests` 3.25.0 ships 87 suites; Fisher enrolls **86 of them, 1129 tests**.
+Fisher passes **1129 of them, across all
+86 suites**. Every suite compiles; every one is also subclassed and running. The five that did not
 pass on the 2.65.0 pin were the upstream ones described at the top of this file, and 2.66.0 closed
 all five.
 
@@ -1871,9 +1884,9 @@ naming.
 **Green on all fifty-nine is not the same as feature-complete.** The suites cover what is portable
 across stores; "Deliberate gaps" below is still the honest list of what Fisher does not do.
 
-### Green — 84 suites, 1102 tests
+### Green — 86 suites, 1129 tests
 
-Event sourcing — 69 suites, 858 tests:
+Event sourcing — 71 suites, 885 tests:
 
 | Suite | Tests |
 |---|---|
@@ -1909,6 +1922,8 @@ Event sourcing — 69 suites, 858 tests:
 | `PendingEventAgeCompliance` | 12 |
 | `EventRangeCountCompliance` | 12 |
 | `ProjectionLagHealthCheckCompliance` | 6 |
+| `DcbStreamIdentityTagCompliance` | 13 |
+| `SingleTagProjectionCompliance` | 14 |
 | `TagValueListingCompliance` | 20 |
 | `EventTagReadCompliance` | 10 |
 | `SingleStreamRebuildCompliance` | 12 |
