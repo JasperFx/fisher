@@ -720,6 +720,26 @@ public class FisherComplianceFixture : EventStoreComplianceFixture<IDocumentSess
     public override bool SupportsSingleStreamRebuild => true;
 
     /// <summary>
+    ///     jasperfx#1419. Fisher's DCB boundary is the shared <c>EventBoundary&lt;T&gt;</c>, which routes by stream-identity
+    ///     tags, and <c>DocumentStore</c> validates them through <c>ProjectionGraph.AssertValidity</c> when it is built.
+    /// </summary>
+    public override bool SupportsStreamIdentityTags => true;
+
+    /// <summary>
+    ///     jasperfx#1420. <c>Fisher.Projections.SingleTagProjection</c> in both identity forms, and <c>Snapshot&lt;T&gt;()</c>
+    ///     of an <c>[AggregateByTag]</c> document, top-level and in a composite.
+    /// </summary>
+    public override bool SupportsSingleTagProjections => true;
+
+    /// <summary>
+    ///     jasperfx#1420. <c>Advanced.RebuildSingleTagAsync&lt;T&gt;</c>, which <c>IEventStore.RebuildSingleTagAsync</c>
+    ///     forwards to. <c>SupportsIdentityLessTagDocuments</c> stays false, a divergence rather than a gap: every Fisher
+    ///     document needs an identity member, so an <c>[AggregateByTag]</c> document is keyed by its own <c>Id</c>, as in
+    ///     Marten and Polecat.
+    /// </summary>
+    public override bool SupportsSingleTagRebuild => true;
+
+    /// <summary>
     ///     fisher#42 — Fisher subclasses JasperFx's projection scenario harness and exposes it on
     ///     <c>Advanced.EventProjectionScenarioAsync</c>.
     /// </summary>
@@ -1223,6 +1243,13 @@ public class FisherComplianceFixture : EventStoreComplianceFixture<IDocumentSess
 
         public void AddProjection(ProjectionBase projection, ProjectionLifecycle lifecycle)
             => _options.Projections.Add(projection, lifecycle);
+
+        /// <summary>
+        ///     jasperfx#1420: Fisher's own single-tag projection, constructed bare, so the document folds itself.
+        /// </summary>
+        public void AddSingleTagProjection<TDoc, TTag, TId>(ProjectionLifecycle lifecycle)
+            where TDoc : notnull where TTag : notnull where TId : notnull
+            => _options.Projections.Add(new Fisher.Projections.SingleTagProjection<TDoc, TTag, TId>(), lifecycle);
 
         /// <summary>
         ///     jasperfx#725 — build a composite projection and populate its stages, enrolling

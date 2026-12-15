@@ -142,8 +142,11 @@ public class FisherCompositeProjection : CompositeProjection<IDocumentSession, I
                 + $"such as {typeof(T).FullNameInCode()}.");
         }
 
-        var idType = Storage.AggregateIdentity.ResolveIdType(typeof(T), _options.EventGraph.StreamIdentity);
-        var source = _options.EventGraph.AggregateProjections.Create<T>(idType);
+        // jasperfx#1420: an [AggregateByTag] document is a single-tag projection over its identity member
+        var source = AggregateByTagProjections.FindAttribute(typeof(T)) is { } byTag
+            ? AggregateByTagProjections.Build(typeof(T), byTag.TagType)
+            : _options.EventGraph.AggregateProjections.Create<T>(
+                Storage.AggregateIdentity.ResolveIdType(typeof(T), _options.EventGraph.StreamIdentity));
 
         source.Lifecycle = ProjectionLifecycle.Async;
         source.AssembleAndAssertValidity();

@@ -81,6 +81,14 @@ public class FisherProjectionOptions : ProjectionGraph<IProjection, IDocumentSes
             "T's identity member is found by reflection over its public properties. Under Native AOT the application's source-generated JsonSerializerContext references every serialized property of the aggregate, which keeps it; the same argument document storage rests on (fisher#384), measured in smoke/aot-consumer (fisher#398).")]
     public void Snapshot<T>(SnapshotLifecycle lifecycle) where T : notnull
     {
+        // jasperfx#1420: an [AggregateByTag] document is a single-tag projection over its identity member, folding
+        // every event carrying its tag rather than one stream's, as in Marten 10.2 and Polecat 6.2
+        if (AggregateByTagProjections.FindAttribute(typeof(T)) is { } byTag)
+        {
+            RegisterSnapshot<T>(lifecycle, AggregateByTagProjections.Build(typeof(T), byTag.TagType));
+            return;
+        }
+
         // Closed over the aggregate's own identity type, not the stream identity primitive — the same
         // rule live aggregation follows, and for the same source-generator reason. See CLAUDE.md.
         var idType = Storage.AggregateIdentity.ResolveIdType(typeof(T), _events.StreamIdentity);

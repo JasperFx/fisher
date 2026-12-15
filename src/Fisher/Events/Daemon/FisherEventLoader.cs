@@ -77,8 +77,19 @@ internal sealed class FisherEventLoader : EventLoaderBase
 
         // marten#6003: a projection that groups by DCB tag (IdentityFromTag) needs the events' tags, which the
         // loader otherwise never reads
-        _includeTags = filtering?.IncludeEventTags == true && _events.TagTypes.Count > 0;
+        _includeTags = includeEventTags(filtering) && _events.TagTypes.Count > 0;
     }
+
+    // A composite loads the events once for all of its members, so it reads the stored tags back when any member
+    // groups by them (IdentityFromTag, a SingleTagProjection, an [AggregateByTag] snapshot, jasperfx#1420). The
+    // composite itself never sets IncludeEventTags, so its tag-grouped members used to see no tags and build nothing
+    // (the gap Marten 10.2 and polecat#1229 closed).
+    private static bool includeEventTags(EventFilterable? filtering)
+        => filtering is not null
+           && (filtering.IncludeEventTags
+               || filtering is JasperFx.Events.Projections.Composite.CompositeProjection<IDocumentSession, IQuerySession>
+                   composite
+               && composite.AllProjections().OfType<EventFilterable>().Any(x => x.IncludeEventTags));
 
     public override async Task<EventPage> LoadAsync(EventRequest request, CancellationToken token)
     {
