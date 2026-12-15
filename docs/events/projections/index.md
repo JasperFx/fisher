@@ -10,6 +10,7 @@ or Polecat runs here unaltered.
 | :--- | :--- |
 | [Single stream](/events/projections/single-stream-projections) | One document per stream |
 | [Multi stream](/events/projections/multi-stream-projections) | One document from events across many streams |
+| [Single tag](/events/projections/single-tag-projections) | One document per value of a DCB tag, across streams |
 | [Event projection](/events/projections/event-projections) | Arbitrary writes per event |
 | [Flat table](/events/projections/flat) | Rows in a plain relational table |
 | [Composite](/events/projections/composite) | Several projections as ordered stages under one shard |

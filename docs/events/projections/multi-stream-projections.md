@@ -41,6 +41,12 @@ FanOut<OrderPlaced, OrderLine>(e => e.Lines);
 
 And for anything those cannot express, a custom grouper via `CustomGrouping(...)`.
 
+If your events carry [DCB tags](/events/dcb), `IdentityFromTag<TTag>()` groups them by a tag type instead, and the daemon
+finds one document's events through the tag table. See [A projected document per tag value](/events/dcb#projecting-by-tag).
+When the tag is the projection's only grouping, [`SingleTagProjection`](/events/projections/single-tag-projections)
+(Fisher 2.1) declares `IdentityFromTag<TTag>()` for you, and an `[AggregateByTag]` document does without a projection
+class at all.
+
 ## Lifecycles
 
 Both [inline](/events/projections/inline) and [async](/events/projections/async-daemon) work.
