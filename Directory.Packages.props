@@ -409,16 +409,21 @@
              Fisher needs no reference: ApplyCriteriaTo / DynamicQueryPolicy stay in core, and Fisher.Tests gets the
              engine through JasperFx.Events.ComplianceTests. An application that deploys neither the engine nor the
              CritterWatch agent sees document-diagnostics criteria reported as unsupported, which is the intent. -->
-        <PackageVersion Include="JasperFx" Version="3.25.0" />
-        <PackageVersion Include="JasperFx.Events" Version="3.25.0" />
+        <!-- JasperFx 3.26.0 (from 3.25.0). jasperfx#1403 adds AggregateVersioning.VersionMemberFor(Type), the one
+             shared version-member rule; Fisher keeps no copy of that rule (document versioning maps IVersioned /
+             IRevisioned through the interface map), so there is nothing to replace. jasperfx#1409 / #1425 change
+             ProjectionCoordinatorBase's log levels, which Fisher's own coordinator does not derive from.
+             jasperfx#1423: the aggregate evolver generator analyses every aggregate parameter. -->
+        <PackageVersion Include="JasperFx" Version="3.26.0" />
+        <PackageVersion Include="JasperFx.Events" Version="3.26.0" />
         <!-- The shared cross-store event sourcing compliance suites. Source-only package: the
              suites compile inside Fisher.Tests so JasperFx's aggregate source generator binds
              Fisher's own session types. See src/Fisher.Tests/Compliance. -->
-        <PackageVersion Include="JasperFx.Events.ComplianceTests" Version="3.25.0" />
-        <PackageVersion Include="JasperFx.Events.SourceGenerator" Version="3.25.0" />
+        <PackageVersion Include="JasperFx.Events.ComplianceTests" Version="3.26.0" />
+        <PackageVersion Include="JasperFx.Events.SourceGenerator" Version="3.26.0" />
         <!-- Fisher.Tests only: the Microsoft.Extensions.AI adapter to IEmbeddingProvider, so the
              vector projection page's provider-wiring sample compiles. Fisher itself never takes it. -->
-        <PackageVersion Include="JasperFx.Events.MicrosoftExtensionsAI" Version="3.25.0" />
+        <PackageVersion Include="JasperFx.Events.MicrosoftExtensionsAI" Version="3.26.0" />
 
         <!-- Weasel 9.46.0 (from 9.42.0, spanning 9.43.0, 9.44.0, 9.45.0 and 9.45.1). JasperFx floor
              2.90.2, which Fisher already pins. Reaching Fisher:
