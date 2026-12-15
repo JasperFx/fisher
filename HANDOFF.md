@@ -17,7 +17,16 @@ scoreboard and the things that are true right now but not obvious from either.
 them are shared cross-store compliance tests — 885 event sourcing and 244 document.
 The 28 tests only net11.0 runs are `Fisher.Tests.Unions` and the union-typed events docs sample
 (`union_event_samples`): C# 15 union types compile there alone.
-On JasperFx **3.25.0** / Weasel **10.1.0**, and the .NET 11 GA (11.0.0) Microsoft packages on net11.0.
+On JasperFx **3.26.0** / Weasel **10.1.0**, and the .NET 11 GA (11.0.0) Microsoft packages on net11.0.
+
+## JasperFx 3.26.0
+
+- **JasperFx 3.26.0** (from 3.25.0) needs no code in Fisher. jasperfx#1403 makes the version-member rule shared
+  (`AggregateVersioning.VersionMemberFor(Type)`); Fisher has no copy of it to replace, because document versioning maps
+  `IVersioned` / `IRevisioned` through the interface map in `DocumentMetadata.ApplyConventions`. jasperfx#1409 / #1425
+  change `ProjectionCoordinatorBase`'s log levels, and Fisher's coordinator does not derive from it. jasperfx#1423 (the
+  aggregate evolver generator now reads every aggregate parameter) leaves Fisher's build warnings unchanged.
+  `JasperFx.Events.ComplianceTests` 3.26.0 ships the same 87 suites as 3.25.0, and the counts below are unchanged.
 
 ## JasperFx 3.25.0 and Weasel 10.1.0 (2.1)
 
@@ -1713,7 +1722,7 @@ Three of the seven turned up a real defect or a wrong premise, which is the usef
 
 ## Where we are against the compliance suites
 
-`JasperFx.Events.ComplianceTests` 3.25.0 ships 87 suites; Fisher enrolls **86 of them, 1129 tests**.
+`JasperFx.Events.ComplianceTests` 3.26.0 ships 87 suites; Fisher enrolls **86 of them, 1129 tests**.
 Fisher passes **1129 of them, across all
 86 suites**. Every suite compiles; every one is also subclassed and running. The five that did not
 pass on the 2.65.0 pin were the upstream ones described at the top of this file, and 2.66.0 closed

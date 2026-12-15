@@ -9,7 +9,7 @@ namespace Fisher.Tests.Compliance;
  * these tests cannot drift between the products.
  *
  * Suites were added one at a time as Fisher grew into them, and eighty-six are enrolled from
- * JasperFx.Events.ComplianceTests 3.25.0, which itself ships eighty-seven concrete suites. The one left out is
+ * JasperFx.Events.ComplianceTests 3.26.0, which itself ships eighty-seven concrete suites. The one left out is
  * excused in compliance_suite_inventory: BackfillCompliance (3.7.0) until the backfill half of fisher#643.
  * CompositeKeepUnchangedMembersCompliance (3.15.1, jasperfx#684) was the second until fisher#109.
  * MultiDatabaseExplorerCompliance is one file holding two arms.
