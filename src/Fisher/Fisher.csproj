@@ -16,6 +16,8 @@
     <ItemGroup>
         <InternalsVisibleTo Include="Fisher.Tests" />
         <InternalsVisibleTo Include="Fisher.TestUtils" />
+        <!-- fisher#777: the AspNetCore results write with the session's store serializer. -->
+        <InternalsVisibleTo Include="Fisher.AspNetCore" />
         <!-- fisher#547: the writer-queue benchmark turns the 1 ms busy handler off for its bh-* modes. -->
         <InternalsVisibleTo Include="Fisher.Benchmarks" />
     </ItemGroup>

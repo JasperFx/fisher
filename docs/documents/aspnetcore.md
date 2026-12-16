@@ -37,8 +37,8 @@ bytes".
 
 ::: tip
 `StreamMany` uses Fisher's own [JSON array read](/documents/querying/query-json), which concatenates
-the stored `data` columns in .NET. Polecat's equivalent materializes objects and calls
-`JsonSerializer.SerializeToUtf8Bytes`, which throws away the saving the type exists for.
+the stored `data` columns in .NET. Polecat's equivalent reads each row as an object and serializes it
+again, which throws away the saving the type exists for.
 :::
 
 The bytes are exactly what the serializer wrote. Neither sibling can promise that — `jsonb` normalises
@@ -80,6 +80,33 @@ app.MapGet("/order/{id:guid}", (Guid id, IQuerySession session) =>
 **`StreamAggregate` reads the ETag before folding.** A stream's version moves if and only if an event
 was appended, so a matching `If-None-Match` answers `304` having read one row of `fi_streams` and
 folded nothing. For a long stream that is the whole value.
+:::
+
+### JSON casing
+
+`StreamEventState`, `StreamEvents` and `StreamAggregate` have no stored JSON to copy, so they serialize
+their body. They use the **store's serializer** (`StoreOptions.Serializer`, set with
+`ConfigureSerialization`), not ASP.NET Core's `JsonOptions`, so their property names follow the same
+casing as the stored JSON that `StreamOne`, `StreamMany` and `StreamPaged` send. Configure another
+casing on the store and every result follows it:
+
+```cs
+var store = DocumentStore.For(opts =>
+{
+    opts.ConnectionString = "Data Source=app.db";
+
+    // Every result now writes snake_case: "chart_name", "miles_sailed", "event_type_name", ...
+    opts.ConfigureSerialization(casing: Casing.SnakeCase);
+});
+```
+
+Marten.AspNetCore and Polecat.AspNetCore do the same.
+
+::: warning
+Before [fisher#777](https://github.com/JasperFx/fisher/issues/777), these three results wrote with
+ASP.NET Core's `JsonOptions`. With the defaults that is camelCase too, so nothing changes unless the
+store or the application configured a different casing, enum handling or converters. Then these
+results now follow the store, as the document results always did.
 :::
 
 ::: tip
