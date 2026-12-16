@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
-using System.Text.Json;
+using System.Text;
+using Fisher.Internal;
 using JasperFx.Events;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -123,8 +124,8 @@ public sealed class StreamEventState : IResult, IEndpointMetadataProvider
 
         httpContext.Response.StatusCode = OnFoundStatus;
 
-        await httpContext.Response.WriteAsJsonAsync(StreamStateResponse.From(state), options: null, ContentType,
-            httpContext.RequestAborted).ConfigureAwait(false);
+        await httpContext.WriteStoreJsonAsync(_session, StreamStateResponse.From(state), ContentType)
+            .ConfigureAwait(false);
     }
 
     /// <summary>Advertises <c>200: StreamStateResponse</c>, <c>304</c> and <c>404</c>.</summary>
@@ -200,8 +201,8 @@ public sealed class StreamEvents : IResult, IEndpointMetadataProvider
 
         httpContext.Response.StatusCode = OnFoundStatus;
 
-        await httpContext.Response.WriteAsJsonAsync(EventResponse.From(events), options: null, ContentType,
-            httpContext.RequestAborted).ConfigureAwait(false);
+        await httpContext.WriteStoreJsonAsync(_session, EventResponse.From(events), ContentType)
+            .ConfigureAwait(false);
     }
 
     /// <summary>Advertises <c>200: EventResponse[]</c> and <c>404</c>.</summary>
@@ -301,8 +302,7 @@ public sealed class StreamAggregate<T> : IResult, IEndpointMetadataProvider wher
 
         httpContext.Response.StatusCode = OnFoundStatus;
 
-        await httpContext.Response.WriteAsJsonAsync(aggregate, options: null, ContentType, httpContext.RequestAborted)
-            .ConfigureAwait(false);
+        await httpContext.WriteStoreJsonAsync(_session, aggregate, ContentType).ConfigureAwait(false);
     }
 
     /// <summary>Advertises <c>200: T</c>, <c>304</c> and <c>404</c>.</summary>
@@ -323,6 +323,29 @@ public sealed class StreamAggregate<T> : IResult, IEndpointMetadataProvider wher
 /// </summary>
 internal static class ConditionalResponses
 {
+    /// <summary>
+    ///     fisher#777: write <paramref name="value" /> with the store's serializer, not ASP.NET Core's
+    ///     <c>JsonOptions</c>, so the aggregate and event results have the casing (and enum storage,
+    ///     converters) of the stored JSON that <see cref="StreamOne{T}" /> and <see cref="StreamMany{T}" />
+    ///     send. Marten.AspNetCore and Polecat.AspNetCore do the same.
+    /// </summary>
+    internal static async Task WriteStoreJsonAsync(this HttpContext context, IQuerySession session, object value,
+        string contentType)
+    {
+        if (session is not FisherSession fisher)
+        {
+            throw new InvalidOperationException(
+                $"Fisher.AspNetCore results need a session opened by a Fisher DocumentStore, not a {session.GetType().FullName}.");
+        }
+
+        var bytes = Encoding.UTF8.GetBytes(fisher.FisherSerializer.ToJson(value));
+
+        context.Response.ContentType = contentType;
+        context.Response.ContentLength = bytes.Length;
+
+        await context.Response.Body.WriteAsync(bytes, context.RequestAborted).ConfigureAwait(false);
+    }
+
     internal static Task<bool> TryWriteNotModifiedAsync(this HttpContext context, long version)
     {
         var etag = ETagHelpers.Format(version);
