@@ -26,6 +26,32 @@ await session.SaveChangesAsync();
 Nothing is written until `SaveChangesAsync`. Events commit in the same transaction as documents,
 patches, raw SQL commands and inline projection writes.
 
+### Appending to a stream that does not exist yet
+
+A plain `Append` starts a missing stream. The new stream has no aggregate type unless the `StreamAction`
+that `Append` returns declares one. Set its `AggregateType` and Fisher writes that type on the stream row,
+the same as `StartStream<T>` does, so `FetchStreamStateAsync` reports it:
+
+```cs
+var action = session.Events.Append(orderId, new OrderPlaced(…));
+action.AggregateType = typeof(Order);   // the stream starts as an Order stream if it is new
+
+await session.SaveChangesAsync();
+```
+
+The type is written only when the stream starts. On a stream that already exists, the append goes through as
+usual and the stream row's type is left alone.
+
+Wolverine's store-agnostic `Storage.AppendEvents<T>(id, events)` does exactly this. It works the same way
+under every Fisher setting: Guid or string identity, and single or conjoined tenancy.
+
+:::: tip No mandatory stream type declaration
+Marten has `UseMandatoryStreamTypeDeclaration`, which refuses to start a stream with no declared aggregate
+type. Fisher has no such option. A stream may start with no type, from `StartStream` without a type
+argument or from a plain `Append`. Under Marten's option, an `Append` with `AggregateType` set counts as
+declared and starts the stream there too (marten#6325).
+::::
+
 ## How the append works
 
 Fisher uses **QuickAppend** — direct `INSERT` statements, no stored procedures. Version numbers are
