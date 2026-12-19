@@ -7,6 +7,11 @@ fixture is genuinely isolated.
 Fisher's own suite works exactly this way: no Docker Compose file, no fixture ordering, no shared xUnit
 collection.
 
+::: tip
+For a tutorial that tests one application with Wolverine, Alba and Bobcat together, with the Fisher
+equivalent of each data and projection helper, see [Testing a Critter Stack Application](https://jasperfx.net/tutorials/testing/data-and-projections) on jasperfx.net.
+:::
+
 ## A throwaway store per test
 
 ```cs
