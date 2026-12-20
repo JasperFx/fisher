@@ -107,7 +107,7 @@ var missing = await query.Query<StoredFile>()
     .Where(x => x.BinaryData == null)
     .ToListAsync();
 ```
-<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Documents/binary_documents.cs#L430-L437' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_querying_for_binary_documents_without_a_payload' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Documents/binary_documents.cs#L433-L440' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_querying_for_binary_documents_without_a_payload' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 Comparing `BinaryData` to anything but `null` throws a `BadLinqExpressionException`, and
@@ -128,7 +128,7 @@ var names = await query.Query<StoredFile>()
     .Select(x => new FileSummary(x.Id, x.FileName))
     .ToListAsync();
 ```
-<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Documents/binary_documents.cs#L400-L408' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_selecting_binary_document_metadata_only' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Documents/binary_documents.cs#L403-L411' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_selecting_binary_document_metadata_only' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 ## Raw JSON

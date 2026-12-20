@@ -20,10 +20,12 @@ namespace Fisher.Serialization;
 ///         source-generated <see cref="System.Text.Json.Serialization.JsonSerializerContext" />.
 ///     </para>
 ///     <para>
-///         <see cref="Serializer" /> wraps its options' resolver in this one at construction and after every
-///         <c>Configure()</c>, and the store wraps it once more when it is built, which catches a resolver replaced
-///         through <c>ConfigureSerialization(configure: ...)</c>, <c>NonPublicMembersStorage</c> or the Weasel base
-///         class.
+///         <see cref="Serializer" /> wraps its options' resolver in this one at construction, and the store wraps it
+///         once more when it is built, which catches a resolver replaced since through
+///         <c>ConfigureSerialization(configure: ...)</c>, <c>Configure()</c> or <c>NonPublicMembersStorage</c>.
+///         <see cref="Serializer" /> itself stays a subclass of Weasel's with nothing but constructors
+///         (see <c>shared_serializer</c>), so a serializer used on its own, outside any store, only has the
+///         constructor's wrapping.
 ///     </para>
 ///     <para>
 ///         A copy of Marten's resolver (and Polecat's). Nothing in it is store-specific, so it could move next to

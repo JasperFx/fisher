@@ -66,20 +66,4 @@ public class Serializer : SystemTextJsonSerializer, ISerializer, Weasel.Storage.
     {
         BinaryDocumentTypeInfoResolver.ExcludeFrom(Options);
     }
-
-    /// <summary>
-    ///     Apply custom configuration to the underlying <see cref="JsonSerializerOptions" />.
-    /// </summary>
-    /// <remarks>
-    ///     Hides the Weasel base's <c>Configure()</c>, which is not virtual, so a configure action that replaced the
-    ///     <see cref="JsonSerializerOptions.TypeInfoResolver" /> (a source-generated
-    ///     <see cref="System.Text.Json.Serialization.JsonSerializerContext" />, say) does not put
-    ///     <see cref="JasperFx.IBinaryDocument.BinaryData" /> back into the JSON (port of marten#6351). A call through
-    ///     the base type is caught when the store is built.
-    /// </remarks>
-    public new void Configure(Action<JsonSerializerOptions> configure)
-    {
-        base.Configure(configure);
-        BinaryDocumentTypeInfoResolver.ExcludeFrom(Options);
-    }
 }

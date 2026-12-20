@@ -236,10 +236,13 @@ public class binary_documents : IAsyncLifetime
     }
 
     [Fact]
-    public void replacing_the_resolver_through_configure_keeps_the_bytes_out()
+    public async Task replacing_the_resolver_through_configure_keeps_the_bytes_out()
     {
         var serializer = new Serializer();
         serializer.Configure(o => o.TypeInfoResolver = BinaryDocumentsJsonContext.Default);
+
+        // The store wraps the replaced resolver when it is built
+        await storeOptions(opts => opts.Serializer = serializer);
 
         serializer.ToJson(newFile("configured.txt", "configured"))
             .ShouldNotContain(nameof(IBinaryDocument.BinaryData), Case.Insensitive);
