@@ -374,12 +374,17 @@ session.Query<Order>().Where(x => x.Lines.Contains(lineId));
 session.Query<Order>().OrderBy(x => x.CustomerId).Select(x => x.CustomerId);
 ```
 
-Registration makes Fisher store the wrapper in the JSON as its primitive. An unregistered wrapper is
-stored as an object, `{"value":…}`, which SQLite cannot compare against a value. The one exception is
-the document's **identity**: `Where(x => x.Id == id)` and `Select(x => x.Id)` work whether or not the
-id type is registered, because the `id` column always holds the inner value. See
+Registration makes Fisher store the wrapper in the JSON as its primitive. The document's **identity**
+works whether or not the id type is registered, because the `id` column always holds the inner value. See
 [Strong-typed identifiers](/documents/identity) for what registering changes about rows already
 written.
+
+<Badge type="tip" text="New in 2.2" /> An unregistered wrapper that is a value type (a `record struct`, say) can be
+compared, ordered and matched with `Contains()` too (marten#6335). Without a converter, System.Text.Json writes it as an
+object, `{"value":…}`, and Fisher reads the member at that inner key; with a converter that writes the bare value, as
+Vogen and StronglyTypedId emit, it reads the member itself. Before 2.2 a predicate on either was refused by
+Microsoft.Data.Sqlite with "No mapping exists from object type …". This follows the store's own System.Text.Json
+options, so under a custom `ISerializer`, or for a wrapper that is a class, register the wrapper instead.
 
 ## Union-typed members {#union-typed-members}
 
@@ -399,6 +404,12 @@ Refused by name, rather than answered with a test that would match the wrong row
 whole union as an ordering key, a type that is not one of the cases, an object case compared whole, and
 two cases the stored JSON cannot tell apart (an `int` and a `long` case, or two object cases where neither
 always writes a property the other lacks).
+
+<Badge type="tip" text="New in 2.2" /> An object case is recognised by the properties only the other cases write and,
+where those can't rule a case out, by the properties it always writes that the other case never does (marten#6329).
+Adding a property to a case therefore leaves the rows stored before the change visible to a type test on that case, as
+they are when loaded. Before 2.2 a case required every property it always writes that no other case has, so those rows
+silently dropped out of `x.Payment.Value is Card` and into its negation.
 
 ## Metadata operators
 

@@ -77,7 +77,7 @@ internal class DocumentProviderRegistry : ProviderGraphBase
     ///     A sub-class's provider with every type closed statically, for <c>AddSubClass&lt;TSub&gt;()</c>.
     /// </summary>
     /// <remarks>
-    ///     The stored identity type is always one of the four canonical ones (a wrapper stores its inner
+    ///     The stored identity type is always one of the five canonical ones (a wrapper stores its inner
     ///     value), so this switch is complete.
     /// </remarks>
     internal object BuildSubClassProvider<TSub, TBase>(DocumentMapping mapping)
@@ -90,6 +90,7 @@ internal class DocumentProviderRegistry : ProviderGraphBase
         if (idType == typeof(string)) return BuildTypedSubClassProvider<TSub, TBase, string>(mapping);
         if (idType == typeof(int)) return BuildTypedSubClassProvider<TSub, TBase, int>(mapping);
         if (idType == typeof(long)) return BuildTypedSubClassProvider<TSub, TBase, long>(mapping);
+        if (idType == typeof(DateOnly)) return BuildTypedSubClassProvider<TSub, TBase, DateOnly>(mapping);
 
         throw new NotSupportedException(
             $"Fisher cannot store '{typeof(TSub).FullName}' by a stored identity of type '{idType.Name}'.");
@@ -181,6 +182,14 @@ internal class DocumentProviderRegistry : ProviderGraphBase
             {
                 return BuildTypedProvider(mapping, new HiloLongIdentification<T>(mapping.IdMember, typeof(T)));
             }
+
+            // Fisher 2.2 (fisher#779): Weasel's assigned-DateOnly strategy, the one
+            // Identifications.ForAssignedDateOnly closes, closed statically here for Native AOT like the four
+            // above. It never generates an id and refuses default(DateOnly) at the write.
+            if (idType == typeof(DateOnly))
+            {
+                return BuildTypedProvider(mapping, new DateOnlyIdentification<T>(mapping.IdMember));
+            }
         }
         else
         {
@@ -199,6 +208,8 @@ internal class DocumentProviderRegistry : ProviderGraphBase
                     return BuildTypedProvider(mapping, number);
                 case IIdentification<T, long> number:
                     return BuildTypedProvider(mapping, number);
+                case IIdentification<T, DateOnly> date:
+                    return BuildTypedProvider(mapping, date);
             }
         }
 
@@ -268,6 +279,12 @@ internal class DocumentProviderRegistry : ProviderGraphBase
         {
             return BuildTypedProvider(mapping, new StrongTypedIdentification<TDoc, TId, long>(info, member,
                 s => s.SequenceFor(typeof(TDoc)).NextLong()));
+        }
+
+        // A wrapped day, BookingDay(DateOnly): assigned like the raw form, so no generator.
+        if (inner == typeof(DateOnly))
+        {
+            return BuildTypedProvider(mapping, new StrongTypedIdentification<TDoc, TId, DateOnly>(info, member, null));
         }
 
         return null;

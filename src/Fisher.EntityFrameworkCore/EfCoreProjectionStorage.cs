@@ -155,12 +155,21 @@ internal sealed class EfCoreProjectionStorage<TDoc, TId, TContext> : IProjection
         }
     }
 
+    // Ids per LoadManyAsync query: one round trip per thousand slices, and an IN list well inside SQLite's
+    // parameter limit however the provider translates a parameterized collection.
+    private const int LoadManyChunkSize = 1000;
+
+    /// <summary>
+    ///     marten#6345 / #6346, Fisher 2.2: the aggregates of every slice in a page, in one query per thousand ids rather
+    ///     than one <c>FindAsync</c> round trip each, which made rebuilds of EF Core projections bound by round trips,
+    ///     especially for custom groupings that fan one event out into many slices.
+    /// </summary>
     /// <remarks>
-    ///     <c>FindAsync</c> per id rather than one <c>Where(x => ids.Contains(x.Id))</c>, because Find
-    ///     answers from the change tracker before it goes to the database — so a slice whose entity this
-    ///     batch has already loaded or created costs no query, and more importantly comes back as the
-    ///     <em>same instance</em> the earlier slice mutated. A query would materialise a second one and
-    ///     the two would race to overwrite each other at commit.
+    ///     The change tracker is still asked first, as <c>FindAsync</c> asked it: a slice whose entity this batch has
+    ///     already loaded or created costs no query, and more importantly comes back as the <em>same instance</em> the
+    ///     earlier slice mutated. The query for the rest is a tracking query, so EF's identity resolution hands back a
+    ///     tracked instance rather than a second copy that would race the first at commit. Rows another tenant owns
+    ///     are left out, as <see cref="OwnedByThisTenant" /> leaves them out of a single load.
     /// </remarks>
     public async Task<IReadOnlyDictionary<TId, TDoc>> LoadManyAsync(TId[] identities,
         CancellationToken cancellationToken)
@@ -170,14 +179,53 @@ internal sealed class EfCoreProjectionStorage<TDoc, TId, TContext> : IProjection
         try
         {
             var found = new Dictionary<TId, TDoc>();
-
-            foreach (var id in identities)
+            if (identities.Length == 0)
             {
-                var document = await FindUnsafeAsync(id, cancellationToken).ConfigureAwait(false);
+                return found;
+            }
 
-                if (document is not null)
+            var local = _context.Set<TDoc>().Local;
+            var untracked = new List<TId>();
+
+            foreach (var id in identities.Distinct())
+            {
+                if (local.FindEntryUntyped(KeyValuesFor(id)) is { } entry)
                 {
-                    found[id] = document;
+                    if (OwnedByThisTenant(entry.Entity) is { } document)
+                    {
+                        found[id] = document;
+                    }
+                }
+                else
+                {
+                    untracked.Add(id);
+                }
+            }
+
+            var keyName = IdentityPropertyName;
+            var compositeTenantKey = IsTenanted && KeyProperties.Contains(TenantIdProperty);
+            var tenantId = TenantId;
+
+            foreach (var chunk in untracked.Chunk(LoadManyChunkSize))
+            {
+                // A list rather than the chunk array: with C# 14's first-class spans, array.Contains can bind to
+                // MemoryExtensions.Contains, which not every supported EF Core version translates
+                var ids = chunk.ToList();
+                var query = _context.Set<TDoc>()
+                    .AsTracking()
+                    .Where(x => ids.Contains(EF.Property<TId>(x, keyName)));
+
+                if (compositeTenantKey)
+                {
+                    query = query.Where(x => EF.Property<string>(x, TenantIdProperty) == tenantId);
+                }
+
+                foreach (var entity in await query.ToListAsync(cancellationToken).ConfigureAwait(false))
+                {
+                    if (OwnedByThisTenant(entity) is { } document)
+                    {
+                        found[IdentityUnsafe(document)] = document;
+                    }
                 }
             }
 

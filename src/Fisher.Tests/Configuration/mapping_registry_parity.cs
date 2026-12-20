@@ -221,6 +221,10 @@ public class mapping_registry_parity : IAsyncLifetime
     ///     A value Fisher cannot render unambiguously is refused by name rather than reached for with
     ///     <c>ToString()</c> — the marten#4954 class, one place over.
     /// </summary>
+    /// <remarks>
+    ///     A two-member struct: since Fisher 2.2 a single-value wrapper such as <c>Tag(string)</c> is compared at the
+    ///     value it wraps even unregistered (marten#6335), so it renders as that value and is no longer refused.
+    /// </remarks>
     [Fact]
     public async Task an_unrenderable_index_predicate_value_is_refused_by_name()
     {
@@ -228,7 +232,7 @@ public class mapping_registry_parity : IAsyncLifetime
 
         var refusal = Should.Throw<BadLinqExpressionException>(() =>
             store.Options.Schema.For<Catch>()
-                .Index(x => x.Weight, name: "idx_bad", predicate: x => x.Tag == new Tag("x")));
+                .Index(x => x.Weight, name: "idx_bad", predicate: x => x.Tag == new Tag("x", 1)));
 
         refusal.Message.ShouldContain("Tag");
     }
@@ -473,7 +477,7 @@ public class mapping_registry_parity : IAsyncLifetime
 
     // ---- fixture types ----
 
-    public record struct Tag(string Value);
+    public record struct Tag(string Value, int Rank);
 
     public class Catch
     {

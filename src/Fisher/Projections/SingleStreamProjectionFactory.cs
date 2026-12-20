@@ -55,6 +55,7 @@ internal sealed class SingleStreamProjectionFactory
         if (idType == typeof(string)) return new SingleStreamProjection<TDoc, string>();
         if (idType == typeof(int)) return new SingleStreamProjection<TDoc, int>();
         if (idType == typeof(long)) return new SingleStreamProjection<TDoc, long>();
+        if (idType == typeof(DateOnly)) return new SingleStreamProjection<TDoc, DateOnly>();
 
         return _declared.TryGetValue(typeof(TDoc), out var declared)
             ? declared()

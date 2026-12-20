@@ -177,10 +177,44 @@ internal static class UnionCaseTests
         }
 
         var otherProperties = others.SelectMany(x => x.Properties).ToHashSet();
-        var required = target.AlwaysWritten.Except(otherProperties).OrderBy(x => x, StringComparer.Ordinal).ToArray();
+        var required = RequiredToTellApart(target, others);
         var absent = otherProperties.Except(target.Properties).OrderBy(x => x, StringComparer.Ordinal).ToArray();
 
         return UnionCaseTest.ObjectWith(required, absent);
+    }
+
+    /// <summary>
+    ///     marten#6329 (Fisher 2.2): the properties a row must have to be a <paramref name="target" />, which are only
+    ///     the ones needed to tell it from another case.
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         Requiring every property the case always writes that no other case has made the test depend on the
+    ///         case's whole current shape. Adding a property to a case then hid every row stored before the change from
+    ///         LINQ, with no error, while the same rows still loaded as that case.
+    ///     </para>
+    ///     <para>
+    ///         A row of another case that always writes a property this case does not have already fails the
+    ///         absent-property test, so nothing needs to be required to rule it out. Only another case the absent
+    ///         properties cannot rule out needs a required property, and only one this case always writes and that
+    ///         case never does: a property both write tells nothing apart. When the absent properties rule out every
+    ///         other case, nothing is required.
+    ///     </para>
+    /// </remarks>
+    private static string[] RequiredToTellApart(CaseShape target, IReadOnlyList<CaseShape> others)
+    {
+        var required = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var other in others)
+        {
+            if (other.AlwaysWritten.Any(x => !target.Properties.Contains(x))) continue;
+
+            foreach (var property in target.AlwaysWritten)
+            {
+                if (!other.Properties.Contains(property)) required.Add(property);
+            }
+        }
+
+        return required.ToArray();
     }
 
     private static BadLinqExpressionException Ambiguous(Type unionType, CaseShape target, CaseShape other,

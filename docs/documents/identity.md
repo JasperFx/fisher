@@ -1,7 +1,7 @@
 # Document Identity
 
 Fisher finds a document's identity member by convention — a public member named `Id` or `id` — or by
-`[Identity]`. Four types are supported directly, plus a wrapper around any of them.
+`[Identity]`. Five types are supported directly, plus a wrapper around any of them.
 
 | Id type | Column | Assigned by |
 | :--- | :--- | :--- |
@@ -9,6 +9,7 @@ Fisher finds a document's identity member by convention — a public member name
 | `string` | TEXT | You |
 | `int` | INTEGER | Fisher, from a [Hi-Lo sequence](#hi-lo-sequences) |
 | `long` | INTEGER | Fisher, from a Hi-Lo sequence |
+| `DateOnly` <Badge type="tip" text="New in 2.2" /> | TEXT, `yyyy-MM-dd` | You; see [DateOnly](#dateonly-ids) |
 
 ```cs
 public class User
@@ -37,6 +38,90 @@ types.
 
 Fisher converts on every write path it owns. The one place it can reach you is
 [raw SQL](/documents/querying/raw-sql), where Fisher converts your parameter for you.
+
+## DateOnly <Badge type="tip" text="New in 2.2" /> {#dateonly-ids}
+
+A one-per-day read model can be keyed by the day itself, raw or wrapped by a strong-typed identifier such as
+`LedgerDay(DateOnly)` (fisher#779):
+
+<!-- snippet: sample_documents_date_only_id -->
+<a id='snippet-sample_documents_date_only_id'></a>
+```cs
+// One document per day, keyed by the day itself: a TEXT id column holding yyyy-MM-dd
+public class DailyRate
+{
+    public DateOnly Id { get; set; }
+    public decimal Rate { get; set; }
+}
+```
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Documents/date_only_identities.cs#L7-L14' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_documents_date_only_id' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+The id column is TEXT holding `yyyy-MM-dd`, written with JasperFx's `DocumentIdentity.FormatId` whatever the culture or
+calendar, so it sorts in date order and a range over the ids (`x.Id >= monday && x.Id < nextMonday`) uses the primary
+key. It is the same text Fisher already writes for a `DateOnly` member inside a document.
+
+- **A `DateOnly` id is always assigned.** Nothing generates one, and storing a document whose id is `default(DateOnly)`
+  (0001-01-01), raw or wrapped, is refused with an `InvalidOperationException`. The strategy is Weasel's
+  `DateOnlyIdentification`, the one `Identifications.ForAssignedDateOnly` builds.
+- Load one with `LoadAsync<T>(object id)`, passing the `DateOnly` or the wrapper, and many with
+  `LoadManyAsync<T, DateOnly>(...)`.
+- Wherever an id has to be text, in the document diagnostics for example, it is `yyyy-MM-dd`.
+
+An aggregate projection can be keyed by a day too, for one document per day:
+
+<!-- snippet: sample_date_only_projection_identity -->
+<a id='snippet-sample_date_only_projection_identity'></a>
+```cs
+public readonly record struct SalesDay(DateOnly Value);
+
+public record OrderPlacedOn(SalesDay Day, decimal Amount);
+
+public class DailyOrderTotal
+{
+    public SalesDay Id { get; set; }
+    public decimal Amount { get; set; }
+    public int Orders { get; set; }
+
+    public void Apply(OrderPlacedOn e)
+    {
+        Amount += e.Amount;
+        Orders++;
+    }
+}
+
+public partial class DailyOrderTotalProjection : Fisher.Projections.MultiStreamProjection<DailyOrderTotal, SalesDay>
+{
+    public DailyOrderTotalProjection()
+    {
+        Identity<OrderPlacedOn>(x => x.Day);
+    }
+}
+
+public class RawDailyOrderTotal
+{
+    public DateOnly Id { get; set; }
+    public decimal Amount { get; set; }
+    public int Orders { get; set; }
+
+    public void Apply(OrderPlacedOn e)
+    {
+        Amount += e.Amount;
+        Orders++;
+    }
+}
+
+public partial class RawDailyOrderTotalProjection
+    : Fisher.Projections.MultiStreamProjection<RawDailyOrderTotal, DateOnly>
+{
+    public RawDailyOrderTotalProjection()
+    {
+        Identity<OrderPlacedOn>(x => x.Day.Value);
+    }
+}
+```
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Projections/date_only_projection_identity.cs#L8-L55' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_date_only_projection_identity' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
 
 ## Hi-Lo sequences
 
@@ -92,7 +177,7 @@ table creation would be far too late. `AutoCreate.None` is honoured in both plac
 
 ## Strong-typed identities
 
-A wrapper struct or class standing in for one of the four types works as both an aggregate's identity
+A wrapper struct or class standing in for one of the five types works as both an aggregate's identity
 and a document's:
 
 <!-- snippet: sample_documents_strong_typed_id -->

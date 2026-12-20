@@ -253,6 +253,8 @@ public class FisherComplianceFixture : EventStoreComplianceFixture<IDocumentSess
             string key => session.LoadAsync<T>(key, token),
             int number => session.LoadAsync<T>(number, token),
             long number => session.LoadAsync<T>(number, token),
+            // fisher#779 (jasperfx#1458): DcbDateOnlyTagCompliance projects one document per raw DateOnly
+            DateOnly => session.LoadAsync<T>(id, token),
             // A strong-typed id wrapper: close the two-parameter overload over it. Reflection because
             // the suite hands the id over as object, and its runtime type is the only thing naming TId.
             _ => (Task<T?>)typeof(IQuerySession)
@@ -730,6 +732,18 @@ public class FisherComplianceFixture : EventStoreComplianceFixture<IDocumentSess
     ///     of an <c>[AggregateByTag]</c> document, top-level and in a composite.
     /// </summary>
     public override bool SupportsSingleTagProjections => true;
+
+    /// <summary>
+    ///     fisher#779 (jasperfx#1453). DateOnly DCB tag values in a TEXT tag column holding <c>TagValueCodec</c>'s
+    ///     <c>yyyy-MM-dd</c>, read back through <c>TagValueCodec.Parse</c> as the tag type.
+    /// </summary>
+    public override bool SupportsDateOnlyTags => true;
+
+    /// <summary>
+    ///     jasperfx#1451. <c>EventGraph</c> overrides <c>KnownEventTypes()</c> with its own event mappings, so the type of a
+    ///     <c>[DcbTag]</c> member on an event registered with <c>AddEventType</c> is registered as a tag type.
+    /// </summary>
+    public override bool SupportsDcbTagMemberDiscovery => true;
 
     /// <summary>
     ///     jasperfx#1420. <c>Advanced.RebuildSingleTagAsync&lt;T&gt;</c>, which <c>IEventStore.RebuildSingleTagAsync</c>

@@ -462,6 +462,15 @@ public partial class EventGraph : EventRegistry, IAggregationSourceFactory<IQuer
     public IReadOnlyList<FisherEventType> AllKnownEventTypes() => _eventTypes.Values.ToList();
 
     /// <summary>
+    ///     jasperfx#1451: Fisher keeps its event mappings in its own cache rather than in <see cref="EventRegistry" />'s,
+    ///     so tag discovery is handed them here. Since Fisher 2.2 the type of a <c>[DcbTag]</c> member on an event
+    ///     registered with <c>AddEventType</c> is registered as a tag type without <c>RegisterTagType</c>, as one on an
+    ///     event a projection handles already was.
+    /// </summary>
+    protected override IEnumerable<Type> KnownEventTypes()
+        => _eventTypes.Keys.Concat(base.KnownEventTypes()).Distinct().ToList();
+
+    /// <summary>
     ///     The alias persisted in <c>fi_streams.type</c>: the aggregate type's SIMPLE name.
     /// </summary>
     /// <remarks>

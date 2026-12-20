@@ -113,10 +113,16 @@ public partial class DocumentStore : IDocumentStore
         // IConfigureFisher contribution may have added one), before AssertValidity, which refuses
         // IdentityFromTag<TTag>() over an unregistered tag type, and before anything reads EventGraph.TagTypes
         // to build the tag tables. A registration discovery cannot make is logged and never thrown.
-        options.EventGraph.DiscoverTagTypesFrom(options.Projections.All,
-            options.LogFactory is { } logFactory
-                ? Microsoft.Extensions.Logging.LoggerFactoryExtensions.CreateLogger<DocumentStore>(logFactory)
-                : null);
+        // fisher#776: an identity wrapping a value no tag table can hold is passed over and logged rather than
+        // registered, and a tag type registered some other way that no tag table can hold is refused here, not
+        // at schema build.
+        var tagDiscoveryLogger = options.LogFactory is { } logFactory
+            ? Microsoft.Extensions.Logging.LoggerFactoryExtensions.CreateLogger<DocumentStore>(logFactory)
+            : null;
+        options.EventGraph.DiscoverTagTypesFrom(
+            options.EventGraph.ProjectionsForTagDiscovery(options.Projections.All, tagDiscoveryLogger),
+            tagDiscoveryLogger);
+        options.EventGraph.AssertTagTypesAreSupported();
 
         // Builds the async shard registry and fails fast on duplicate projection names.
         options.Projections.AssertValidity(options);

@@ -166,6 +166,12 @@ internal sealed class ValueTypeJsonConverter<TOuter> : JsonConverter<TOuter>
                 : reader.GetInt64();
         }
 
+        // Fisher 2.2: a wrapped day, written as System.Text.Json writes a DateOnly, yyyy-MM-dd.
+        if (simple == typeof(DateOnly))
+        {
+            return JasperFx.DocumentIdentity.ParseId(reader.GetString()!, typeof(DateOnly));
+        }
+
         throw new JsonException($"{typeof(TOuter).FullName} wraps {simple.FullName}, which Fisher cannot store.");
     }
 
@@ -188,6 +194,9 @@ internal sealed class ValueTypeJsonConverter<TOuter> : JsonConverter<TOuter>
             case long l:
                 writer.WriteNumberValue(l);
                 break;
+            case DateOnly d:
+                writer.WriteStringValue(JasperFx.DocumentIdentity.FormatId(d));
+                break;
             case var other:
                 throw new JsonException(
                     $"{typeof(TOuter).FullName} wraps {other.GetType().FullName}, which Fisher cannot store.");
@@ -204,6 +213,7 @@ internal sealed class ValueTypeJsonConverter<TOuter> : JsonConverter<TOuter>
         object inner = simple == typeof(string) ? text
             : simple == typeof(Guid) ? Guid.Parse(text)
             : simple == typeof(int) ? int.Parse(text, CultureInfo.InvariantCulture)
+            : simple == typeof(DateOnly) ? JasperFx.DocumentIdentity.ParseId(text, typeof(DateOnly))
             : long.Parse(text, CultureInfo.InvariantCulture);
 
         return Wrap(inner)!;
@@ -214,6 +224,7 @@ internal sealed class ValueTypeJsonConverter<TOuter> : JsonConverter<TOuter>
         var inner = _unwrap(value);
         writer.WritePropertyName(inner switch
         {
+            DateOnly d => JasperFx.DocumentIdentity.FormatId(d),
             IFormattable f => f.ToString(null, CultureInfo.InvariantCulture),
             _ => inner?.ToString() ?? string.Empty
         });

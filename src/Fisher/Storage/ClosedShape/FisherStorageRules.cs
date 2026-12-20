@@ -168,6 +168,8 @@ internal sealed class FisherStorageRules<TDoc, TId> : IClosedShapeStorageRules<T
         if (typeof(TId) == typeof(Guid)) return (TId)(object)Guid.Parse(raw);
         if (typeof(TId) == typeof(int)) return (TId)(object)int.Parse(raw);
         if (typeof(TId) == typeof(long)) return (TId)(object)long.Parse(raw);
+        // Fisher 2.2: a DateOnly identity's text is yyyy-MM-dd, read with JasperFx's invariant id parser.
+        if (typeof(TId) == typeof(DateOnly)) return (TId)JasperFx.DocumentIdentity.ParseId(raw, typeof(DateOnly));
 
         throw new NotSupportedException($"Cannot convert an identity string to {typeof(TId).FullName}.");
     }

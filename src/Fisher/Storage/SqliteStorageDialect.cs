@@ -94,6 +94,10 @@ internal sealed class SqliteStorageDialect<TId> : IStorageDialect
             // No date/time type; ISO-8601 text — see SqliteTimestamp.
             StorageColumnType.Timestamp => SqliteType.Text,
             StorageColumnType.Json => SqliteType.Text,
+            // Fisher 2.2 (weasel#951): no date type either; a DateOnly tag value or id is yyyy-MM-dd TEXT,
+            // which sorts chronologically. ToDatabaseValue writes that text, so the binding never depends on
+            // the provider's own DateOnly conversion.
+            StorageColumnType.Date => SqliteType.Text,
             _ => throw new ArgumentOutOfRangeException(nameof(type))
         };
 
@@ -105,10 +109,16 @@ internal sealed class SqliteStorageDialect<TId> : IStorageDialect
     /// </summary>
     /// <remarks>
     ///     Guids become their canonical string form so they match the TEXT columns the schema
-    ///     declares. Everything else binds as-is.
+    ///     declares. A <see cref="DateOnly" /> (Fisher 2.2) becomes JasperFx's invariant <c>yyyy-MM-dd</c>
+    ///     (<see cref="JasperFx.DocumentIdentity.FormatId" />), whatever the current culture or calendar.
+    ///     Everything else binds as-is.
     /// </remarks>
-    internal static object ToDatabaseValue(object rawId)
-        => rawId is Guid guid ? guid.ToString() : rawId;
+    internal static object ToDatabaseValue(object rawId) => rawId switch
+    {
+        Guid guid => guid.ToString(),
+        DateOnly date => JasperFx.DocumentIdentity.FormatId(date),
+        _ => rawId
+    };
 
     // Not derived from typeof(TId): for strongly-typed ids TId is the wrapper type while the raw SQL
     // value is the unwrapped inner (Guid/string/int/long), so type from the runtime value.
@@ -116,12 +126,15 @@ internal sealed class SqliteStorageDialect<TId> : IStorageDialect
     {
         Guid => SqliteType.Text,
         string => SqliteType.Text,
+        DateOnly => SqliteType.Text,
         int or long or short or byte or bool => SqliteType.Integer,
         _ => TypeForType(rawId.GetType())
     };
 
     private static SqliteType TypeForType(Type type)
-        => type == typeof(Guid) ? SqliteType.Text : SqliteProvider.Instance.ToParameterType(type);
+        => type == typeof(Guid) || type == typeof(DateOnly)
+            ? SqliteType.Text
+            : SqliteProvider.Instance.ToParameterType(type);
 
     private static SqliteParameter CreateParameter(string name, object value, SqliteType type)
         => new(name, value) { SqliteType = type };

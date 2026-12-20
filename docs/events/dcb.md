@@ -4,14 +4,19 @@ DCB lets a consistency boundary be **a set of events matching a query**, rather 
 the answer to the modelling problem where the thing you must be consistent about does not line up with
 the aggregate you chose.
 
+::: tip
+For a worked tutorial, see [Event Sourcing with Dynamic Consistency Boundaries](https://jasperfx.net/news/event-sourcing-with-dynamic-consistency-boundaries) on jasperfx.net.
+:::
+
 ## Registering a tag type
 
-A tag type wraps one primitive value: a `Guid`, `string`, `int` or `long`.
+A tag type wraps one primitive value: a `Guid`, `string`, `int`, `long`, `short` or, since Fisher 2.2, a
+[`DateOnly`](#dateonly-tags).
 
 <!-- snippet: sample_dcb_tag_type_definitions -->
 <a id='snippet-sample_dcb_tag_type_definitions'></a>
 ```cs
-// A tag type wraps one primitive: a Guid, string, int or long
+// A tag type wraps one primitive: a Guid, string, int, long, short or DateOnly
 public record LibraryMemberId(Guid Value);
 
 public record LibraryBookId(Guid Value);
@@ -34,6 +39,51 @@ opts.Events.RegisterTagType<LibraryBookId>("book");
 `RegisterTagType<TTag>()` without a suffix takes it from the type name. Both overloads find the tag's inner value by
 reflection. In a trimmed or [Native AOT](/configuration/native-aot#dcb-tag-types) application, name the inner type and
 how to read it with `RegisterTagType<TTag, TInner>(id => id.Value)` instead.
+
+<Badge type="tip" text="New in 2.2" /> A tag type wrapping any other value is refused where it is registered, by all
+three `RegisterTagType` overloads (fisher#776), rather than when the store first builds its tag table:
+
+```text
+Unsupported tag value type 'DateTime' for tag type 'Hotel.BookingMoment'. Supported types: String, Guid, Int32, Int64,
+Int16, DateOnly. A tag table keeps the tag's inner value in a column of that type, so wrap one of them instead.
+```
+
+A tag type registered some other way (through `EventRegistry` itself) is refused when the store is built, and
+[discovery](#discovered-tag-types) passes over a projection identity wrapping an unsupported value with a logged warning
+instead of registering it. `DateTime` and `DateTimeOffset` are not supported, because the same instant has more than one
+text form. The list is JasperFx's `TagValueCodec.SupportedValueTypes`, shared with Marten and Polecat.
+
+### A day as a tag <Badge type="tip" text="New in 2.2" /> {#dateonly-tags}
+
+A day is a natural DCB key: a room's bookings for a night, or a team's capacity for a shift. Wrap a `DateOnly`
+(fisher#779):
+
+<!-- snippet: sample_dcb_date_only_tag -->
+<a id='snippet-sample_dcb_date_only_tag'></a>
+```cs
+// A night as a DCB tag: TEXT holding yyyy-MM-dd in fi_event_tag_night
+public record struct StayNight(DateOnly Value);
+
+public record RoomBooked(string Room);
+```
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Events/date_only_tags.cs#L9-L14' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_dcb_date_only_tag' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+<!-- snippet: sample_dcb_registering_a_date_only_tag -->
+<a id='snippet-sample_dcb_registering_a_date_only_tag'></a>
+```cs
+o.Events.RegisterTagType<StayNight>("night");
+```
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Events/date_only_tags.cs#L36-L38' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_dcb_registering_a_date_only_tag' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+The tag table's `value` column is TEXT holding JasperFx's `TagValueCodec.Format` text, `yyyy-MM-dd`, whatever the
+culture or calendar of the process that wrote it. That one form is used everywhere a tag becomes text: the DCB
+consistency check's keys in `fi_dcb_tag_version`, [tag value listing](#listing-a-tag-s-values), `EventQuery.TagValues`
+and `HasTag()`. Tags read back with `QueryByTagsAsync(query, includeTags: true)` go through `TagValueCodec.Parse` and come
+back as the tag type. Two processes with different cultures that tag the same day lock the same key, so the consistency
+check sees each other's appends. Listing a tag's values returns days in date order, and a `Prefix` of `2026-12` selects a
+month.
 
 ### Tag types from projection identities {#discovered-tag-types}
 
@@ -78,7 +128,8 @@ opts.Projections.Snapshot<ReadingRoom>(SnapshotLifecycle.Inline);
 bounds. The rules are JasperFx's `EventRegistry.DiscoverTagTypesFrom()`, shared with Marten:
 
 - Only aggregate projections count (`Snapshot<T>()`, a single-stream or multi-stream projection), and their identity
-  has to be a wrapper around one primitive. A `Guid`, `string`, `int`, `long` or `short` identity is never a tag.
+  has to be a wrapper around one primitive. A `Guid`, `string`, `int`, `long`, `short` or `DateOnly` identity is never a
+  tag.
 - An explicit `RegisterTagType` wins, whichever order you write them in, so register the type yourself to choose the
   table suffix.
 - Discovery works by reflection. An identity it can't register, which can happen in a trimmed or
@@ -97,6 +148,20 @@ opts.Events.AutoDiscoverTagTypes = false;
 ```
 <sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Events/dcb_tag_type_discovery.cs#L158-L161' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_dcb_turning_off_tag_type_discovery' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
+
+<Badge type="tip" text="New in 2.2" /> Discovery also registers the type of every [`[DcbTag]` member](#dcb-tag-attribute)
+on an event type registered with `AddEventType()` (jasperfx#1451), as it already did for an event type a projection
+handles. So a tag type that is only ever used through `[DcbTag]` needs no `RegisterTagType()` call either. Discovery sees
+the event types registered when the store is built; register the event type, or the tag type, if Fisher would otherwise
+first meet the event when it is appended.
+
+::: warning Upgrading to Fisher 2.2
+An application that registers events with `AddEventType()` and has `[DcbTag]` members on them gets a new, empty
+`fi_event_tag_<suffix>` table for each tag type found that way, created by the ordinary additive migration the first
+time the store applies its schema. Nothing is backfilled: events already stored are not tagged by it (see
+[tagging events already stored](#tagging-events-already-stored)). Under `AutoCreate.None`, generate and apply the
+migration first, or turn discovery off with `opts.Events.AutoDiscoverTagTypes = false`.
+:::
 
 ## Tagging events
 
@@ -220,7 +285,9 @@ public record BookReturned(
 <!-- endSnippet -->
 
 - On a record's primary constructor, write `[property: DcbTag]` so the attribute lands on the property.
-- The member's type is the tag type, and it must be registered. `[DcbTag]` never registers a type itself.
+- The member's type is the tag type. Since Fisher 2.2, [discovery](#discovered-tag-types) registers it for an event
+  type registered with `AddEventType()` or handled by a projection. Otherwise register it yourself, or the event throws
+  when it's built.
 - A member whose value is `null` adds no tag.
 - A member declared on a base type tags the derived events too.
 - Two members of one tag type both add their value.
@@ -750,6 +817,11 @@ Ordering is by `seq_id`, since a tag query spans streams and version is not a gl
 
 Bound as lowercase canonical text, the same trap as everywhere else. Bound any other way, every lookup
 returns nothing.
+
+### DateOnly tag values <Badge type="tip" text="New in 2.2" />
+
+Written as `TagValueCodec.Format`'s invariant `yyyy-MM-dd` TEXT and read back through `TagValueCodec.Parse`, never the
+current culture's date format, which under `th-TH` or `ar-SA` would not even be the same year.
 
 ## Batched DCB reads
 
