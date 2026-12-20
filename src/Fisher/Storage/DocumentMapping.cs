@@ -40,10 +40,14 @@ public class DocumentMapping
     ///     The identity types Fisher can store a document by.
     /// </summary>
     /// <remarks>
-    ///     The canonical four from <c>JasperFx.DocumentIdentity</c>. A strong-typed wrapper around any
+    ///     The canonical five from <c>JasperFx.DocumentIdentity</c>. A strong-typed wrapper around any
     ///     of them is supported too and resolved separately — see <see cref="StrongTypedId" />.
+    ///     <see cref="DateOnly" /> joined in Fisher 2.2 (fisher#779): stored as <c>yyyy-MM-dd</c> TEXT, which
+    ///     sorts in date order, and always assigned — nothing generates one, and <c>default(DateOnly)</c> is
+    ///     refused at the write.
     /// </remarks>
-    public static readonly Type[] SupportedIdTypes = [typeof(Guid), typeof(string), typeof(int), typeof(long)];
+    public static readonly Type[] SupportedIdTypes =
+        [typeof(Guid), typeof(string), typeof(int), typeof(long), typeof(DateOnly)];
 
     internal DocumentMapping(Type documentType, StoreOptions options)
     {
@@ -908,6 +912,7 @@ public class DocumentMapping
         var t when t == typeof(Guid) => StorageColumnType.Guid,
         var t when t == typeof(string) => StorageColumnType.String,
         var t when t == typeof(int) => StorageColumnType.Int,
+        var t when t == typeof(DateOnly) => StorageColumnType.Date,
         _ => StorageColumnType.Long
     };
 

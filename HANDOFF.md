@@ -12,12 +12,44 @@ equivalent for and never will.
 [CLAUDE.md](CLAUDE.md) has the architecture and the SQLite traps. This document is the compliance
 scoreboard and the things that are true right now but not obvious from either.
 
-**4790 tests green on net10.0 and 4818 on net11.0** — 4688 (net10.0) / 4716 (net11.0) in `Fisher.Tests`, 70 in
-`Fisher.AspNetCore.Tests` and 32 in `Fisher.EntityFrameworkCore.Tests`. 1129 of
-them are shared cross-store compliance tests — 885 event sourcing and 244 document.
+**4835 tests green on net10.0 and 4866 on net11.0** — 4730 (net10.0) / 4761 (net11.0) in `Fisher.Tests`, 71 in
+`Fisher.AspNetCore.Tests` and 34 in `Fisher.EntityFrameworkCore.Tests`. 1143 of
+them are shared cross-store compliance tests — 892 event sourcing and 251 document.
 The 28 tests only net11.0 runs are `Fisher.Tests.Unions` and the union-typed events docs sample
 (`union_event_samples`): C# 15 union types compile there alone.
-On JasperFx **3.26.0** / Weasel **10.1.0**, and the .NET 11 GA (11.0.0) Microsoft packages on net11.0.
+On JasperFx **3.32.1** / Weasel **10.3.0**, and the .NET 11 GA (11.0.0) Microsoft packages on net11.0.
+
+## JasperFx 3.32.1 and Weasel 10.3.0 (2.2)
+
+The Marten 10.5 / Polecat 6.3 parity batch: DateOnly tags and ids, and the Marten fixes since 12/15 that apply to Fisher.
+
+- **JasperFx 3.32.1** (from 3.26.0, through 3.27-3.32.0) brings `TagValueCodec` (jasperfx#1453), the one invariant text
+  form of a tag value, and `EventRegistry.KnownEventTypes()` (jasperfx#1451). `JasperFx.Events.ComplianceTests` 3.32.1
+  ships 89 suites, two of them new and both enrolled: `DcbDateOnlyTagCompliance` (6) and `DateOnlyIdDocumentCompliance`
+  (7). `DcbTagAttributeCompliance` went from 11 to 12 with `SupportsDcbTagMemberDiscovery` on.
+- **Weasel 10.3.0** (through 10.2.0) brings `StorageColumnType.Date` and `DateOnlyIdentification` (weasel#951).
+  `SqliteStorageDialect` maps `Date` to TEXT; it threw before.
+- **DateOnly tags (fisher#779).** A TEXT tag column holding `TagValueCodec.Format`'s `yyyy-MM-dd`.
+  `EventTagWriter.ToDatabaseValue` is the one write-side conversion, so the tag rows, the DCB version keys, `HasTag`,
+  `EventQuery.TagValues` and `AssignTagWhere` all agree; tags read back go through `TagValueCodec.Parse` and
+  `TagValueCodec.TryResolveWrapper`, and tag value listing pages on the same text.
+- **DateOnly ids (fisher#779), raw and wrapped.** A TEXT id column holding `DocumentIdentity.FormatId`'s `yyyy-MM-dd`.
+  `DateOnlyIdentification` is closed statically in `DocumentProviderRegistry` (Native AOT, as for the other four), and a
+  wrapped day gets `StrongTypedIdentification<TDoc, TId, DateOnly>`, which refuses `default` too. The dialect, the JSON
+  id array, `IdMember`, the diagnostics id parse, `FisherStorageRules`, the single-stream projection factory and the
+  registered-wrapper JSON converter all learned DateOnly.
+- **fisher#776:** `EventGraph.RegisterTagType` refuses an inner type outside `TagValueCodec.SupportedValueTypes` where it
+  is registered (`EventGraph.TagTypes.cs`, as Marten and Polecat), the store refuses one registered around it when it is
+  built, and discovery passes over an identity wrapping one with a warning.
+- **jasperfx#1451:** `EventGraph.KnownEventTypes()` returns `_eventTypes`' keys, so a `[DcbTag]` member's type on an
+  `AddEventType` event gets a tag table with no `RegisterTagType`. `dcb_parity`'s refusal test moved to a projection
+  with no `[DcbTag]` events, because the old one is now discovered.
+- **marten#6329:** `UnionCaseTests.RequiredToTellApart`, so rows stored before a case gained a property stay visible to
+  LINQ. **marten#6346:** EF Core projection aggregates load in one query per thousand ids after the change tracker.
+  **marten#6335:** an unregistered value-type wrapper is compared at its inner value (bare, or one key down when STJ
+  writes `{"value":…}`); it used to be refused by Microsoft.Data.Sqlite. **`StreamAggregate`** reads with
+  `FetchLatest`, so an Inline snapshot is served rather than refolded. Pin tests: the union patch refusal, join ordering
+  by a side's Id (Bug_6318; Fisher never had it), raw and wrapped DateOnly projection identities (jasperfx#1458).
 
 ## JasperFx 3.26.0
 
@@ -1722,9 +1754,9 @@ Three of the seven turned up a real defect or a wrong premise, which is the usef
 
 ## Where we are against the compliance suites
 
-`JasperFx.Events.ComplianceTests` 3.26.0 ships 87 suites; Fisher enrolls **86 of them, 1129 tests**.
-Fisher passes **1129 of them, across all
-86 suites**. Every suite compiles; every one is also subclassed and running. The five that did not
+`JasperFx.Events.ComplianceTests` 3.32.1 ships 89 suites; Fisher enrolls **88 of them, 1143 tests**.
+Fisher passes **1143 of them, across all
+88 suites**. Every suite compiles; every one is also subclassed and running. The five that did not
 pass on the 2.65.0 pin were the upstream ones described at the top of this file, and 2.66.0 closed
 all five.
 
@@ -1893,16 +1925,16 @@ naming.
 **Green on all fifty-nine is not the same as feature-complete.** The suites cover what is portable
 across stores; "Deliberate gaps" below is still the honest list of what Fisher does not do.
 
-### Green — 86 suites, 1129 tests
+### Green — 88 suites, 1143 tests
 
-Event sourcing — 71 suites, 885 tests:
+Event sourcing — 72 suites, 892 tests:
 
 | Suite | Tests |
 |---|---|
 | `EventQueryCompliance` | 53 |
 | `DcbTagQueryAndConsistencyCompliance` | 37 |
 | `DcbAppendConditionCompliance` | 24 |
-| `DcbTagAttributeCompliance` | 11 |
+| `DcbTagAttributeCompliance` | 12 |
 | `DcbTagRuleCompliance` | 10 |
 | `DcbIdentityFromTagCompliance` | 6 |
 | `ProjectionScenarioCompliance` | 20 |
@@ -1970,8 +2002,9 @@ Event sourcing — 71 suites, 885 tests:
 | `EventProjectionEnrichmentCompliance` | 3 |
 | `EventProjectionRegistrationCompliance` | 9 |
 | `AutoDiscoveredAggregateCompliance` | 2 |
+| `DcbDateOnlyTagCompliance` | 6 |
 
-Documents — 15 suites, 244 tests, through `FisherDocumentComplianceFixture`:
+Documents — 16 suites, 251 tests, through `FisherDocumentComplianceFixture`:
 
 | Suite | Tests |
 |---|---|
@@ -1990,6 +2023,7 @@ Documents — 15 suites, 244 tests, through `FisherDocumentComplianceFixture`:
 | `DocumentSessionEventsCompliance` | 5 |
 | `GuidOptimisticConcurrencyCompliance` | 10 |
 | `DocumentIndexUsageCompliance` | 10 |
+| `DateOnlyIdDocumentCompliance` | 7 |
 
 ### Nothing in the fixture throws any more
 

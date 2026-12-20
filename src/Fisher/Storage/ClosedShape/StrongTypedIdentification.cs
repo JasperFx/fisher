@@ -81,6 +81,15 @@ internal sealed class StrongTypedIdentification<TDoc, TId, TInner> : IIdentifica
             return current;
         }
 
+        // Fisher 2.2: a wrapped DateOnly is assigned, as the raw form is, and a default one (0001-01-01) is
+        // refused rather than stored as a real day — the same rule as Weasel's DateOnlyIdentification.
+        if (typeof(TInner) == typeof(DateOnly))
+        {
+            throw new InvalidOperationException(
+                $"{typeof(TDoc).Name} uses assigned {typeof(TId).Name} (DateOnly) ids, but the document's id is "
+                + "the default value (0001-01-01). Nothing generates a DateOnly id: set it before storing the document.");
+        }
+
         if (_generate is null || _setter is null)
         {
             return current;
@@ -102,9 +111,11 @@ internal sealed class StrongTypedIdentification<TDoc, TId, TInner> : IIdentifica
     }
 
     /// <summary>
-    ///     The inner type — except for a Guid, which is stored and bound as TEXT.
+    ///     The inner type — except for a Guid or a DateOnly, which are stored and bound as TEXT.
     /// </summary>
-    public Type RawSqlType => typeof(TInner) == typeof(Guid) ? typeof(string) : typeof(TInner);
+    public Type RawSqlType => typeof(TInner) == typeof(Guid) || typeof(TInner) == typeof(DateOnly)
+        ? typeof(string)
+        : typeof(TInner);
 
     /// <summary>
     ///     Read the inner value and wrap it — the provider cannot materialise the wrapper itself.
@@ -118,7 +129,10 @@ internal sealed class StrongTypedIdentification<TDoc, TId, TInner> : IIdentifica
     {
         object inner = typeof(TInner) == typeof(Guid)
             ? Guid.Parse(reader.GetString(columnOrdinal))
-            : reader.GetFieldValue<TInner>(columnOrdinal);
+            : typeof(TInner) == typeof(DateOnly)
+                // The yyyy-MM-dd TEXT, read with JasperFx's invariant id parser rather than the provider's.
+                ? JasperFx.DocumentIdentity.ParseId(reader.GetString(columnOrdinal), typeof(DateOnly))
+                : reader.GetFieldValue<TInner>(columnOrdinal);
 
         return _wrap((TInner)inner);
     }

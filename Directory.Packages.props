@@ -414,16 +414,20 @@
              IRevisioned through the interface map), so there is nothing to replace. jasperfx#1409 / #1425 change
              ProjectionCoordinatorBase's log levels, which Fisher's own coordinator does not derive from.
              jasperfx#1423: the aggregate evolver generator analyses every aggregate parameter. -->
-        <PackageVersion Include="JasperFx" Version="3.26.0" />
-        <PackageVersion Include="JasperFx.Events" Version="3.26.0" />
+        <!-- JasperFx 3.32.1 (from 3.26.0, through 3.27-3.32.0), Fisher 2.2: TagValueCodec and DateOnly tag values
+             (jasperfx#1453), EventRegistry.KnownEventTypes() for [DcbTag] member discovery (jasperfx#1451), and the
+             DateOnly compliance suites (DcbDateOnlyTagCompliance, DateOnlyIdDocumentCompliance), matching Marten 10.5 /
+             Polecat 6.3. -->
+        <PackageVersion Include="JasperFx" Version="3.32.1" />
+        <PackageVersion Include="JasperFx.Events" Version="3.32.1" />
         <!-- The shared cross-store event sourcing compliance suites. Source-only package: the
              suites compile inside Fisher.Tests so JasperFx's aggregate source generator binds
              Fisher's own session types. See src/Fisher.Tests/Compliance. -->
-        <PackageVersion Include="JasperFx.Events.ComplianceTests" Version="3.26.0" />
-        <PackageVersion Include="JasperFx.Events.SourceGenerator" Version="3.26.0" />
+        <PackageVersion Include="JasperFx.Events.ComplianceTests" Version="3.32.1" />
+        <PackageVersion Include="JasperFx.Events.SourceGenerator" Version="3.32.1" />
         <!-- Fisher.Tests only: the Microsoft.Extensions.AI adapter to IEmbeddingProvider, so the
              vector projection page's provider-wiring sample compiles. Fisher itself never takes it. -->
-        <PackageVersion Include="JasperFx.Events.MicrosoftExtensionsAI" Version="3.26.0" />
+        <PackageVersion Include="JasperFx.Events.MicrosoftExtensionsAI" Version="3.32.1" />
 
         <!-- Weasel 9.46.0 (from 9.42.0, spanning 9.43.0, 9.44.0, 9.45.0 and 9.45.1). JasperFx floor
              2.90.2, which Fisher already pins. Reaching Fisher:
@@ -633,8 +637,10 @@
         <!-- Weasel 10.1.0 (from 10.0.1, through 10.0.2/10.0.3), Fisher 2.1: the line Marten 10.2 ships on, with
              weasel#943's DatabaseBase.AddTenantId / RemoveTenantId / TenantIdsSnapshot and
              MasterTableTenancyBase.MigrationLogger (fisher#763). -->
-        <PackageVersion Include="Weasel.Sqlite" Version="10.1.0" />
-        <PackageVersion Include="Weasel.Storage" Version="10.1.0" />
+        <!-- Weasel 10.3.0 (from 10.1.0, through 10.2.0), Fisher 2.2: StorageColumnType.Date, DateOnly ids in
+             Weasel.Storage (Identifications.ForAssignedDateOnly, weasel#951). -->
+        <PackageVersion Include="Weasel.Sqlite" Version="10.3.0" />
+        <PackageVersion Include="Weasel.Storage" Version="10.3.0" />
 
         <PackageVersion Include="Microsoft.Data.Sqlite" Version="10.0.15" />
         <!-- Override the transitive SQLitePCLRaw 2.1.11 (vulnerable native lib,

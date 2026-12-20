@@ -1587,6 +1587,13 @@ public partial class DocumentStore : IDocumentStoreDiagnostics, IDocumentStoreDi
         if (stored == typeof(int) && int.TryParse(id, NumberStyles.Integer, CultureInfo.InvariantCulture, out var i)) return i;
         if (stored == typeof(long) && long.TryParse(id, NumberStyles.Integer, CultureInfo.InvariantCulture, out var l)) return l;
 
+        // Fisher 2.2: normalised through JasperFx's invariant id parser, so the text compares as the
+        // yyyy-MM-dd the column holds.
+        if (stored == typeof(DateOnly) && DocumentIdentity.TryParseId(id, typeof(DateOnly), out var day))
+        {
+            return DocumentIdentity.FormatId(day);
+        }
+
         return id;
     }
 }

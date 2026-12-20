@@ -194,6 +194,43 @@ public class event_stream_results : IAsyncLifetime
     }
 
     /// <remarks>
+    ///     Fisher 2.2 (marten#6330's FetchLatest): an Inline-projected aggregate is read from its snapshot, not folded
+    ///     again from the stream. Proved by changing the stored snapshot behind the projection's back: a fold would put
+    ///     the stream's 20 miles back, the snapshot says 99.
+    /// </remarks>
+    [Fact]
+    public async Task stream_aggregate_reads_an_inline_snapshot()
+    {
+        await using var store = DocumentStore.For(options =>
+        {
+            options.ConnectionString = _database.ConnectionString;
+            options.AutoCreateSchemaObjects = AutoCreate.All;
+            options.Projections.Snapshot<Voyage>(SnapshotLifecycle.Inline);
+        });
+
+        var streamId = Guid.NewGuid();
+        await using (var session = store.LightweightSession())
+        {
+            session.Events.StartStream<Voyage>(streamId, new LegSailed(12), new LegSailed(8));
+            await session.SaveChangesAsync(Token);
+        }
+
+        await using (var session = store.LightweightSession())
+        {
+            session.Store(new Voyage { Id = streamId, Miles = 99 });
+            await session.SaveChangesAsync(Token);
+        }
+
+        await using var query = store.QuerySession();
+        var (context, body) = NewContext();
+
+        await query.StreamAggregate<Voyage>(streamId).ExecuteAsync(context);
+
+        context.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
+        JsonDocument.Parse(Read(body)).RootElement.GetProperty("miles").GetInt32().ShouldBe(99);
+    }
+
+    /// <remarks>
     ///     The claim worth pinning: a <c>304</c> costs one row of <c>fi_streams</c> and no fold. Checked
     ///     by asserting the body is empty — an aggregate that had been built would have been written.
     /// </remarks>

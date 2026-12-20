@@ -134,11 +134,14 @@ internal static class FisherEventTagHydrator
 
         object simple = simpleType == typeof(Guid) ? Guid.Parse((string)stored)
             : simpleType == typeof(string) ? Convert.ToString(stored, CultureInfo.InvariantCulture)!
+            // Fisher 2.2: the yyyy-MM-dd TEXT, read back through the shared codec.
+            : simpleType == typeof(DateOnly) ? TagValueCodec.Parse((string)stored, typeof(DateOnly))
             : Convert.ChangeType(stored, simpleType, CultureInfo.InvariantCulture);
 
         if (registration.TagType == simpleType) return simple;
 
-        return StrongTypedIdResolver.TryResolve(registration.TagType, out var info, StrongTypedIdStyle.AnyType)
+        // The codec's wrapper rule, which is what admits a BookingDay(DateOnly) tag (jasperfx#1453).
+        return TagValueCodec.TryResolveWrapper(registration.TagType, out var info)
             ? StrongTypedIdResolver.Wrap(info, simple)
             : throw new InvalidOperationException(
                 $"Tag type {registration.TagType.FullNameInCode()} wraps {simpleType.Name}, but Fisher can't build one from a stored value.");

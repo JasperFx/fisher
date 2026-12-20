@@ -55,9 +55,14 @@ internal static class SqliteJsonArrays
                     case long number:
                         writer.WriteNumberValue(number);
                         break;
+                    case DateOnly date:
+                        // Fisher 2.2: the yyyy-MM-dd TEXT a DateOnly id column holds, written under the
+                        // invariant culture and calendar.
+                        writer.WriteStringValue(JasperFx.DocumentIdentity.FormatId(date));
+                        break;
                     default:
                         throw new ArgumentOutOfRangeException(nameof(values),
-                            $"Unsupported id value type {value?.GetType().FullName ?? "null"}; expected Guid, string, int, or long.");
+                            $"Unsupported id value type {value?.GetType().FullName ?? "null"}; expected Guid, string, int, long, or DateOnly.");
                 }
             }
 

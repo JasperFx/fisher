@@ -68,9 +68,16 @@ internal class EventTagTable : Table
     ///     fail by finding nothing rather than by erroring — the trap
     ///     <c>SqliteGuidIdentification</c> exists for.
     /// </remarks>
+    /// <remarks>
+    ///     A <see cref="DateOnly" /> (Fisher 2.2, fisher#779) is TEXT too, holding
+    ///     <c>TagValueCodec.Format</c>'s invariant <c>yyyy-MM-dd</c>, which sorts in date order.
+    /// </remarks>
+    internal static string SupportedTypeNames
+        => string.Join(", ", JasperFx.Events.Tags.TagValueCodec.SupportedValueTypes.Select(x => x.Name));
+
     internal static string ColumnTypeFor(Type simpleType)
     {
-        if (simpleType == typeof(string) || simpleType == typeof(Guid))
+        if (simpleType == typeof(string) || simpleType == typeof(Guid) || simpleType == typeof(DateOnly))
         {
             return "TEXT";
         }
@@ -81,6 +88,6 @@ internal class EventTagTable : Table
         }
 
         throw new ArgumentOutOfRangeException(nameof(simpleType),
-            $"Unsupported tag value type '{simpleType.Name}'. Fisher supports string, Guid, int, long and short.");
+            $"Unsupported tag value type '{simpleType.Name}'. Fisher supports {SupportedTypeNames}.");
     }
 }

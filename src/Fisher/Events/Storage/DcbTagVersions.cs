@@ -169,7 +169,7 @@ internal static class DcbTagVersions
         var captures = new DcbTagVersionCapture[targets.Count];
         for (var i = 0; i < targets.Count; i++)
         {
-            var value = Convert.ToString(targets[i].TagValue, System.Globalization.CultureInfo.InvariantCulture)!;
+            var value = JasperFx.Events.Tags.TagValueCodec.Format(targets[i].TagValue);
             found.TryGetValue((targets[i].TagTable, value), out var version);
             captures[i] = new DcbTagVersionCapture(targets[i].TagTable, value, version);
         }

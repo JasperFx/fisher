@@ -100,6 +100,15 @@ internal sealed class EventTagWriter
     ///     and the query side renders the lowercase canonical form. Same trap as
     ///     <c>SqliteGuidIdentification</c>, and it fails by finding nothing rather than by erroring.
     /// </remarks>
-    internal static object ToDatabaseValue(object value)
-        => value is Guid guid ? guid.ToString() : value;
+    /// <remarks>
+    ///     A <see cref="DateOnly" /> (Fisher 2.2) is <see cref="JasperFx.Events.Tags.TagValueCodec.Format" />'s
+    ///     invariant <c>yyyy-MM-dd</c>, the one text form every store writes a DateOnly tag in. Read back
+    ///     through <see cref="JasperFx.Events.Tags.TagValueCodec.Parse" />.
+    /// </remarks>
+    internal static object ToDatabaseValue(object value) => value switch
+    {
+        Guid guid => guid.ToString(),
+        DateOnly => JasperFx.Events.Tags.TagValueCodec.Format(value),
+        _ => value
+    };
 }

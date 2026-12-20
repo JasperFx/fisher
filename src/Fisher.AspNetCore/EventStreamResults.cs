@@ -285,11 +285,11 @@ public sealed class StreamAggregate<T> : IResult, IEndpointMetadataProvider wher
             return;
         }
 
+        // FetchLatest, as Marten's StreamAggregate uses (Fisher 2.2): an Inline-projected aggregate is read from its
+        // snapshot document rather than folded from the whole stream, and anything else folds live as before.
         var aggregate = _stream.IsGuid
-            ? await _session.Events.AggregateStreamAsync<T>(_stream.Id, token: httpContext.RequestAborted)
-                .ConfigureAwait(false)
-            : await _session.Events.AggregateStreamAsync<T>(_stream.Key, token: httpContext.RequestAborted)
-                .ConfigureAwait(false);
+            ? await _session.Events.FetchLatest<T>(_stream.Id, httpContext.RequestAborted).ConfigureAwait(false)
+            : await _session.Events.FetchLatest<T>(_stream.Key, httpContext.RequestAborted).ConfigureAwait(false);
 
         if (aggregate is null)
         {

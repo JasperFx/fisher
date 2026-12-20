@@ -621,6 +621,14 @@ public partial class EventOperations
                 : (tagValue, false);
         }
 
+        // Fisher 2.2: a DateOnly tag is its canonical yyyy-MM-dd text, compared exactly.
+        if (simpleType == typeof(DateOnly))
+        {
+            return JasperFx.Events.Tags.TagValueCodec.TryParse(tagValue, typeof(DateOnly), out var day)
+                ? (JasperFx.Events.Tags.TagValueCodec.Format(day), false)
+                : (tagValue, false);
+        }
+
         return (tagValue, true);
     }
 

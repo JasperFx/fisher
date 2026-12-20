@@ -82,6 +82,10 @@ was appended, so a matching `If-None-Match` answers `304` having read one row of
 folded nothing. For a long stream that is the whole value.
 :::
 
+<Badge type="tip" text="New in 2.2" /> `StreamAggregate` reads the aggregate with `FetchLatest`, as Marten's does, so an
+aggregate projected `Inline` (`Projections.Snapshot<T>(SnapshotLifecycle.Inline)`) is served from its snapshot document
+rather than folded again from the whole stream. Anything else is folded live, as before 2.2.
+
 ### JSON casing
 
 `StreamEventState`, `StreamEvents` and `StreamAggregate` have no stored JSON to copy, so they serialize

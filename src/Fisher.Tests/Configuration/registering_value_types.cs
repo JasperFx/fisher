@@ -55,7 +55,7 @@ public class registering_value_types
 
     /// <remarks>
     ///     A perfectly well-shaped wrapper around something Fisher cannot store as an identity. The
-    ///     message has to say which four it can, because the shape is not what is wrong.
+    ///     message has to say which five it can, because the shape is not what is wrong.
     /// </remarks>
     [Fact]
     public void a_wrapper_around_an_unstorable_type_is_refused_by_its_inner_type()
@@ -64,7 +64,7 @@ public class registering_value_types
             () => new StoreOptions().RegisterValueType<PriceId>()).Message;
 
         message.ShouldContain("Decimal");
-        message.ShouldContain("Guid, string, int or long");
+        message.ShouldContain("Guid, string, int, long or DateOnly");
     }
 
     /// <remarks>

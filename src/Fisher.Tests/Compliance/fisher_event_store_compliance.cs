@@ -8,8 +8,8 @@ namespace Fisher.Tests.Compliance;
  * Fisher's session pair through FisherComplianceFixture. Marten and Polecat enroll the same way, so
  * these tests cannot drift between the products.
  *
- * Suites were added one at a time as Fisher grew into them, and eighty-six are enrolled from
- * JasperFx.Events.ComplianceTests 3.26.0, which itself ships eighty-seven concrete suites. The one left out is
+ * Suites were added one at a time as Fisher grew into them, and eighty-eight are enrolled from
+ * JasperFx.Events.ComplianceTests 3.32.1, which itself ships eighty-nine concrete suites. The one left out is
  * excused in compliance_suite_inventory: BackfillCompliance (3.7.0) until the backfill half of fisher#643.
  * CompositeKeepUnchangedMembersCompliance (3.15.1, jasperfx#684) was the second until fisher#109.
  * MultiDatabaseExplorerCompliance is one file holding two arms.
@@ -839,3 +839,21 @@ public class dcb_stream_identity_tag_compliance
 /// </summary>
 public class single_tag_projection_compliance
     : SingleTagProjectionCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>;
+
+/*
+ * Fisher 2.2 — DateOnly ids and tags (JasperFx.Events.ComplianceTests 3.32.1, jasperfx#1453 / #1457 / #1458), parity
+ * with Marten 10.5.0 (marten#6341) and Polecat 6.3.0 (polecat#1239).
+ */
+
+/// <summary>
+///     fisher#779. Documents keyed by a <c>DateOnly</c>, raw and as a strong-typed <c>ComplianceLedgerDay(DateOnly)</c>,
+///     in a TEXT id column holding <c>DocumentIdentity.FormatId</c>'s <c>yyyy-MM-dd</c>, which sorts in date order.
+/// </summary>
+public class date_only_id_document_compliance : DateOnlyIdDocumentCompliance<FisherDocumentComplianceFixture>;
+
+/// <summary>
+///     fisher#779 (jasperfx#1453). DateOnly DCB tag values under any culture, read back through the includeTags overload
+///     (jasperfx#1457), and a <c>SingleTagProjection</c> keyed by the raw day (jasperfx#1458).
+/// </summary>
+public class dcb_date_only_tag_compliance
+    : DcbDateOnlyTagCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>;

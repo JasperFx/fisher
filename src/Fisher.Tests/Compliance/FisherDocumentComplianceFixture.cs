@@ -251,6 +251,12 @@ public class FisherDocumentComplianceFixture : DocumentStorageComplianceFixture
     public override bool SupportsNumericRevisions => true;
 
     /// <summary>
+    ///     fisher#779 (jasperfx#1453). Documents keyed by a <c>DateOnly</c>, raw or wrapped, in a TEXT id column holding
+    ///     <c>yyyy-MM-dd</c>. The id is always assigned, and its text is <c>DocumentIdentity.FormatId</c>'s.
+    /// </summary>
+    public override bool SupportsDateOnlyIds => true;
+
+    /// <summary>
     ///     <see cref="Guid" /> optimistic concurrency — the <c>guid_version</c> column and the guard
     ///     behind it (fisher#245).
     /// </summary>

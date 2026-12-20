@@ -128,11 +128,16 @@ tables looks at *mapped* types — and an EF-backed type is deliberately not map
 previous run left. Test it with a row the replay cannot recreate.
 :::
 
-## LoadManyAsync is FindAsync per id
+## LoadManyAsync is one query per thousand ids <Badge type="tip" text="New in 2.2" />
 
-Rather than one `Contains` query, because `Find` answers from the **change tracker first** — so a slice
-whose entity this batch already touched comes back as the *same instance*, where a query would
-materialise a second one and the two would race at commit.
+The aggregates of a page of events are loaded with one tracking query per thousand ids (marten#6345/#6346), rather than
+one `FindAsync` round trip per id as before 2.2. That matters most for a rebuild, and for a multi-stream projection whose
+grouping fans one event out to many aggregates.
+
+The **change tracker is still asked first**, as `Find` asked it, so a slice whose entity this batch already touched comes
+back as the *same instance*, and only the rest go to the database. The query is a tracking query, so EF's identity
+resolution hands back the tracked instance rather than materialising a second one that would race the first at commit. A
+row another tenant owns is left out, as it is from a single load.
 
 ## Context lifetime
 

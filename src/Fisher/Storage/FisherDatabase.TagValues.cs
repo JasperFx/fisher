@@ -78,9 +78,11 @@ public partial class FisherDatabase
             while (await reader.ReadAsync(ct).ConfigureAwait(false))
             {
                 var stored = reader.GetValue(0);
-                var value = stored is long number
-                    ? number.ToString(CultureInfo.InvariantCulture)
-                    : Convert.ToString(stored, CultureInfo.InvariantCulture)!;
+                // The stored text or INTEGER, as TagValueCodec.Format writes it: a DateOnly tag is already
+                // its yyyy-MM-dd text, and a number is written invariant.
+                var value = stored is string text
+                    ? text
+                    : TagValueCodec.Format(stored);
 
                 values.Add(new TagValueSummary(value, reader.GetInt64(1), reader.GetInt64(2), reader.GetInt64(3)));
             }
@@ -115,6 +117,16 @@ public partial class FisherDatabase
                 ? number
                 : throw new ArgumentException(
                     $"'{after}' is not a {registration.TagType.Name} value: the tag holds a number.",
+                    $"{nameof(TagValueQuery)}.{nameof(TagValueQuery.After)}");
+        }
+
+        // Fisher 2.2: a DateOnly tag pages on its yyyy-MM-dd text, which sorts in date order.
+        if (simple == typeof(DateOnly))
+        {
+            return TagValueCodec.TryParse(after, typeof(DateOnly), out var day)
+                ? TagValueCodec.Format(day)
+                : throw new ArgumentException(
+                    $"'{after}' is not a {registration.TagType.Name} value: the tag holds a DateOnly ({TagValueCodec.DateOnlyFormat}).",
                     $"{nameof(TagValueQuery)}.{nameof(TagValueQuery.After)}");
         }
 

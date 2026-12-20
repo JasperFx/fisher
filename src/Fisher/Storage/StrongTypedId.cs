@@ -38,11 +38,12 @@ internal static class StrongTypedId
     private static readonly ConcurrentDictionary<Type, ValueTypeInfo?> Resolved = new();
 
     /// <summary>
-    ///     The identity types a wrapper is allowed to wrap — the same four
-    ///     <see cref="DocumentMapping.SupportedIdTypes" /> allows raw.
+    ///     The identity types a wrapper is allowed to wrap — the same five
+    ///     <see cref="DocumentMapping.SupportedIdTypes" /> allows raw, DateOnly included since Fisher 2.2
+    ///     (a <c>BookingDay(DateOnly)</c> id).
     /// </summary>
     private static readonly HashSet<Type> WrappableTypes =
-        [typeof(Guid), typeof(string), typeof(int), typeof(long)];
+        [typeof(Guid), typeof(string), typeof(int), typeof(long), typeof(DateOnly)];
 
     /// <summary>
     ///     Whether this type is a strong-typed identifier Fisher can store, and its shape if so.
@@ -101,14 +102,14 @@ internal static class StrongTypedId
 
         // Two different failures, and telling them apart is worth the second resolve: a shape problem
         // is answered by ValueTypeInfo's own message, where a perfectly good wrapper around an
-        // unsupported inner type needs to be told which four Fisher can store.
+        // unsupported inner type needs to be told which five Fisher can store.
         try
         {
             var resolved = ValueTypeInfo.ForType(type);
 
             throw new InvalidValueTypeException(type,
                 $"It wraps a {resolved.SimpleType.FullNameInCode()}, and Fisher stores an identity as a "
-                + "Guid, string, int or long.");
+                + "Guid, string, int, long or DateOnly.");
         }
         catch (InvalidValueTypeException)
         {
@@ -155,7 +156,7 @@ internal static class StrongTypedId
         => TryResolve(idType, out var info) ? info.SimpleType : idType;
 
     /// <summary>
-    ///     Whether Fisher can use this type as an identity at all: one of the canonical four, or a
+    ///     Whether Fisher can use this type as an identity at all: one of the canonical five, or a
     ///     wrapper around one.
     /// </summary>
     /// <remarks>

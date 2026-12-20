@@ -37,6 +37,13 @@ internal class IdMember : IQueryableMember
             value = wrapper.ValueProperty.GetValue(value);
         }
 
-        return value is Guid guid ? guid.ToString() : value;
+        // Fisher 2.2: a DateOnly id is the invariant yyyy-MM-dd TEXT the column holds, which also makes a
+        // range over the id compare in date order.
+        return value switch
+        {
+            Guid guid => guid.ToString(),
+            DateOnly date => JasperFx.DocumentIdentity.FormatId(date),
+            _ => value
+        };
     }
 }

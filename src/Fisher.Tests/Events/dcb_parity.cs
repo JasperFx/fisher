@@ -16,7 +16,7 @@ namespace Fisher.Tests.Events.Dcb;
  */
 
 #region sample_dcb_tag_type_definitions
-// A tag type wraps one primitive: a Guid, string, int or long
+// A tag type wraps one primitive: a Guid, string, int, long, short or DateOnly
 public record LibraryMemberId(Guid Value);
 
 public record LibraryBookId(Guid Value);
@@ -564,10 +564,12 @@ public class dcb_parity : IAsyncLifetime
             var store = DocumentStore.For(opts =>
             {
                 opts.ConnectionString = _database.ConnectionString;
-                opts.Events.AddEventType<BookBorrowed>();
+                opts.Events.AddEventType<FineCharged>();
 
-                // Never registers LibraryMemberId
-                opts.Projections.Add(new MemberAccountProjection(), ProjectionLifecycle.Inline);
+                // Never registers LibraryMemberId, and no event the projection handles has a [DcbTag] member of
+                // that type, so nothing discovers it either (Fisher 2.2: a [DcbTag] member's type is registered by
+                // itself, which is why this is not MemberAccountProjection any more).
+                opts.Projections.Add(new FineAccountProjection(), ProjectionLifecycle.Inline);
             });
             _stores.Add(store);
             await store.ApplyAllConfiguredChangesToDatabaseAsync(Token);
@@ -576,6 +578,49 @@ public class dcb_parity : IAsyncLifetime
         refusal.ToString().ShouldContain(nameof(LibraryMemberId));
         refusal.ToString().ShouldContain("RegisterTagType");
     }
+
+    [Fact]
+    public async Task a_dcb_tag_member_on_an_event_registered_with_AddEventType_registers_its_tag_type()
+    {
+        // jasperfx#1451, Fisher 2.2: EventGraph hands tag discovery the events AddEventType registered, so the
+        // LibraryMemberId and LibraryBookId members of BookBorrowed get tag tables with no RegisterTagType and no
+        // projection that handles the event.
+        var store = DocumentStore.For(opts =>
+        {
+            opts.ConnectionString = _database.ConnectionString;
+            opts.Events.AddEventType<BookBorrowed>();
+        });
+        _stores.Add(store);
+
+        store.Options.EventGraph.FindTagType(typeof(LibraryMemberId)).ShouldNotBeNull();
+        store.Options.EventGraph.FindTagType(typeof(LibraryBookId)).ShouldNotBeNull();
+
+        await using (var session = store.LightweightSession())
+        {
+            session.Events.StartStream(Guid.NewGuid(), new BookBorrowed(_ada, _book));
+            await session.SaveChangesAsync(Token);
+        }
+
+        await using var query = store.QuerySession();
+        (await query.Events.QueryByTagsAsync(new EventTagQuery().Or(_ada), Token)).Single().Data
+            .ShouldBeOfType<BookBorrowed>();
+    }
+}
+
+/// <summary>
+///     <see cref="MemberAccountProjection" /> without the [DcbTag] events, so its LibraryMemberId identity is never
+///     discovered and has to be registered.
+/// </summary>
+public partial class FineAccountProjection : Fisher.Projections.MultiStreamProjection<MemberAccount, Guid>
+{
+    public FineAccountProjection()
+    {
+        IdentityFromTag<LibraryMemberId>();
+    }
+
+    public void Apply(FineCharged e, MemberAccount account) => account.Fines += e.Amount;
+
+    public void Apply(FinePaid e, MemberAccount account) => account.Fines -= e.Amount;
 }
 
 /*

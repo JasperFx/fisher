@@ -46,6 +46,13 @@ internal class MemberFactory : IMemberResolver
     private readonly string _dataExpression;
     private readonly int _collectionDepth;
 
+    // marten#6335, Fisher 2.2: an unregistered strong-typed value member is read at its inner value, which needs the
+    // store's own System.Text.Json options to know how the wrapper is written. Off under a custom serializer.
+    private readonly bool _readsUnregisteredWrappers;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<Type, UnregisteredWrapper?> _unregisteredWrappers = new();
+
+    private sealed record UnregisteredWrapper(JasperFx.Core.Reflection.ValueTypeInfo Info, string? InnerKey);
+
     /// <param name="options">The store's options — serializer naming policy and enum storage.</param>
     /// <param name="mapping">The document the members belong to.</param>
     /// <param name="tableAlias">
@@ -103,6 +110,7 @@ internal class MemberFactory : IMemberResolver
         {
             _serializerOptions = serializer.Options;
             _namingPolicy = serializer.Options.PropertyNamingPolicy;
+            _readsUnregisteredWrappers = true;
         }
         else
         {
@@ -135,6 +143,7 @@ internal class MemberFactory : IMemberResolver
         _serializerOptions = parent._serializerOptions;
         _namingPolicy = parent._namingPolicy;
         _valueTypes = parent._valueTypes;
+        _readsUnregisteredWrappers = parent._readsUnregisteredWrappers;
     }
 
     internal MemberFactory CreateElementFactory(string dataExpression, int collectionDepth)
@@ -576,6 +585,11 @@ internal class MemberFactory : IMemberResolver
             return registered;
         }
 
+        if (UnregisteredWrapperFor(type) is { } unregistered)
+        {
+            return unregistered.Info;
+        }
+
         return expression.Expression is ParameterExpression && IsIdentityMember(expression.Member)
                && Storage.StrongTypedId.TryResolve(type, out var identity)
             ? identity
@@ -606,8 +620,66 @@ internal class MemberFactory : IMemberResolver
                 _collectionDepth + 1);
         }
 
+        // marten#6335, Fisher 2.2: a strong-typed value member nobody registered. Its comparison value arrives as the
+        // wrapper, which Microsoft.Data.Sqlite cannot bind, so it is read and compared at the value it wraps: at the
+        // member itself when a converter writes the bare value, one key down when System.Text.Json writes the wrapper
+        // as an object, {"value": ...}.
+        if (UnregisteredWrapperFor(Nullable.GetUnderlyingType(memberType) ?? memberType) is { } wrapper)
+        {
+            var innerPath = wrapper.InnerKey is null ? jsonPath : jsonPath + "." + wrapper.InnerKey.Replace("'", "''");
+            return new ValueTypeMember(
+                CreateScalarMember($"json_extract({_dataExpression}, '{innerPath}')", wrapper.Info.SimpleType,
+                    $"({_dataExpression} -> '{innerPath}')"),
+                memberType, wrapper.Info);
+        }
+
         return CreateScalarMember($"json_extract({_dataExpression}, '{jsonPath}')", memberType,
             $"({_dataExpression} -> '{jsonPath}')");
+    }
+
+    /// <summary>
+    ///     marten#6335, Fisher 2.2: the shape of a strong-typed value type the application did not register with
+    ///     <c>RegisterValueType</c>, or null. Only a value type (a <c>record struct</c> id, say) wrapping one of the
+    ///     identity primitives, and only under Fisher's own System.Text.Json serializer, whose options say whether the
+    ///     wrapper is written bare (a converter, as Vogen and StronglyTypedId emit) or as an object.
+    /// </summary>
+    private UnregisteredWrapper? UnregisteredWrapperFor(Type type)
+    {
+        if (!_readsUnregisteredWrappers || !type.IsValueType || _valueTypes.ContainsKey(type)) return null;
+
+        return _unregisteredWrappers.GetOrAdd(type, static (candidate, factory) => factory.describeWrapper(candidate),
+            this);
+    }
+
+    [UnconditionalSuppressMessage("Trimming", "IL2026:RequiresUnreferencedCode",
+        Justification = "Reads JsonTypeInfo for a document member's type from the store's own serializer options; document types and their members are preserved at registration per the AOT publishing guide.")]
+    [UnconditionalSuppressMessage("AOT", "IL3050:RequiresDynamicCode",
+        Justification = "Reads JsonTypeInfo for a document member's type from the store's own serializer options; document types and their members are preserved at registration per the AOT publishing guide.")]
+    private UnregisteredWrapper? describeWrapper(Type type)
+    {
+        if (!Storage.StrongTypedId.TryResolve(type, out var info)) return null;
+
+        try
+        {
+            // As the union shapes do: a query runs after the store is configured, and GetTypeInfo needs the
+            // options read-only
+            if (!_serializerOptions.IsReadOnly) _serializerOptions.MakeReadOnly(populateMissingResolver: true);
+
+            var typeInfo = _serializerOptions.GetTypeInfo(type);
+            if (typeInfo.Kind != System.Text.Json.Serialization.Metadata.JsonTypeInfoKind.Object)
+            {
+                return new UnregisteredWrapper(info, null);
+            }
+
+            var key = typeInfo.Properties
+                .FirstOrDefault(x => x.AttributeProvider is MemberInfo m && m.Name == info.ValueProperty.Name)?.Name;
+
+            return key is null ? null : new UnregisteredWrapper(info, key);
+        }
+        catch (Exception e) when (e is NotSupportedException or InvalidOperationException)
+        {
+            return null;
+        }
     }
 
     /// <summary>
