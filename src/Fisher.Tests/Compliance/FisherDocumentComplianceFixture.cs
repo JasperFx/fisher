@@ -257,6 +257,12 @@ public class FisherDocumentComplianceFixture : DocumentStorageComplianceFixture
     public override bool SupportsDateOnlyIds => true;
 
     /// <summary>
+    ///     Port of marten#6351 (jasperfx#1460). <c>IBinaryDocument</c>: the payload in the <c>binary_data BLOB</c> column,
+    ///     out of the JSON, back on every load.
+    /// </summary>
+    public override bool SupportsBinaryDocuments => true;
+
+    /// <summary>
     ///     <see cref="Guid" /> optimistic concurrency — the <c>guid_version</c> column and the guard
     ///     behind it (fisher#245).
     /// </summary>

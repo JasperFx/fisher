@@ -418,6 +418,19 @@ public class DocumentMapping
 
     internal bool IsSoftDeleted => DeleteStyle == DeleteStyle.SoftDelete;
 
+    /// <summary>
+    ///     The nullable <c>BLOB</c> column holding the payload of a document that implements
+    ///     <see cref="IBinaryDocument" /> (port of marten#6351, where it is <c>mt_binary bytea</c>).
+    /// </summary>
+    internal const string BinaryDataColumn = "binary_data";
+
+    /// <summary>
+    ///     True when the document type implements <see cref="IBinaryDocument" />, so its payload is stored in
+    ///     <see cref="BinaryDataColumn" /> rather than in the JSON. The opt-in is the interface itself; there is
+    ///     no policy (marten#6351).
+    /// </summary>
+    internal bool StoresBinaryData => typeof(IBinaryDocument).IsAssignableFrom(DocumentType);
+
     internal bool IsConjoined => TenancyStyle == TenancyStyle.Conjoined;
 
     /// <summary>
@@ -622,6 +635,17 @@ public class DocumentMapping
         if (existing is not null)
         {
             return existing;
+        }
+
+        // marten#6351: the serializer leaves IBinaryDocument.BinaryData out of the JSON for every type that
+        // implements the interface, so a sub-class that implements it under a root that does not would have
+        // nowhere to keep its bytes: the root's table has no binary_data column. Refuse that rather than drop them.
+        if (!StoresBinaryData && typeof(IBinaryDocument).IsAssignableFrom(subclassType))
+        {
+            throw new InvalidOperationException(
+                $"'{subclassType.FullName}' implements {nameof(IBinaryDocument)}, but the root of its document "
+                + $"hierarchy, '{DocumentType.FullName}', does not. The binary payload is stored in a column on the "
+                + $"root's table, so implement {nameof(IBinaryDocument)} on '{DocumentType.Name}' instead.");
         }
 
         var name = alias ?? SubClassMapping.DefaultAliasFor(subclassType);

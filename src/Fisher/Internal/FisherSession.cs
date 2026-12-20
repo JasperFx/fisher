@@ -92,7 +92,7 @@ internal partial class FisherSession : IDocumentSession, ITenantOperations, ISto
     /// </remarks>
     private readonly System.Threading.Lock _lazyLock = new();
 
-    private List<IChangeTracker>? _changeTrackers;
+    private BinaryDocumentChangeTrackers? _changeTrackers;
     private readonly Sessions.IConnectionLifetime _lifetime;
 
     /// <summary>
@@ -2024,8 +2024,11 @@ internal partial class FisherSession : IDocumentSession, ITenantOperations, ISto
     /// </summary>
     IList<IChangeTracker> IStorageSession.ChangeTrackers => ChangeTrackers;
 
-    private List<IChangeTracker> ChangeTrackers
-        => LazilyCreate(ref _changeTrackers, static () => new List<IChangeTracker>());
+    // Port of marten#6351: Weasel's trackers compare JSON, and an IBinaryDocument's payload is not in its JSON.
+    // This list wraps the tracker of every such document, whoever adds it (the dirty-tracking selector on load, or
+    // ResetChangeTracking after a save), in one that also compares the bytes.
+    private BinaryDocumentChangeTrackers ChangeTrackers
+        => LazilyCreate(ref _changeTrackers, static () => new BinaryDocumentChangeTrackers());
 
     /// <summary>
     ///     The identity map, one <c>Dictionary&lt;TId, TDoc&gt;</c> per document type.

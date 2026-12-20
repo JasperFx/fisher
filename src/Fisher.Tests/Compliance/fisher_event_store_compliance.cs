@@ -857,3 +857,14 @@ public class date_only_id_document_compliance : DateOnlyIdDocumentCompliance<Fis
 /// </summary>
 public class dcb_date_only_tag_compliance
     : DcbDateOnlyTagCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>;
+
+/*
+ * Binary documents (JasperFx.Events.ComplianceTests 3.33.0, jasperfx#1460), parity with Marten's marten#6351 /
+ * marten#6355.
+ */
+
+/// <summary>
+///     A document implementing <c>JasperFx.IBinaryDocument</c> gets its payload back on every load. Fisher keeps it in
+///     a nullable <c>binary_data BLOB</c> column.
+/// </summary>
+public class binary_document_compliance : BinaryDocumentCompliance<FisherDocumentComplianceFixture>;
