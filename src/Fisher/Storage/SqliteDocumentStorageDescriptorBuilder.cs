@@ -200,6 +200,16 @@ internal static class SqliteDocumentStorageDescriptorBuilder
                 metadata.TenantId);
         }
 
+        // marten#6351: the payload of an IBinaryDocument. Last in both lists, so it is the last column of every
+        // SELECT built from the read binders, and read by QueryOnly too: loading the document means loading its
+        // payload. Only a Select() projection, which never reads the binders, leaves it out.
+        if (mapping.StoresBinaryData)
+        {
+            var binary = new DocumentBinaryDataBinder<TDoc>(DocumentMapping.BinaryDataColumn, dialect);
+            writeBinders.Add(binary);
+            readBinders.Add(binary);
+        }
+
         var writeArray = writeBinders.ToArray();
         var readArray = readBinders.ToArray();
         var clientSide = writeArray.Where(x => !x.IsServerSide).ToArray();

@@ -883,6 +883,21 @@ public class StoreOptions
         stj.Options.Converters.Add(new Serialization.ValueTypeJsonConverterFactory(_valueTypes, _valueTypeConverters));
     }
 
+    /// <summary>
+    ///     Port of marten#6351: once the configuration is final, wrap the serializer's resolver so
+    ///     <see cref="JasperFx.IBinaryDocument.BinaryData" /> stays out of the JSON, whatever replaced it since the
+    ///     serializer was built (<see cref="ConfigureSerialization" />'s configure action, <c>NonPublicMembersStorage</c>,
+    ///     or the serializer's <c>Configure()</c>). A custom <see cref="Serialization.ISerializer" />
+    ///     is its own business, and the docs say so.
+    /// </summary>
+    internal void ExcludeBinaryDataFromJson()
+    {
+        if (Serializer is Weasel.Core.SystemTextJsonSerializer stj)
+        {
+            BinaryDocumentTypeInfoResolver.ExcludeFrom(stj.Options);
+        }
+    }
+
     internal void AssertValid()
     {
         // Under database-per-tenant there is no store-level connection string to set: every tenant

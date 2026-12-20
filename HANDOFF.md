@@ -12,12 +12,26 @@ equivalent for and never will.
 [CLAUDE.md](CLAUDE.md) has the architecture and the SQLite traps. This document is the compliance
 scoreboard and the things that are true right now but not obvious from either.
 
-**4835 tests green on net10.0 and 4866 on net11.0** — 4730 (net10.0) / 4761 (net11.0) in `Fisher.Tests`, 71 in
-`Fisher.AspNetCore.Tests` and 34 in `Fisher.EntityFrameworkCore.Tests`. 1143 of
-them are shared cross-store compliance tests — 892 event sourcing and 251 document.
+**4880 tests green on net10.0 and 4911 on net11.0** — 4775 (net10.0) / 4806 (net11.0) in `Fisher.Tests`, 71 in
+`Fisher.AspNetCore.Tests` and 34 in `Fisher.EntityFrameworkCore.Tests`. 1151 of
+them are shared cross-store compliance tests — 892 event sourcing and 259 document.
 The 28 tests only net11.0 runs are `Fisher.Tests.Unions` and the union-typed events docs sample
 (`union_event_samples`): C# 15 union types compile there alone.
-On JasperFx **3.32.1** / Weasel **10.3.0**, and the .NET 11 GA (11.0.0) Microsoft packages on net11.0.
+On JasperFx **3.33.0** / Weasel **10.3.0**, and the .NET 11 GA (11.0.0) Microsoft packages on net11.0.
+
+## Binary documents and JasperFx 3.33.0 (2.2)
+
+The port of marten#6351 (marten#6355), after polecat#1244.
+
+- **JasperFx 3.33.0** (from 3.32.1) brings the `JasperFx.IBinaryDocument` marker (jasperfx#1460).
+  `JasperFx.Events.ComplianceTests` 3.33.0 ships 90 suites, one of them new and enrolled: `BinaryDocumentCompliance` (8),
+  with `SupportsBinaryDocuments` on.
+- **Binary documents.** A document implementing `IBinaryDocument` keeps its payload in a nullable `binary_data BLOB`
+  column, never in the JSON, and gets it back on every whole-document load. `DocumentBinaryDataBinder` is last in both
+  binder lists, `SqliteStorageDialect` maps `StorageColumnType.Binary` to `SqliteType.Blob`, the serializer's resolver is
+  wrapped by `BinaryDocumentTypeInfoResolver` (in `Serializer`'s constructors and again when the store is built), and a
+  dirty-tracked session's tracker list wraps each binary document's tracker in one that also compares the bytes. See
+  `docs/documents/binary-documents.md`.
 
 ## JasperFx 3.32.1 and Weasel 10.3.0 (2.2)
 
@@ -1754,9 +1768,9 @@ Three of the seven turned up a real defect or a wrong premise, which is the usef
 
 ## Where we are against the compliance suites
 
-`JasperFx.Events.ComplianceTests` 3.32.1 ships 89 suites; Fisher enrolls **88 of them, 1143 tests**.
-Fisher passes **1143 of them, across all
-88 suites**. Every suite compiles; every one is also subclassed and running. The five that did not
+`JasperFx.Events.ComplianceTests` 3.33.0 ships 90 suites; Fisher enrolls **89 of them, 1151 tests**.
+Fisher passes **1151 of them, across all
+89 suites**. Every suite compiles; every one is also subclassed and running. The five that did not
 pass on the 2.65.0 pin were the upstream ones described at the top of this file, and 2.66.0 closed
 all five.
 
@@ -1925,7 +1939,7 @@ naming.
 **Green on all fifty-nine is not the same as feature-complete.** The suites cover what is portable
 across stores; "Deliberate gaps" below is still the honest list of what Fisher does not do.
 
-### Green — 88 suites, 1143 tests
+### Green — 89 suites, 1151 tests
 
 Event sourcing — 72 suites, 892 tests:
 
@@ -2004,7 +2018,7 @@ Event sourcing — 72 suites, 892 tests:
 | `AutoDiscoveredAggregateCompliance` | 2 |
 | `DcbDateOnlyTagCompliance` | 6 |
 
-Documents — 16 suites, 251 tests, through `FisherDocumentComplianceFixture`:
+Documents — 17 suites, 259 tests, through `FisherDocumentComplianceFixture`:
 
 | Suite | Tests |
 |---|---|
@@ -2024,6 +2038,7 @@ Documents — 16 suites, 251 tests, through `FisherDocumentComplianceFixture`:
 | `GuidOptimisticConcurrencyCompliance` | 10 |
 | `DocumentIndexUsageCompliance` | 10 |
 | `DateOnlyIdDocumentCompliance` | 7 |
+| `BinaryDocumentCompliance` | 8 |
 
 ### Nothing in the fixture throws any more
 

@@ -8,8 +8,8 @@ namespace Fisher.Tests.Compliance;
  * Fisher's session pair through FisherComplianceFixture. Marten and Polecat enroll the same way, so
  * these tests cannot drift between the products.
  *
- * Suites were added one at a time as Fisher grew into them, and eighty-eight are enrolled from
- * JasperFx.Events.ComplianceTests 3.32.1, which itself ships eighty-nine concrete suites. The one left out is
+ * Suites were added one at a time as Fisher grew into them, and eighty-nine are enrolled from
+ * JasperFx.Events.ComplianceTests 3.33.0, which itself ships ninety concrete suites. The one left out is
  * excused in compliance_suite_inventory: BackfillCompliance (3.7.0) until the backfill half of fisher#643.
  * CompositeKeepUnchangedMembersCompliance (3.15.1, jasperfx#684) was the second until fisher#109.
  * MultiDatabaseExplorerCompliance is one file holding two arms.
@@ -857,3 +857,14 @@ public class date_only_id_document_compliance : DateOnlyIdDocumentCompliance<Fis
 /// </summary>
 public class dcb_date_only_tag_compliance
     : DcbDateOnlyTagCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>;
+
+/*
+ * Binary documents (JasperFx.Events.ComplianceTests 3.33.0, jasperfx#1460), parity with Marten's marten#6351 /
+ * marten#6355.
+ */
+
+/// <summary>
+///     A document implementing <c>JasperFx.IBinaryDocument</c> gets its payload back on every load. Fisher keeps it in
+///     a nullable <c>binary_data BLOB</c> column.
+/// </summary>
+public class binary_document_compliance : BinaryDocumentCompliance<FisherDocumentComplianceFixture>;

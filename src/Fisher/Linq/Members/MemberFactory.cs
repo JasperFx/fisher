@@ -172,6 +172,14 @@ internal class MemberFactory : IMemberResolver
             return new IdMember(_mapping!.IdType, _qualifier);
         }
 
+        // Port of marten#6351: a binary document's payload is in the binary_data column, never in the JSON
+        if (expression.Expression is ParameterExpression && _mapping is { StoresBinaryData: true }
+            && expression.Member.Name == nameof(JasperFx.IBinaryDocument.BinaryData)
+            && expression.Type == typeof(byte[]))
+        {
+            return new BinaryDataMember(_qualifier);
+        }
+
         // fisher#356: `x.OrderId.Value` names the primitive a wrapper holds. Once the wrapper is a
         // primitive in the JSON there is no `.value` key to extract, so the chain resolves to the
         // wrapper member's own column, compared as the inner type. An identity's wrapper resolves the

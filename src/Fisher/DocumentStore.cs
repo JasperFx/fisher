@@ -85,6 +85,7 @@ public partial class DocumentStore : IDocumentStore
         // fisher#356. The serializer is final here too — ConfigureSerialization replaces it wholesale —
         // and nothing has serialized a document yet.
         options.ApplyValueTypeConverters();
+        options.ExcludeBinaryDataFromJson();
 
         // fisher#621. RestoreV1Defaults() marks what it can only apply now: the serializer can still be
         // replaced and projections registered after the call, and both are final here.

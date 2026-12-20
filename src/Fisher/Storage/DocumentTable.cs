@@ -98,6 +98,15 @@ internal class DocumentTable : Table
         }
 
         AddOptionalMetadata(mapping);
+
+        // marten#6351: the payload of an IBinaryDocument, kept out of the JSON. Nullable, so an existing table
+        // gets it through an ordinary ALTER TABLE ADD COLUMN and its rows load with null bytes. The SELECTs name
+        // their columns from the binder arrays, where SqliteDocumentStorageDescriptorBuilder adds this one last.
+        if (mapping.StoresBinaryData)
+        {
+            AddColumn(DocumentMapping.BinaryDataColumn, "BLOB").AllowNulls();
+        }
+
         AddDuplicatedFields(mapping);
         AddDeclaredIndexes(mapping);
         ApplyIgnoredIndexes(mapping);

@@ -98,6 +98,8 @@ internal sealed class SqliteStorageDialect<TId> : IStorageDialect
             // which sorts chronologically. ToDatabaseValue writes that text, so the binding never depends on
             // the provider's own DateOnly conversion.
             StorageColumnType.Date => SqliteType.Text,
+            // marten#6351: the binary_data payload of an IBinaryDocument, in a BLOB column
+            StorageColumnType.Binary => SqliteType.Blob,
             _ => throw new ArgumentOutOfRangeException(nameof(type))
         };
 

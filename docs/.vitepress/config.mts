@@ -83,6 +83,7 @@ const config: UserConfig<DefaultTheme.Config> = {
             { text: 'Session Listeners', link: '/documents/listeners' },
             { text: 'Storing Documents', link: '/documents/storing' },
             { text: 'Deleting Documents', link: '/documents/deletes' },
+            { text: 'Binary Documents', link: '/documents/binary-documents' },
             { text: 'Document Hierarchies', link: '/documents/hierarchies' },
             {
               text: 'Indexing Documents', link: '/documents/indexing/', collapsed: true, items: [
