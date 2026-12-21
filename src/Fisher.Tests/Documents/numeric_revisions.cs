@@ -475,6 +475,91 @@ public class numeric_revisions : IAsyncLifetime
         (await StoredRevisionAsync(licence.Id, "fi_doc_licence")).ShouldBe(3);
     }
 
+    // ---- dirty tracking (fisher#785) ----
+
+    /// <summary>
+    ///     fisher#785. <c>Store()</c> on a document a dirty-tracked session loaded and changed queues an upsert,
+    ///     and the change tracker then finds the same change at <c>SaveChangesAsync()</c>. The detected write must
+    ///     not be queued beside the pending one, as Marten's unit of work does not, or the document is written
+    ///     twice and its revision moves by two.
+    /// </summary>
+    [Fact]
+    public async Task a_dirty_tracked_store_of_a_loaded_and_changed_document_writes_it_once()
+    {
+        var permit = await StorePermitAsync("Trout, one rod");
+
+        await using (var session = _store.DirtyTrackedSession())
+        {
+            var loaded = await session.LoadAsync<Permit>(permit.Id, TestContext.Current.CancellationToken);
+            loaded!.Version.ShouldBe(1);
+
+            loaded.Description = "Trout, two rods";
+            loaded.Version = 0; // auto: the next revision
+            session.Store(loaded);
+
+            await session.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        (await StoredRevisionAsync(permit.Id)).ShouldBe(2);
+
+        await using var query = _store.QuerySession();
+        (await query.LoadAsync<Permit>(permit.Id, TestContext.Current.CancellationToken))!
+            .Description.ShouldBe("Trout, two rods");
+    }
+
+    /// <summary>
+    ///     The pending <c>Store()</c> is the write that wins, because it carries what the caller asked for: here an
+    ///     explicit revision, which the detected change (an upsert at the auto revision) would lose.
+    /// </summary>
+    [Fact]
+    public async Task a_dirty_tracked_store_at_an_explicit_revision_lands_at_exactly_that_revision()
+    {
+        var permit = await StorePermitAsync("Trout, one rod");
+
+        await using (var session = _store.DirtyTrackedSession())
+        {
+            var loaded = await session.LoadAsync<Permit>(permit.Id, TestContext.Current.CancellationToken);
+            loaded!.Description = "Trout, ten rods";
+            loaded.Version = 10;
+            session.Store(loaded);
+
+            await session.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        (await StoredRevisionAsync(permit.Id)).ShouldBe(10);
+    }
+
+    /// <summary>
+    ///     The pending write serializes the document when the unit of work runs, not when <c>Store()</c> is
+    ///     called, so a change made after <c>Store()</c> still reaches the database once the detected write is
+    ///     dropped.
+    /// </summary>
+    [Fact]
+    public async Task a_change_made_after_a_dirty_tracked_store_is_still_written_once()
+    {
+        var permit = await StorePermitAsync("Trout, one rod");
+
+        await using (var session = _store.DirtyTrackedSession())
+        {
+            var loaded = await session.LoadAsync<Permit>(permit.Id, TestContext.Current.CancellationToken);
+            loaded!.Version = 0;
+            session.Store(loaded);
+
+            loaded.Description = "Changed after Store()";
+            await session.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+            // And the session goes on tracking it: the next change is detected and written once
+            loaded.Description = "Changed again";
+            await session.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        (await StoredRevisionAsync(permit.Id)).ShouldBe(3);
+
+        await using var query = _store.QuerySession();
+        (await query.LoadAsync<Permit>(permit.Id, TestContext.Current.CancellationToken))!
+            .Description.ShouldBe("Changed again");
+    }
+
     private async Task<DocumentStore> DslStoreAsync()
     {
         var store = StoreFor(options => options.Schema.For<Licence>().UseNumericRevisions());

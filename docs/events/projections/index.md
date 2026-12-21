@@ -46,6 +46,27 @@ Both forms take an optional `AsyncOptions` lambda for rebuild and batching behav
 opts.Projections.Add<OrdersByCustomer>(ProjectionLifecycle.Async, o => o.BatchSize = 1000);
 ```
 
+### Naming the documents a custom projection writes
+
+A custom `IProjection` writes its documents in its own code, so nothing in its registration says what they are. The
+store derives one Event Model View slice per document a projection names, which is how `describe-event-model` and
+Wolverine's `scaffold` know a declared view is built, so a custom projection registered bare gets no slice.
+
+Name the documents at registration, as teardown targets:
+
+<!-- snippet: sample_naming_the_documents_a_custom_projection_writes -->
+<a id='snippet-sample_naming_the_documents_a_custom_projection_writes'></a>
+```cs
+options.Projections.Add(new SignalBoardProjection(), ProjectionLifecycle.Async, "SignalBoard",
+    asyncConfiguration: x => x.DeleteViewTypeOnTeardown<SignalBoard>());
+```
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Configuration/event_model_source.cs#L626-L631' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_naming_the_documents_a_custom_projection_writes' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+The store now derives a `SignalBoard` View slice handled by `SignalBoardProjection`, which merges with a declared
+`model.View<SignalBoard>()`. Marten and Polecat behave the same way
+([marten#6334](https://github.com/JasperFx/marten/pull/6334)).
+
 ## Conventional methods are source-generated
 
 ```cs

@@ -728,13 +728,8 @@ public class binary_documents : IAsyncLifetime
             loaded.BinaryData = bytes("r2");
             loaded.Version = 0; // let the store assign the next revision
 
-            // A dirty-tracked session writes the change on its own. Storing it as well would write it twice
-            // and move the revision by two, which a plain IRevisioned document does too in a Fisher dirty-tracked
-            // session: the detected change is queued beside the pending Store() rather than replacing it.
-            if (tracking != DocumentTracking.DirtyTracking)
-            {
-                session.Store(loaded);
-            }
+            // Under dirty tracking too: the detected change does not write the document a second time (fisher#785)
+            session.Store(loaded);
 
             await session.SaveChangesAsync(Ct);
         }
