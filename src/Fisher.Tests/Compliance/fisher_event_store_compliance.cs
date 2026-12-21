@@ -62,6 +62,21 @@ public class event_projection_enrichment_compliance
 public class fetch_latest_compliance
     : FetchLatestCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>;
 
+// jasperfx#1466: the rest of the fetch matrix. fetch_for_writing_compliance and fetch_latest_compliance
+// above are its inline cells; these are the live and async ones. Every fetch fact runs direct and batched,
+// through FisherComplianceBatch's aggregate fetches.
+public class live_fetch_for_writing_compliance
+    : LiveFetchForWritingCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>;
+
+public class async_fetch_for_writing_compliance
+    : AsyncFetchForWritingCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>;
+
+public class live_fetch_latest_compliance
+    : LiveFetchLatestCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>;
+
+public class async_fetch_latest_compliance
+    : AsyncFetchLatestCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>;
+
 public class stream_archiving_compliance
     : StreamArchivingCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>;
 
