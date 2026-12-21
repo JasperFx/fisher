@@ -1439,6 +1439,17 @@ internal partial class FisherSession : IDocumentSession, ITenantOperations, ISto
     ///         Runs <em>before</em> the operations are taken, so a detected change commits in the same
     ///         transaction as everything else the unit of work holds rather than in a second one.
     ///     </para>
+    ///     <para>
+    ///         <b>A detected change for a document that already has a pending write is dropped</b>
+    ///         (fisher#785). <c>Store()</c> on a document the session loaded and then changed queues an
+    ///         upsert, and the tracker finds the same change here; queueing both wrote the document twice and
+    ///         moved an <c>IRevisioned</c> revision by two. The pending operation is the one kept, because it
+    ///         carries what the caller asked for (an explicit revision, an <c>Insert</c> or <c>Update</c>),
+    ///         and it serializes the document when the batch runs, so it already writes the change. Marten's
+    ///         unit of work comes to the same result: its <c>UnitOfWork.Add</c> replaces a pending operation
+    ///         for the same document, and its dirty-checking session skips the detected one when the pending
+    ///         one carries an explicit revision (marten#5788).
+    ///     </para>
     /// </remarks>
     private void ProcessChangeTrackers()
     {
@@ -1447,15 +1458,48 @@ internal partial class FisherSession : IDocumentSession, ITenantOperations, ISto
             return;
         }
 
+        HashSet<object>? pending = null;
+
         // Indexed rather than foreach: DetectChanges resolves storage, which can register a mapping,
         // and the list is the same one the selectors append to.
         for (var i = 0; i < _changeTrackers.Count; i++)
         {
-            if (_changeTrackers[i].DetectChanges(this, out var operation))
+            if (!_changeTrackers[i].DetectChanges(this, out var operation))
             {
-                QueueOperation(operation);
+                continue;
+            }
+
+            pending ??= DocumentsWithAPendingWrite();
+            if (operation is Weasel.Storage.IDocumentStorageOperation detected
+                && detected.Document is { } document
+                && pending.Contains(document))
+            {
+                continue;
+            }
+
+            QueueOperation(operation);
+        }
+    }
+
+    /// <summary>
+    ///     Every document, by reference, that a queued storage operation already writes.
+    /// </summary>
+    private HashSet<object> DocumentsWithAPendingWrite()
+    {
+        var documents = new HashSet<object>(ReferenceEqualityComparer.Instance);
+
+        lock (_operationsLock)
+        {
+            foreach (var operation in _operations)
+            {
+                if (operation is Weasel.Storage.IDocumentStorageOperation { Document: { } document })
+                {
+                    documents.Add(document);
+                }
             }
         }
+
+        return documents;
     }
 
     /// <summary>

@@ -356,6 +356,13 @@ internal class MemberFactory : IMemberResolver
     }
 
     /// <summary>
+    ///     fisher#782: the <c>$.path</c> of a whole union-typed member, for a patch that sets the union. A patch has a
+    ///     fixed path for the member even though a query has no single SQL type for its value.
+    /// </summary>
+    internal string UnionMemberPath(MemberExpression unionMember)
+        => "$." + string.Join(".", UnionPathSegments(unionMember));
+
+    /// <summary>
     ///     The serialized JSON path of a union-typed member, one segment per property. A
     ///     <see cref="Nullable{T}" />'s <c>Value</c> is the member itself, as it is everywhere else.
     /// </summary>

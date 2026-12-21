@@ -216,17 +216,88 @@ namespace Fisher.Tests.Unions
 
             await using (var session = _store.LightweightSession())
             {
+                // fisher#782: the patch's own wording, the one Marten and Polecat use, not the LINQ one
                 Should.Throw<BadLinqExpressionException>(() =>
-                    session.Patch<Till>(id).Set(x => x.Tender.Value, (object)7));
+                        session.Patch<Till>(id).Set(x => x.Tender.Value, (object)7))
+                    .Message.ShouldContain("a member of a case has no fixed path");
 
                 Should.Throw<BadLinqExpressionException>(() =>
-                    session.Patch<Till>(id).Set(x => ((Card)x.Tender.Value!).Last4, "9999"));
+                        session.Patch<Till>(id).Set(x => ((Card)x.Tender.Value!).Last4, "9999"))
+                    .Message.ShouldContain("a member of a case has no fixed path");
+
+                Should.Throw<BadLinqExpressionException>(() =>
+                        session.Patch<Till>(id).Set(x => (x.Tender.Value as Card)!.Last4, "9999"))
+                    .Message.ShouldContain("a member of a case has no fixed path");
 
                 await session.SaveChangesAsync(Token);
             }
 
             await using var query = _store.QuerySession();
             (await query.LoadAsync<Till>(id, Token))!.Tender.Value.ShouldBe(new Card("1234", DateTimeOffset.UnixEpoch));
+        }
+
+        /// <summary>
+        ///     fisher#782. The whole union member has a fixed path, so <c>Set</c> writes the new active case in place of
+        ///     the old one, as Marten and Polecat do (polecat#1234's <c>patching_the_whole_union_member_still_works</c>).
+        /// </summary>
+        [Fact]
+        public async Task patching_the_whole_union_member_writes_the_new_case()
+        {
+            var id = await storeAsync();
+
+            await using (var session = _store.LightweightSession())
+            {
+                session.Patch<Till>(id).Set(x => x.Tender, new Tender(7));
+                await session.SaveChangesAsync(Token);
+            }
+
+            await using (var query = _store.QuerySession())
+            {
+                (await query.LoadAsync<Till>(id, Token))!.Tender.Value.ShouldBe(7);
+            }
+
+            // Back to an object case, and the LINQ type test sees the new case too
+            var card = new Card("5678", DateTimeOffset.UnixEpoch);
+            await using (var session = _store.LightweightSession())
+            {
+                session.Patch<Till>(id).Set(x => x.Tender, new Tender(card));
+                await session.SaveChangesAsync(Token);
+            }
+
+            await using (var query = _store.QuerySession())
+            {
+                (await query.LoadAsync<Till>(id, Token))!.Tender.Value.ShouldBe(card);
+                (await query.Query<Till>().Where(x => x.Tender.Value is Card).Select(x => x.Id).ToListAsync(Token))
+                    .ShouldBe([id]);
+            }
+        }
+
+        [Fact]
+        public async Task patching_a_nullable_union_member_writes_and_clears_it()
+        {
+            var id = await storeAsync();
+
+            await using (var session = _store.LightweightSession())
+            {
+                session.Patch<Till>(id).Set(x => x.Maybe, new Tender("voucher"));
+                await session.SaveChangesAsync(Token);
+            }
+
+            await using (var query = _store.QuerySession())
+            {
+                (await query.LoadAsync<Till>(id, Token))!.Maybe!.Value.Value.ShouldBe("voucher");
+            }
+
+            await using (var session = _store.LightweightSession())
+            {
+                session.Patch<Till>(id).Set(x => x.Maybe, null);
+                await session.SaveChangesAsync(Token);
+            }
+
+            await using (var query = _store.QuerySession())
+            {
+                (await query.LoadAsync<Till>(id, Token))!.Maybe.ShouldBeNull();
+            }
         }
     }
 }

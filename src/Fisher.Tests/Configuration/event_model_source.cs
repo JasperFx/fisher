@@ -612,6 +612,43 @@ public class event_model_source : IAsyncLifetime
         (await EventModelDiscovery.AssembleAsync(provider, Token)).ShouldBeEmpty();
     }
 
+    /// <summary>
+    ///     fisher#781, marten#6334 (wolverine#6713) parity. A batch <c>IProjection</c> writes its documents in its own
+    ///     code, so registered bare it names nothing and the store derives no slice for it. Named as a teardown target
+    ///     at registration, the document is among its published types, and the store derives the View slice, handled
+    ///     by the projection.
+    /// </summary>
+    [Fact]
+    public async Task a_batch_projection_naming_its_document_at_registration_derives_a_view_slice()
+    {
+        await using var provider = BuildPrimary(options =>
+        {
+            #region sample_naming_the_documents_a_custom_projection_writes
+
+            options.Projections.Add(new SignalBoardProjection(), ProjectionLifecycle.Async, "SignalBoard",
+                asyncConfiguration: x => x.DeleteViewTypeOnTeardown<SignalBoard>());
+
+            #endregion
+        }, withProjection: false);
+
+        var slice = (await AssembleAsync(provider)).Slices.ShouldHaveSingleItem();
+
+        slice.Name.ShouldBe(nameof(SignalBoard));
+        slice.Pattern.ShouldBe(SlicePattern.View);
+        slice.ProjectionTypes.Select(x => x.Name).ShouldBe([nameof(SignalBoardProjection)]);
+        slice.ReadModelTypes.Select(x => x.Name).ShouldBe([nameof(SignalBoard)]);
+    }
+
+    [Fact]
+    public async Task a_batch_projection_that_names_nothing_derives_no_slice()
+    {
+        await using var provider = BuildPrimary(
+            options => options.Projections.Add(new SignalBoardProjection(), ProjectionLifecycle.Async, "SignalBoard"),
+            withProjection: false);
+
+        (await EventModelDiscovery.AssembleAsync(provider, Token)).SelectMany(x => x.Slices).ShouldBeEmpty();
+    }
+
     private ServiceProvider BuildPrimary(Action<StoreOptions>? configure = null, bool withProjection = true)
     {
         var services = new ServiceCollection();
@@ -716,6 +753,29 @@ public class Manifest
     public string Port { get; set; } = string.Empty;
 
     public void Apply(Filed e) => Port = e.Port;
+}
+
+public record SignalRaised(string Flag);
+
+public class SignalBoard
+{
+    public Guid Id { get; set; }
+    public string Flag { get; set; } = string.Empty;
+}
+
+/// <summary>A batch projection that writes its documents in its own code (fisher#781, marten#6334).</summary>
+public class SignalBoardProjection : Fisher.Projections.IProjection
+{
+    public Task ApplyAsync(IDocumentSession operations, IReadOnlyList<JasperFx.Events.IEvent> events,
+        CancellationToken cancellation)
+    {
+        foreach (var raised in events.Select(x => x.Data).OfType<SignalRaised>())
+        {
+            operations.Store(new SignalBoard { Id = Guid.NewGuid(), Flag = raised.Flag });
+        }
+
+        return Task.CompletedTask;
+    }
 }
 
 public class LedgerAudit : Fisher.Subscriptions.SubscriptionBase

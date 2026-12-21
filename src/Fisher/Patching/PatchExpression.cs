@@ -442,7 +442,45 @@ internal sealed class PatchExpression<T> : IPatchExpression<T> where T : notnull
     ///     naming policy. The same rule fisher#16 established for indexes.
     /// </remarks>
     private string PathOf(LambdaExpression member)
-        => PathFromLocator(_members.ResolveMember(MemberOf(member)).RawLocator);
+    {
+        var expression = MemberOf(member);
+        RefuseAPathThroughAUnionCase(member, expression);
+
+        // fisher#782: the whole union member has a fixed path, and the serializer writes the union as its active
+        // case, so setting it writes the new case in place of the old one, as Marten and Polecat do. The LINQ
+        // resolver refuses a whole union, which has no single SQL type to compare, so the path is taken directly.
+        return UnionMemberAccess.IsUnionTyped(expression.Type)
+            ? _members.UnionMemberPath(expression)
+            : PathFromLocator(_members.ResolveMember(expression).RawLocator);
+    }
+
+    /// <summary>
+    ///     fisher#782, marten#6352 / polecat#1234: a union is stored as its bare active case, so neither its
+    ///     <c>Value</c> nor a cast to one of its cases is a key in the JSON, and a member of a case has no fixed path.
+    /// </summary>
+    private static void RefuseAPathThroughAUnionCase(LambdaExpression lambda, MemberExpression expression)
+    {
+        Expression? current = expression;
+
+        while (current != null)
+        {
+            if (UnionMemberAccess.TryMatchValueAccess(current, out var unionMember)
+                || UnionMemberAccess.TryMatchCaseConversion(current, out unionMember, out _))
+            {
+                throw new JasperFx.BadLinqExpressionException(
+                    $"Fisher cannot patch '{lambda.Body}': a C# union is stored as its active case, so a member of a "
+                    + $"case has no fixed path. Patch the whole union member instead, e.g. "
+                    + $"Set(x => x.{unionMember.Member.Name}, value).");
+            }
+
+            current = current switch
+            {
+                MemberExpression member => member.Expression,
+                UnaryExpression unary => unary.Operand,
+                _ => null
+            };
+        }
+    }
 
     private static MemberExpression MemberOf(LambdaExpression member)
     {

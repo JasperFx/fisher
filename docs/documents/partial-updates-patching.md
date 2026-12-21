@@ -121,11 +121,13 @@ about the json1 expression would move them — and without it an
 [optimistic-concurrency](/documents/concurrency) type would silently stop seeing patched writes, and
 `ModifiedSince` would miss them.
 
-**A member of a C# 15 union case has no fixed path, so a patch through one is refused.** A union member is stored as its
-active case, with no wrapper, so `Set(x => x.Payment.Value, new Cash(8m))`, or a patch through a cast to a case such as
-`Set(x => ((Card)x.Payment.Value!).Last4, "9999")`, throws a `BadLinqExpressionException` when the patch is built, and
-nothing is written. Marten and Polecat refuse it the same way. <Badge type="tip" text="New in 2.2" /> Fisher has always
-refused these; 2.2 adds the tests that pin it. To change a union member, store the whole document again.
+**A whole C# 15 union member can be patched; a member of one of its cases cannot.** <Badge type="tip" text="New in 2.2" />
+A union member is stored as its active case, with no wrapper, so the member itself has a fixed path and
+`Set(x => x.Payment, new Payment(new Cash(8m)))` writes the new case in place of the old one, nullable union members
+included. A member of a case has no fixed path, so `Set(x => x.Payment.Value, new Cash(8m))`, or a patch through a cast
+to a case such as `Set(x => ((Card)x.Payment.Value!).Last4, "9999")`, throws a `BadLinqExpressionException` when the
+patch is built, and nothing is written. Marten and Polecat behave the same way. Before 2.2 Fisher refused the whole
+member too, with the LINQ translator's message ([fisher#782](https://github.com/JasperFx/fisher/issues/782)).
 
 ## Array operations
 
