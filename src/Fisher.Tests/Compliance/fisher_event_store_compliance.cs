@@ -77,6 +77,25 @@ public class live_fetch_latest_compliance
 public class async_fetch_latest_compliance
     : AsyncFetchLatestCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>;
 
+// The string-keyed cells: the same matrix on a StreamIdentity.AsString store.
+public class string_keyed_fetch_for_writing_compliance
+    : StringKeyedFetchForWritingCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>;
+
+public class string_keyed_live_fetch_for_writing_compliance
+    : StringKeyedLiveFetchForWritingCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>;
+
+public class string_keyed_async_fetch_for_writing_compliance
+    : StringKeyedAsyncFetchForWritingCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>;
+
+public class string_keyed_fetch_latest_compliance
+    : StringKeyedFetchLatestCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>;
+
+public class string_keyed_live_fetch_latest_compliance
+    : StringKeyedLiveFetchLatestCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>;
+
+public class string_keyed_async_fetch_latest_compliance
+    : StringKeyedAsyncFetchLatestCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>;
+
 public class stream_archiving_compliance
     : StreamArchivingCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>;
 
