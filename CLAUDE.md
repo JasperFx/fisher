@@ -1513,9 +1513,11 @@ start.
   `tenant_id` column with no special case.
 - **`parked_count` (extended progression only) is counted from `fi_parked_identities`, not taken from the
   daemon** (fisher#654). `FisherDatabase.RefreshParkedCountsAsync` sets it in the batch transaction that parks or
-  unparks, and after a rewind, eject or tenant wipe. `WriteExtendedProgressionAsync` only fills it in while it is
-  null (`coalesce(parked_count, @parked_count)`): a state stamped before a batch committed must not put a stale
-  count back. (Before JasperFx 3.11.0 the writer also dropped the `Parked`/`Unparked` publications while periodic
+  unparks, and after a rewind, eject or tenant wipe. `WriteExtendedProgressionAsync` writes a count the state
+  carries, zero included, and leaves the column alone for a state that carries none
+  (`coalesce(@parked_count, parked_count)`, as Marten and Polecat; fisher#794). It used to fill in only a null, so
+  no state could ever clear a stored count; the daemon publishes its count after the batch commits, so a state
+  stamped before the batch is followed by one carrying the batch's count. (Before JasperFx 3.11.0 the writer also dropped the `Parked`/`Unparked` publications while periodic
   heartbeats were off, [jasperfx#1255](https://github.com/JasperFx/jasperfx/issues/1255), fixed upstream.) `AllProjectionProgress` reads it into
   `ShardState.ParkedCount`; null means the shard doesn't park or hasn't said yet.
 - The step-through's `EventRecord -> IEvent` conversion (`DocumentStore.ProjectionReplay.cs`) is JasperFx's

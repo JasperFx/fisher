@@ -1025,20 +1025,8 @@ public class event_failure_category_compliance : EventFailureCategoryCompliance<
 }
 
 // jasperfx#1470 / #1482 / #1493: the daemon contract
-public class extended_progression_compliance : ExtendedProgressionCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>
-{
-    public override async ValueTask InitializeAsync()
-    {
-        await base.InitializeAsync();
-        FisherComplianceKnownGaps.SkipIfKnownGap(Gaps);
-    }
-
-    private static readonly Dictionary<string, string> Gaps = new()
-    {
-        [nameof(the_parked_count_is_read_back_and_kept_when_a_state_does_not_say)] =
-            "a later extended progression write whose state does not carry a parked count overwrites the stored parked count"
-    };
-}
+public class extended_progression_compliance
+    : ExtendedProgressionCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>;
 
 public class high_water_advance_compliance
     : HighWaterAdvanceCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>;

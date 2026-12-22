@@ -713,12 +713,13 @@ public partial class FisherDatabase : IEventDatabase
     }
 
     // fisher#652: null means the shard doesn't park (or hasn't loaded its parked set), so the column is left alone.
-    // fisher#654: the projection batch owns the count once it is set (RefreshParkedCountsAsync counts it from
-    // fi_parked_identities in the transaction that parks or unparks), so this only fills in a null: a state stamped
-    // before a batch committed must not put a stale count back over the batch's. (jasperfx#1255, the writer dropping
-    // Parked/Unparked with heartbeats off, is fixed upstream in JasperFx 3.11.0; the ordering race this guards against
-    // is not.)
-    private const string ParkedCountFillIn = "coalesce(parked_count, @parked_count)";
+    // fisher#794: a count the state does carry is written, zero included, as Marten and Polecat write it and as the
+    // shared ExtendedProgressionCompliance requires. It used to be coalesce(parked_count, @parked_count), which only
+    // filled in a null (fisher#654), so once any count was stored the writer could never change it: a state saying
+    // zero left a 3 in place. The projection batch still counts the column from fi_parked_identities in the
+    // transaction that parks or unparks (RefreshParkedCountsAsync), and the daemon publishes its count after that
+    // commit, so a state stamped before the batch is followed by one that carries the batch's count.
+    private const string ParkedCountWrite = "coalesce(@parked_count, parked_count)";
 
     private string ExtendedProgressionUpdateSql()
     {
@@ -737,7 +738,7 @@ public partial class FisherDatabase : IEventDatabase
                     failure_event_sequence = {sequence},
                     failure_event_type = {eventType},
                     failure_event_tenant_id = {tenant},
-                    parked_count = {ParkedCountFillIn}
+                    parked_count = {ParkedCountWrite}
                 where name = @name
                   and (heartbeat is not @heartbeat
                        or agent_status is not @status
@@ -747,7 +748,7 @@ public partial class FisherDatabase : IEventDatabase
                        or failure_event_sequence is not {sequence}
                        or failure_event_type is not {eventType}
                        or failure_event_tenant_id is not {tenant}
-                       or parked_count is not {ParkedCountFillIn})
+                       or parked_count is not {ParkedCountWrite})
                 """;
     }
 
@@ -772,7 +773,7 @@ public partial class FisherDatabase : IEventDatabase
                     failure_event_sequence = @failure_sequence,
                     failure_event_type = @failure_event_type,
                     failure_event_tenant_id = @failure_tenant_id,
-                    parked_count = {ParkedCountFillIn}
+                    parked_count = {ParkedCountWrite}
                 where heartbeat is not @heartbeat
                    or agent_status is not @status
                    or pause_reason is not @reason
@@ -781,7 +782,7 @@ public partial class FisherDatabase : IEventDatabase
                    or failure_event_sequence is not @failure_sequence
                    or failure_event_type is not @failure_event_type
                    or failure_event_tenant_id is not @failure_tenant_id
-                   or parked_count is not {ParkedCountFillIn}
+                   or parked_count is not {ParkedCountWrite}
                 """;
     }
 

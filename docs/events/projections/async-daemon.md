@@ -223,7 +223,10 @@ What's Fisher's own:
 - **Extended progression tracking** keeps the count in a `parked_count` column, so a console can see it for a
   daemon that isn't running. `AllProjectionProgress()` reads it back as `ShardState.ParkedCount`. It is counted
   from the parked rows in the same transaction that parks or unparks, so it goes back to 0 after a replay or a
-  discard. A shard paused at the cap comes back from `AllProjectionProgress()` with a `ShardState.Failure` whose
+  discard. <Badge type="tip" text="New in 2.4" /> The daemon's own progression writes set it too, zero included,
+  and a write that carries no count leaves it alone, as in Marten and Polecat. Before 2.4 those writes only filled in
+  an empty column, so a count once stored could only change through the parked rows
+  ([fisher#794](https://github.com/JasperFx/fisher/issues/794)). A shard paused at the cap comes back from `AllProjectionProgress()` with a `ShardState.Failure` whose
   category is `ParkedLimitReached`, which is what the
   [parked identities health check](/diagnostics#health-checks) reports as Unhealthy.
 - **The parked list shows a natural key.** When the aggregate of a single-stream projection has a
