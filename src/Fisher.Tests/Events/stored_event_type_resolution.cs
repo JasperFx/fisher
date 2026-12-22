@@ -95,7 +95,8 @@ public class stored_event_type_resolution : IAsyncLifetime
             () => query.Events.QueryEventsAsync(x => x.StreamId == streamId, token: Token));
         IQueryable<IEvent> raw = ((IEventStore)store).OpenReadOnlyEventStore().QueryRawEvents()
             .Where(x => x.StreamId == streamId);
-        await Should.ThrowAsync<UnknownEventTypeException>(async () => await raw.ToListAsync(Token));
+        await Should.ThrowAsync<UnknownEventTypeException>(
+            async () => await JasperFx.Events.Documents.DocumentQueryableExtensions.ToListAsync(raw, Token));
         await Should.ThrowAsync<UnknownEventTypeException>(
             () => query.Events.QueryByTagsAsync(new EventTagQuery().Or(harbor), Token));
         await Should.ThrowAsync<UnknownEventTypeException>(
