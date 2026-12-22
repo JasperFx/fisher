@@ -12,7 +12,7 @@ equivalent for and never will.
 [CLAUDE.md](CLAUDE.md) has the architecture and the SQLite traps. This document is the compliance
 scoreboard and the things that are true right now but not obvious from either.
 
-**6079 tests green on net10.0 and 6114 on net11.0** — 5932 (net10.0) / 5967 (net11.0) in `Fisher.Tests`, 91 in
+**6095 tests green on net10.0 and 6130 on net11.0** — 5948 (net10.0) / 5983 (net11.0) in `Fisher.Tests`, 91 in
 `Fisher.AspNetCore.Tests` and 56 in `Fisher.EntityFrameworkCore.Tests`. 2457 (2459 on net11.0) of
 them are shared cross-store compliance tests — 1477 event sourcing and 980 (982 on net11.0) document.
 The 30 tests only net11.0 runs are `Fisher.Tests.Unions` and the union-typed events docs sample
@@ -29,7 +29,8 @@ and one no name resolves fails the read (#795); a session naming no tenant under
 the foreign key (#797); one timestamp per save, `CreatedSince`/`CreatedBefore`, strict `ModifiedSince` (#798);
 `Increment` on a dictionary entry (#799); a projected collection `Count`, a negative index in a `Select`, and an
 ordering comparer (#800, part); an EF-backed aggregation's side effects through `session.EfCoreContext<TDoc, TContext>()`
-(#801); a patch `Remove` from an absent member leaves it absent (#802). The predicate `Remove` already followed
+(#801); a patch `Remove` from an absent member leaves it absent (#802); LINQ follows SQL's null semantics, as Marten and
+Polecat (#803, a behaviour change: `x.N != 3` and negations leave null rows out). The predicate `Remove` already followed
 marten#6406's ruling (honour `RemoveFirst`/`RemoveAll` like the value form). JasperFx 3.36.2 and Weasel 10.4.1 are a
 patch bump with no compile break.
 
