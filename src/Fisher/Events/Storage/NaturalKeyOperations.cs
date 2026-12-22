@@ -111,6 +111,29 @@ internal static class NaturalKeySql
     }
 
     /// <summary>
+    ///     The stream a key is mapped to, for a refused claim's exception (fisher#793).
+    /// </summary>
+    /// <remarks>
+    ///     Read after the claim in the same command, so it sees what the claim's guard saw: on a refusal the row is
+    ///     untouched and names the stream that holds the key. On a claim that went through it names the claimant, and
+    ///     the claim's postprocessing never reads it.
+    /// </remarks>
+    internal static void AppendOwner(ICommandBuilder builder, EventGraph graph, Type aggregateType, object key,
+        string tenantId)
+    {
+        var table = graph.QuotedNaturalKeyTableName(aggregateType);
+
+        builder.Append($"select {StreamColumn(graph)} from {table} where {Schema.NaturalKeyTable.KeyColumn} = ");
+        builder.AppendParameter(key);
+
+        if (graph.TenancyStyle == TenancyStyle.Conjoined)
+        {
+            builder.Append($" and {StorageConstants.TenantIdColumn} = ");
+            builder.AppendParameter(tenantId);
+        }
+    }
+
+    /// <summary>
     ///     The replay path's write, which stays last-writer-wins.
     /// </summary>
     /// <remarks>
@@ -223,17 +246,35 @@ internal sealed class NaturalKeyClaimOperation : Weasel.Storage.IStorageOperatio
         NaturalKeySql.AppendClaim(builder, _graph, _aggregateType, _key, _streamValue, _tenantId);
         builder.Append("; ");
         NaturalKeySql.AppendRetire(builder, _graph, _aggregateType, _key, _streamValue, _tenantId);
+        builder.Append("; ");
+        NaturalKeySql.AppendOwner(builder, _graph, _aggregateType, _key, _tenantId);
     }
 
     public async Task PostprocessAsync(DbDataReader reader, IList<Exception> exceptions, CancellationToken token)
     {
         // No row means the guard matched nothing, which means the key is already mapped to a different
         // stream. Same reading the optimistic document upsert gives its own empty result.
-        if (!await reader.ReadAsync(token).ConfigureAwait(false))
+        if (await reader.ReadAsync(token).ConfigureAwait(false))
         {
-            exceptions.Add(new JasperFx.Events.DuplicateNaturalKeyException(_aggregateType, _key));
+            return;
         }
+
+        // fisher#793: the owner read is this command's second result set (the retirement between them returns no
+        // columns, so the provider surfaces no result set for it), and names the stream that holds the key.
+        object? existing = null;
+        if (await reader.NextResultAsync(token).ConfigureAwait(false)
+            && await reader.ReadAsync(token).ConfigureAwait(false) && !await reader.IsDBNullAsync(0, token).ConfigureAwait(false))
+        {
+            existing = streamIdentity(reader.GetString(0));
+        }
+
+        exceptions.Add(new JasperFx.Events.DuplicateNaturalKeyException(_aggregateType, _key, existing,
+            streamIdentity((string)_streamValue)));
     }
+
+    // The stream as the caller names it: a Guid for a Guid-identified store, the key otherwise
+    private object streamIdentity(string stored)
+        => _graph.StreamIdentity == StreamIdentity.AsGuid ? Guid.Parse(stored) : stored;
 }
 
 /// <summary>

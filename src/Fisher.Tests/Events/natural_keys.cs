@@ -163,6 +163,46 @@ public partial class natural_keys : IAsyncLifetime
      */
 
     /// <summary>
+    ///     fisher#793: a refused claim names the stream holding the key and the stream that tried to take it, alone
+    ///     or among other claims in the same save, and under conjoined tenancy the holder is the claimant tenant's.
+    /// </summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task a_refused_claim_names_the_holder_and_the_claimant(bool conjoined, bool amongOthers)
+    {
+        await using var store = conjoined ? StoreFor(conjoined: true) : null;
+        var target = store ?? _store;
+        await target.ApplyAllConfiguredChangesToDatabaseAsync(Token);
+
+        var tenant = conjoined ? "a" : null;
+        var reference = "ORD-HELD-" + Guid.NewGuid().ToString("n")[..6];
+        if (conjoined)
+        {
+            // Another tenant holding the same key must not be the one named
+            await StartOrder(reference, target, "b");
+        }
+
+        var holder = await StartOrder(reference, target, tenant);
+        var claimant = Guid.NewGuid();
+
+        await using var session = target.LightweightSession(tenant);
+        if (amongOthers)
+        {
+            session.Events.StartStream<Order>(Guid.NewGuid(), new OrderPlaced(reference + "-OK"));
+        }
+
+        session.Events.StartStream<Order>(claimant, new OrderPlaced(reference));
+
+        var ex = await Should.ThrowAsync<DuplicateNaturalKeyException>(() => session.SaveChangesAsync(Token));
+        ex.Key.ShouldBe(reference);
+        ex.ExistingStreamId.ShouldBe(holder);
+        ex.ClaimingStreamId.ShouldBe(claimant);
+    }
+
+    /// <summary>
     ///     Every event carrying the key rewrites the row, so re-asserting the same mapping has to be
     ///     idempotent — otherwise the second event on a stream would trip the duplicate guard.
     /// </summary>
@@ -554,8 +594,10 @@ public partial class natural_keys : IAsyncLifetime
         sql.ShouldContain("where fi_natural_key_order.stream_id = excluded.stream_id");
         sql.ShouldContain("returning stream_id");
 
-        // And nothing reads first — the whole command is the write and the retirement beside it.
-        sql.ShouldNotContain("select");
+        // And nothing reads first: the only read is fisher#793's owner lookup for the refusal's message, after
+        // the claim and the retirement, so it sees what the claim's guard saw rather than deciding anything.
+        sql.IndexOf("select", StringComparison.Ordinal).ShouldBeGreaterThan(sql.IndexOf("returning stream_id", StringComparison.Ordinal));
+        sql.IndexOf("select", StringComparison.Ordinal).ShouldBeGreaterThan(sql.IndexOf("delete from", StringComparison.Ordinal));
     }
 
     /// <summary>

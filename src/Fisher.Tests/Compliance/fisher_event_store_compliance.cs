@@ -227,21 +227,9 @@ public class composite_keep_unchanged_members_compliance
  * canonical type was lifted from Fisher's, message and all, and the suite catches the shared type.
  */
 
-// fisher#790: one fact JasperFx 3.35/3.36 added fails on a known Fisher gap
-public class natural_key_compliance : NaturalKeyCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>
-{
-    public override async ValueTask InitializeAsync()
-    {
-        await base.InitializeAsync();
-        FisherComplianceKnownGaps.SkipIfKnownGap(Gaps);
-    }
-
-    private static readonly Dictionary<string, string> Gaps = new()
-    {
-        [nameof(a_duplicate_among_several_claims_in_one_save_is_refused_and_names_both_streams)] =
-            "DuplicateNaturalKeyException.ExistingStreamId is null when the duplicate is among several claims in one save"
-    };
-}
+// fisher#793: the JasperFx 3.35/3.36 fact naming both streams of a refused claim is green
+public class natural_key_compliance
+    : NaturalKeyCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>;
 
 /*
  * JasperFx 3.13.0 / 3.14.0. NaturalKeyRegistrationCompliance pins the registration-time refusals and the
