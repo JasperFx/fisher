@@ -169,6 +169,14 @@ internal sealed class SelectProjection
         /// </summary>
         public override Expression? Visit(Expression? node)
         {
+            // fisher#800: an index into a document collection is refused when it is negative or read from the row,
+            // as it is in a Where or an OrderBy. It used to be left to .NET over the selected collection.
+            if (node is not null && Members.IndexedAccess.TryMatch(node, out _, out var index)
+                && Members.IndexedAccess.RootOf(node) == _document)
+            {
+                Members.IndexedAccess.ValueOf(index, node);
+            }
+
             if (_translateArithmetic && node is not null
                 && ComputedColumns.TryTranslate(node, Leaf, out var sql))
             {
@@ -345,6 +353,14 @@ internal sealed class SelectProjection
 
         protected override Expression VisitMember(MemberExpression node)
         {
+            // fisher#800: a collection member's Count is the length of the stored array. It used to resolve as a
+            // member called count inside the array, which is not there, so it read back as 0.
+            if (node is { Member.Name: "Count", Expression: MemberExpression collection }
+                && node.Type == typeof(int) && IsCollection(collection.Type) && IsDocumentMember(collection))
+            {
+                return CollectionLength(collection);
+            }
+
             if (!IsDocumentMember(node))
             {
                 return base.VisitMember(node);
@@ -369,6 +385,26 @@ internal sealed class SelectProjection
             return Expression.Convert(
                 Expression.ArrayIndex(Values, Expression.Constant(index)), node.Type);
         }
+
+        /// <summary>fisher#800: an array member's Length, as a collection's Count.</summary>
+        protected override Expression VisitUnary(UnaryExpression node)
+        {
+            if (node is { NodeType: ExpressionType.ArrayLength, Operand: MemberExpression collection }
+                && IsDocumentMember(collection))
+            {
+                return CollectionLength(collection);
+            }
+
+            return base.VisitUnary(node);
+        }
+
+        // How many entries the stored array (or a dictionary's object) holds, and 0 for an absent or null one, which is
+        // how the document reads back
+        private Expression CollectionLength(MemberExpression collection)
+            => Capture($"(select count(*) from json_each({_members.ResolveMember(collection).RawLocator}))", typeof(int));
+
+        private static bool IsCollection(Type type)
+            => type != typeof(string) && typeof(System.Collections.IEnumerable).IsAssignableFrom(type);
 
         /// <summary>
         ///     Whether this member chain is rooted at the document parameter — as opposed to a captured

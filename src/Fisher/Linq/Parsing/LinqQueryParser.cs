@@ -748,6 +748,15 @@ internal class LinqQueryParser
                 + "one-row-per-match shape for the second to join onto.");
         }
 
+        // fisher#800: .NET 11's Join with no result selector returns (outer, inner) tuples. Its last argument is a
+        // key selector, which used to be read as a result selector and failed with an InvalidCastException.
+        if (call.Arguments.Count < 5)
+        {
+            throw new BadLinqExpressionException(
+                $"Fisher cannot translate the {call.Method.Name} overload with no result selector. Pass one, for "
+                + "example (outer, inner) => new { outer, inner }.");
+        }
+
         // A comparer is the sixth argument of every join operator. The join compares the keys' stored values
         // in SQL, so it would be silently ignored, which is a wrong answer for a case-insensitive comparer.
         if (call.Arguments.Count > 5)
@@ -816,6 +825,30 @@ internal class LinqQueryParser
                     + "anything else asks about the rows within one group, which the join has already "
                     + "flattened.");
         }
+    }
+
+    /// <summary>
+    ///     An ordering operator's key selector, refusing a comparer the SQL ordering would ignore.
+    /// </summary>
+    /// <remarks>
+    ///     fisher#800: the comparer overloads put the comparer last, so reading the last argument as the key failed
+    ///     with an <see cref="InvalidCastException" />. A key that reads nothing from the row ties every row whatever
+    ///     the comparer says, so it is still dropped (marten#5950) and the keys after it decide; a key over the row is
+    ///     refused, because SQLite orders by the stored value and the comparer would be silently ignored.
+    /// </remarks>
+    private static LambdaExpression OrderingKeyOf(MethodCallExpression call)
+    {
+        var key = LambdaAt(call, 1);
+
+        if (call.Arguments.Count > 2 && !IsConstantKey(key))
+        {
+            throw new BadLinqExpressionException(
+                $"Fisher cannot translate '{call.Method.Name}' with a comparer over '{key}'. The ordering runs in SQL "
+                + "over the stored values, so the comparer would be ignored. Order by a normalized member, or order "
+                + "in memory.");
+        }
+
+        return key;
     }
 
     private static LambdaExpression LambdaAt(MethodCallExpression call, int index)
@@ -933,7 +966,7 @@ internal class LinqQueryParser
         // every row ties on it and the keys after it decide, which is what LINQ does with it too.
         // Dropped rather than resolved, because resolving it walked a static or a captured local as a
         // JSON path and sorted by whichever document member shared its name.
-        if (IsConstantKey(UnwrapLambda(call)))
+        if (IsConstantKey(OrderingKeyOf(call)))
         {
             DropConstantKey(ref _orderingGroupLength, primary);
             return;
@@ -953,14 +986,14 @@ internal class LinqQueryParser
         // decide. It used to reach ApplyJoinOrdering and be refused as "not a member of a joined
         // document", which refused a query LINQ answers. A Last over nothing but such keys then meets
         // the ordinary "requires an OrderBy" refusal, since no key reaches the statement.
-        if (IsConstantKey(UnwrapLambda(call)))
+        if (IsConstantKey(OrderingKeyOf(call)))
         {
             DropConstantKey(ref length, primary);
             join.OrderingGroupLength = length;
             return;
         }
 
-        join.OrderBys.Insert(OrderingInsertionIndex(ref length, primary), (UnwrapLambda(call), descending));
+        join.OrderBys.Insert(OrderingInsertionIndex(ref length, primary), (OrderingKeyOf(call), descending));
         join.OrderingGroupLength = length;
     }
 
@@ -1096,7 +1129,7 @@ internal class LinqQueryParser
     {
         _lastOrderingMember = null;
 
-        var lambda = UnwrapLambda(call);
+        var lambda = OrderingKeyOf(call);
 
         // Still over the grouping — the Select has not been applied yet. The ordering key is the
         // group's key or an aggregate over it, and `OrderByDescending(g => g.Count())` is the reason
@@ -1188,15 +1221,15 @@ internal class LinqQueryParser
         // fisher#591: an ordering key like this is dropped before it gets here. A GroupBy or a
         // DistinctBy over one would collapse every row into a single group or a single document, which
         // has no locator to stand for it, so it is refused rather than approximated.
-        if (IsConstantKey(UnwrapLambda(call)))
+        if (IsConstantKey((ordering ? OrderingKeyOf(call) : UnwrapLambda(call))))
         {
             throw new BadLinqExpressionException(
-                $"Cannot translate {call.Method.Name}({UnwrapLambda(call)}): the key reads nothing from the "
+                $"Cannot translate {call.Method.Name}({(ordering ? OrderingKeyOf(call) : UnwrapLambda(call))}): the key reads nothing from the "
                 + "document, so it has the same value for every row and there is no column to key on. "
                 + "Key on a document member, or compute the result in memory.");
         }
 
-        var lambda = UnwrapLambda(call);
+        var lambda = (ordering ? OrderingKeyOf(call) : UnwrapLambda(call));
         var body = lambda.Body;
 
         while (body is UnaryExpression { NodeType: ExpressionType.Convert } unary)

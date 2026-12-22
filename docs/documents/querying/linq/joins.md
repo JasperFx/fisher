@@ -161,6 +161,9 @@ without knowing it is one.
   [Ordering by a computed key](/documents/querying/linq/operators#ordering-by-a-computed-key)
 - A key comparer on `Join`, `GroupJoin`, `LeftJoin` or `RightJoin`. The keys are compared as stored, in SQL,
   so the comparer would be ignored
+- <Badge type="tip" text="New in 2.4" /> .NET 11's `Join` with no result selector, which returns `(outer, inner)`
+  tuples. Pass a result selector. Before 2.4 it failed with an `InvalidCastException`
+  ([fisher#800](https://github.com/JasperFx/fisher/issues/800))
 - An operator other than `Where` before a `RightJoin`, and a join to an in-memory sequence
 - `FullJoin` is not a `Queryable` operator, so there is nothing to translate
 - A `GroupJoin`'s **group** — `x.catches.Count()` asks about rows the join has flattened

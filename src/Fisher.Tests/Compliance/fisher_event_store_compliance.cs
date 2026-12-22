@@ -1074,43 +1074,17 @@ public class linq_ordering_and_paging_compliance : LinqOrderingAndPagingComplian
     private static readonly Dictionary<string, string> Gaps = new()
     {
         [nameof(an_ordering_after_a_select_orders_the_projected_values)] =
-            "only OrderBy(x => x) over a single-value projection is supported after a Select",
-        [nameof(a_closed_key_with_a_comparer)] =
-            "an OrderBy with an IComparer argument fails with InvalidCastException in LinqQueryParser.UnwrapLambda instead of a BadLinqExpressionException"
+            "only OrderBy(x => x) over a single-value projection is supported after a Select"
     };
 }
 
-public class linq_select_compliance : LinqSelectCompliance<FisherDocumentComplianceFixture>
-{
-    public override async ValueTask InitializeAsync()
-    {
-        await base.InitializeAsync();
-        FisherComplianceKnownGaps.SkipIfKnownGap(Gaps);
-    }
-
-    private static readonly Dictionary<string, string> Gaps = new()
-    {
-        [nameof(select_a_collection_member)] =
-            "a projected collection Count (Select(x => new { x.Number, Count = x.Tags.Count })) reads back as 0"
-    };
-}
+public class linq_select_compliance
+    : LinqSelectCompliance<FisherDocumentComplianceFixture>;
 
 public class linq_aggregate_compliance : LinqAggregateCompliance<FisherDocumentComplianceFixture>;
 
-public class linq_child_collection_compliance : LinqChildCollectionCompliance<FisherDocumentComplianceFixture>
-{
-    public override async ValueTask InitializeAsync()
-    {
-        await base.InitializeAsync();
-        FisherComplianceKnownGaps.SkipIfKnownGap(Gaps);
-    }
-
-    private static readonly Dictionary<string, string> Gaps = new()
-    {
-        [nameof(a_negative_index_is_refused)] =
-            "a negative collection index (x.Tags[-1]) is translated rather than refused"
-    };
-}
+public class linq_child_collection_compliance
+    : LinqChildCollectionCompliance<FisherDocumentComplianceFixture>;
 
 public class linq_group_by_compliance : LinqGroupByCompliance<FisherDocumentComplianceFixture>
 {
@@ -1153,7 +1127,7 @@ public class linq_join_compliance : LinqJoinCompliance<FisherDocumentComplianceF
             "a join of a join is translated rather than refused",
         // .NET 11 only: the Queryable.Join overload with no result selector
         ["the_tuple_overload_of_join_returns_both_documents"] =
-            "the .NET 11 tuple overload of Join (no result selector) fails with InvalidCastException in LinqQueryParser.UnwrapLambda"
+            "the .NET 11 tuple overload of Join (no result selector) is refused (fisher#800: it used to fail with an InvalidCastException)"
     };
 }
 
