@@ -85,6 +85,10 @@ internal sealed class FisherBatchedQuery : IBatchedQuery, IBatchEvents
     public Task<T?> Load<T>(int id) where T : class => Enqueue(t => _session.LoadAsync<T>(id, t));
     public Task<T?> Load<T>(long id) where T : class => Enqueue(t => _session.LoadAsync<T>(id, t));
 
+    // fisher#787: through the untyped load, which takes the raw date for a raw DateOnly id and wraps it for a
+    // strong-typed id over one, exactly as LoadAsync<T>((object)date) does outside a batch
+    public Task<T?> Load<T>(DateOnly id) where T : class => Enqueue(t => _session.LoadAsync<T>((object)id, t));
+
     public Task<IReadOnlyList<T>> LoadMany<T>(params Guid[] ids) where T : class
         => Enqueue(_ => _session.LoadManyAsync<T>(ids));
 

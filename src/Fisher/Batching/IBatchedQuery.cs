@@ -41,6 +41,16 @@ public interface IBatchedQuery
     /// <inheritdoc cref="Load{T}(Guid)" />
     Task<T?> Load<T>(long id) where T : class;
 
+    /// <summary>
+    ///     fisher#787: load a document keyed by a <see cref="DateOnly" /> in this batch, whether its id member is a raw
+    ///     <c>DateOnly</c> or a strong-typed id wrapping one. Both are stored as the date, so the raw date finds either.
+    /// </summary>
+    /// <remarks>
+    ///     A default interface member, so an implementation outside Fisher still compiles.
+    /// </remarks>
+    Task<T?> Load<T>(DateOnly id) where T : class
+        => throw new NotSupportedException($"{GetType().FullName} does not load documents by a DateOnly id.");
+
     /// <summary>Load several documents by identity.</summary>
     Task<IReadOnlyList<T>> LoadMany<T>(params Guid[] ids) where T : class;
 

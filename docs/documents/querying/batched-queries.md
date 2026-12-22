@@ -49,7 +49,7 @@ than drifting apart as each is fetched. It is implemented without statement coal
 ## The surface
 
 ```cs
-Task<T?> Load<T>(Guid|string|int|long id);
+Task<T?> Load<T>(Guid|string|int|long|DateOnly id);
 Task<IReadOnlyList<T>> LoadMany<T>(params Guid[]|string[] ids);
 Task<bool> CheckExists<T>(Guid|string id);
 Task<IReadOnlyList<T>> Query<T>(Func<IQuerySession, IQueryable<T>> query);
@@ -63,6 +63,28 @@ Task Execute(CancellationToken token = default);
 
 The two event methods are the [DCB](/events/dcb) half, which is where a batch is most useful — several
 boundaries opened against one coherent view.
+
+### Load by a DateOnly id <Badge type="tip" text="New in 2.3" /> {#load-by-a-dateonly-id}
+
+A document keyed by a `DateOnly`, or by a strong-typed id wrapping one, joins the batch through `Load<T>(DateOnly)`.
+Both kinds of id are stored as the date, so the raw date loads either:
+
+<!-- snippet: sample_batch_load_by_date_only -->
+<a id='snippet-sample_batch_load_by_date_only'></a>
+```cs
+await using var query = _store.QuerySession();
+var batch = query.CreateBatchQuery();
+
+var tally = batch.Load<DailyTally>(new DateOnly(2026, 12, 21));
+var missing = batch.Load<DailyTally>(new DateOnly(2026, 1, 1));
+
+await batch.Execute(Token);
+```
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Documents/batch_load_by_date_only.cs#L59-L67' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_batch_load_by_date_only' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+Before 2.3 the batch had no `DateOnly` overload, so such a document was always loaded on its own
+([fisher#787](https://github.com/JasperFx/fisher/issues/787)).
 
 ### `batch.Events`
 
