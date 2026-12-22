@@ -894,7 +894,7 @@ public class StoreOptions
     {
         if (Serializer is Weasel.Core.SystemTextJsonSerializer stj)
         {
-            BinaryDocumentTypeInfoResolver.ExcludeFrom(stj.Options);
+            Serialization.BinaryDocumentTypeInfoResolver.ExcludeFrom(stj.Options);
         }
     }
 

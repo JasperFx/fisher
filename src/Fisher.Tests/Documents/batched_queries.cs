@@ -169,7 +169,11 @@ public class batched_queries : IAsyncLifetime
 
         // No tag type is registered, so both reads throw
         var exists = batch.EventsExist(new EventTagQuery().Or<string>("nope"));
+        // JFXEVT007 (JasperFx 3.36): Angler has no evolver, which is fine here because the read fails on the
+        // unregistered tag type before anything is evolved.
+#pragma warning disable JFXEVT007
         var boundary = batch.FetchForWritingByTags<Angler>(new EventTagQuery().Or<string>("nope"));
+#pragma warning restore JFXEVT007
         var declaredAfterTheFailures = batch.Load<Angler>(_frodo);
 
         await Should.ThrowAsync<AggregateException>(() => batch.Execute(Token));
