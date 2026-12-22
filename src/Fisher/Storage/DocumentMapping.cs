@@ -808,7 +808,12 @@ public class DocumentMapping
                 + "root; index the member instead.");
         }
 
-        Duplicate(members, columnName, columnType: null, shouldIndex: true);
+        // fisher#797: the document's own identity is already the id column, the table's primary key, so it is the
+        // foreign key's column as it is; duplicating it into a generated column named id is refused, and pointless
+        if (!IsIdentity(members))
+        {
+            Duplicate(members, columnName, columnType: null, shouldIndex: true);
+        }
 
         var existing = ForeignKeys.FirstOrDefault(
             x => x.MemberNames.SequenceEqual(members.Select(m => m.Name), StringComparer.Ordinal));
@@ -828,9 +833,15 @@ public class DocumentMapping
 
         var key = new DocumentForeignKey(members, referencedType, onDelete);
         ForeignKeys.Add(key);
+        StoreOptions.Schema.MarkForeignKeyDeclared();
 
         return key;
     }
+
+    /// <summary>fisher#797: whether a member chain is the document's own identity, which lives in the id column.</summary>
+    internal bool IsIdentity(MemberInfo[] members)
+        => members.Length == 1 && _idMember is not null && members[0].Name == _idMember.Name
+           && members[0].DeclaringType?.IsAssignableFrom(DocumentType) == true;
 
     /// <summary>
     ///     The duplicated field this member chain resolves to, or null when the member is only in the
@@ -1298,6 +1309,20 @@ public class DocumentSchema
     }
 
     public bool HasMappingFor(Type documentType) => _mappings.ContainsKey(documentType);
+
+    /// <summary>
+    ///     fisher#797: whether any document type declares a foreign key, so a save with none skips the ordering pass.
+    /// </summary>
+    internal bool HasAnyForeignKeys { get; private set; }
+
+    internal void MarkForeignKeyDeclared() => HasAnyForeignKeys = true;
+
+    /// <summary>
+    ///     fisher#797: the mapping a document type is stored under if the store already has one, a sub-class's being
+    ///     its hierarchy's, without creating a mapping as a side effect of asking.
+    /// </summary>
+    internal DocumentMapping? ExistingMappingFor(Type documentType)
+        => BaseMappingFor(documentType) ?? (_mappings.TryGetValue(documentType, out var mapping) ? mapping : null);
 
     internal bool HasAny => !_mappings.IsEmpty;
 }

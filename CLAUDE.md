@@ -3344,6 +3344,16 @@ discovered the hard way, and it means a document foreign key bites the moment it
   earlier configuration is still enforced and the store no longer knows about it. Verified by removing
   the ordering. `CompletelyRemoveAllAsync` still needs none — SQLite does not enforce a key against a
   dropped table.
+- **A save orders its writes by foreign key** (fisher#797, Polecat's polecat#1255 approach):
+  `Internal/DocumentWriteForeignKeyOrder` rearranges each contiguous run of single-document writes and id deletes
+  that spans tables with a key between them, deletes first (referencing tables before referenced), then writes
+  (referenced first), stably; a patch or `DeleteWhere` is a fence. Where Polecat compares document ids to leave a run
+  that writes and deletes one document as queued, Fisher's write operations carry no untyped id, so a run that writes
+  and deletes the same *table* is left as queued. `DocumentSchema.HasAnyForeignKeys` skips the pass for a store with
+  no keys.
+- **The identity can be the foreign key** (fisher#797): `DocumentMapping.IsIdentity` keeps a key on the id member
+  from being duplicated (into a generated column called `id`, which `DuplicatedField` refuses), and the table puts
+  the constraint on `id` itself.
 - **A self-reference is refused at configuration time.** Not because SQLite minds, but because the only
   shape that wants one (a tree) has no insert order that satisfies the constraint for its own root.
 - ⚠️ **Between two `MultiTenanted()` types the key is composite on `tenant_id`** (fisher#488). A conjoined

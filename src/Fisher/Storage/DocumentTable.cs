@@ -140,22 +140,25 @@ internal class DocumentTable : Table
     {
         foreach (var declared in mapping.ForeignKeys)
         {
-            var field = mapping.DuplicateFor(declared.Members)
-                        ?? throw new InvalidOperationException(
-                            $"The foreign key on '{mapping.DocumentType.Name}."
-                            + $"{string.Join(".", declared.MemberNames)}' has no column. Declaring one is "
-                            + "supposed to duplicate the member; this is a bug in DocumentMapping.ForeignKey.");
+            // fisher#797: a foreign key on the document's own identity is on the id column itself
+            var columnName = mapping.IsIdentity(declared.Members)
+                ? "id"
+                : (mapping.DuplicateFor(declared.Members)
+                   ?? throw new InvalidOperationException(
+                       $"The foreign key on '{mapping.DocumentType.Name}."
+                       + $"{string.Join(".", declared.MemberNames)}' has no column. Declaring one is "
+                       + "supposed to duplicate the member; this is a bug in DocumentMapping.ForeignKey.")).ColumnName;
 
             var referenced = mapping.StoreOptions.Schema.MappingFor(declared.ReferencedType);
 
             declared.AssertTenancyAgrees(mapping, referenced);
 
             ForeignKeys.Add(new Weasel.Sqlite.Tables.ForeignKey(
-                $"fkey_{Identifier.Name}_{field.ColumnName}")
+                $"fkey_{Identifier.Name}_{columnName}")
             {
                 // Composite between conjoined types, in the order of the referenced primary key. That
                 // is also what stops a child pointing at another tenant's row.
-                ColumnNames = referenced.IsConjoined ? ["tenant_id", field.ColumnName] : [field.ColumnName],
+                ColumnNames = referenced.IsConjoined ? ["tenant_id", columnName] : [columnName],
                 LinkedTable = referenced.TableName,
                 LinkedNames = referenced.IsConjoined ? ["tenant_id", "id"] : ["id"],
                 OnDelete = declared.OnDelete

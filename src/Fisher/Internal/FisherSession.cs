@@ -1573,6 +1573,14 @@ internal partial class FisherSession : IDocumentSession, ITenantOperations, ISto
             }
         }
 
+        // fisher#797: a referenced document is written before what references it and deleted after it, so a foreign
+        // key between two document tables is never violated inside one save. See DocumentWriteForeignKeyOrder for
+        // what it will not move.
+        if (operations.Count > 1 && Options.Schema.HasAnyForeignKeys)
+        {
+            operations = [.. DocumentWriteForeignKeyOrder.Arrange(operations, Options.Schema.ExistingMappingFor)];
+        }
+
         if (streams.Length > 0)
         {
             var planned = await new AppendPlanner(this)

@@ -65,6 +65,70 @@ public class document_foreign_keys : IAsyncLifetime
         return id;
     }
 
+    /// <summary>
+    ///     fisher#797: a save writes a referenced document before what references it, whatever order they were
+    ///     stored in, and deletes it after what references it. Both used to go in queue order and be refused.
+    /// </summary>
+    [Fact]
+    public async Task a_save_orders_its_writes_and_deletes_by_foreign_key()
+    {
+        var riverId = Guid.NewGuid();
+        var beatId = Guid.NewGuid();
+
+        await using (var session = _store.LightweightSession())
+        {
+            session.Store(new Beat { Id = beatId, Name = "Upper", RiverId = riverId });
+            session.Store(new River { Id = riverId, Name = "Spey" });
+            await session.SaveChangesAsync(Token);
+        }
+
+        await using (var session = _store.LightweightSession())
+        {
+            session.Delete<River>(riverId);
+            session.Delete<Beat>(beatId);
+            await session.SaveChangesAsync(Token);
+        }
+
+        await using var query = _store.QuerySession();
+        (await query.LoadAsync<River>(riverId, Token)).ShouldBeNull();
+        (await query.LoadAsync<Beat>(beatId, Token)).ShouldBeNull();
+    }
+
+    /// <summary>
+    ///     fisher#797: a document keyed by the id of the document it references. The key is on the id column itself;
+    ///     it used to be refused at configuration, because declaring a foreign key duplicated the member into a
+    ///     generated column and id is a column Fisher owns.
+    /// </summary>
+    [Fact]
+    public async Task the_identity_can_be_the_foreign_key()
+    {
+        await using var store = StoreFor(o => o.Schema.For<RiverSurvey>().ForeignKey<River>(x => x.Id, CascadeAction.Cascade));
+        await store.ApplyAllConfiguredChangesToDatabaseAsync(Token);
+
+        var riverId = Guid.NewGuid();
+        await using (var session = store.LightweightSession())
+        {
+            session.Store(new RiverSurvey { Id = riverId, Notes = "salmon run" });
+            session.Store(new River { Id = riverId, Name = "Dee" });
+            await session.SaveChangesAsync(Token);
+        }
+
+        await using (var session = store.LightweightSession())
+        {
+            session.Store(new RiverSurvey { Id = Guid.NewGuid(), Notes = "no such river" });
+            await Should.ThrowAsync<SqliteException>(() => session.SaveChangesAsync(Token));
+        }
+
+        await using (var session = store.LightweightSession())
+        {
+            session.Delete<River>(riverId);
+            await session.SaveChangesAsync(Token);
+        }
+
+        await using var query = store.QuerySession();
+        (await query.LoadAsync<RiverSurvey>(riverId, Token)).ShouldBeNull();
+    }
+
     [Fact]
     public async Task a_reference_that_exists_is_accepted()
     {
@@ -331,4 +395,10 @@ public class FishingPermit
     public Guid Id { get; set; }
     public string Holder { get; set; } = string.Empty;
     public Guid? RiverId { get; set; }
+}
+
+public class RiverSurvey
+{
+    public Guid Id { get; set; }
+    public string Notes { get; set; } = string.Empty;
 }

@@ -1010,26 +1010,8 @@ public class document_hierarchy_compliance : DocumentHierarchyCompliance<FisherD
 
 public class document_write_contract_compliance : DocumentWriteContractCompliance<FisherDocumentComplianceFixture>;
 
-public class document_foreign_key_compliance : DocumentForeignKeyCompliance<FisherDocumentComplianceFixture>
-{
-    public override async ValueTask InitializeAsync()
-    {
-        await base.InitializeAsync();
-        FisherComplianceKnownGaps.SkipIfKnownGap(Gaps);
-    }
-
-    private static readonly Dictionary<string, string> Gaps = new()
-    {
-        [nameof(inserts_are_ordered_so_a_reference_never_precedes_its_document)] =
-            "a save does not order its writes by foreign key dependency (Marten does, through its unit of work)",
-        [nameof(deletes_are_ordered_so_a_document_outlives_its_references)] =
-            "a save does not order its writes by foreign key dependency (Marten does, through its unit of work)",
-        [nameof(sub_classes_referencing_two_documents_are_written_after_both)] =
-            "a save does not order its writes by foreign key dependency (Marten does, through its unit of work)",
-        [nameof(the_identity_can_be_the_foreign_key)] =
-            "a foreign key duplicates its member into a generated column, and the id column is one Fisher owns, so the identity cannot be the foreign key"
-    };
-}
+public class document_foreign_key_compliance
+    : DocumentForeignKeyCompliance<FisherDocumentComplianceFixture>;
 
 // jasperfx#1473: the shared LINQ suites
 public class linq_where_compliance : LinqWhereCompliance<FisherDocumentComplianceFixture>
