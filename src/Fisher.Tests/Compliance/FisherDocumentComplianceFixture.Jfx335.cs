@@ -160,8 +160,8 @@ public partial class FisherDocumentComplianceFixture
     public override bool SupportsMappedMetadataMembers => true;
 
     /// <summary>
-    ///     Fisher's <c>ModifiedSince</c> / <c>ModifiedBefore</c> queryable operators. Fisher has no <c>CreatedSince</c>
-    ///     or <c>CreatedBefore</c>, so those two filters throw and their facts are skipped by name.
+    ///     Fisher's <c>ModifiedSince</c> / <c>ModifiedBefore</c> / <c>CreatedSince</c> / <c>CreatedBefore</c> queryable
+    ///     operators (the last two since fisher#798).
     /// </summary>
     public override bool SupportsMetadataTimestampQueries => true;
 
@@ -171,6 +171,8 @@ public partial class FisherDocumentComplianceFixture
         {
             ComplianceTimestampFilter.ModifiedSince => query.ModifiedSince(instant),
             ComplianceTimestampFilter.ModifiedBefore => query.ModifiedBefore(instant),
+            ComplianceTimestampFilter.CreatedSince => query.CreatedSince(instant),
+            ComplianceTimestampFilter.CreatedBefore => query.CreatedBefore(instant),
             _ => throw new NotSupportedException($"Fisher has no {filter} operator")
         };
 

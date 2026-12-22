@@ -1845,9 +1845,10 @@ The rest of fisher#26's operators:
   there" is an honest yes.
 - **`ModifiedSince` / `ModifiedBefore`** compare `last_modified` as text with no `strftime` wrapper,
   because the column already holds `SqliteTimestamp`'s fixed-width UTC form — the same asymmetry as
-  `DeletedSince` / `DeletedBefore`, and for the same reason. **`CreatedSince` / `CreatedBefore` are
-  deliberately absent**: there is no `created_at` column to answer from (fisher#29), and answering from
-  `last_modified` would be a different question asked with a straight face.
+  `DeletedSince` / `DeletedBefore`, and for the same reason. **`CreatedSince` / `CreatedBefore`** (fisher#798)
+  compare `created_at` the same way, and are refused with `BadLinqExpressionException` for a type whose
+  `created_at` is not enabled rather than answered from `last_modified`. **The `Since` operators are strictly
+  after (`>`)**, as Marten's are (fisher#798, Jeremy's call with polecat#1263); `ModifiedSince` used to be `>=`.
 - **`QueryForNonStaleData` waits for the whole store**, where Polecat waits for the projections feeding
   the queried type. Stricter rather than weaker, and it needs no type-to-shard map. It is a wait, not
   SQL, so it hangs off `Statement.NonStaleTimeout` and is read through `EffectiveNonStaleTimeout`,
@@ -3543,14 +3544,19 @@ answer "which request wrote this event" and not "which request wrote this docume
 `DocumentCausationIdBinder`, `DocumentLastModifiedByBinder`, `DocumentHeadersBinder`,
 `DocumentTenantIdBinder`. This is wiring, not machinery, which is what the issue hoped and rarely is.
 
-- **`created_at` needs no exception to the `excluded.*` rule, and the obvious implementation does.**
-  The upsert's `do update set` assigns every column in the *write list* from `excluded.*`, so a
-  `created_at` contributed by a write binder moves forward on every save. Adding it and then carving
-  it out of the set clause is the shape that suggests itself; instead the column is filled by its own
-  parenthesized `NowDefaultExpression` DEFAULT and the binder is added to `readBinders` only. It is
-  then in no INSERT column list and no set clause, and nothing has to remember why.
-  `created_at_survives_an_update_and_last_modified_does_not` fails when it is made a write binder,
-  which was verified.
+- **One timestamp per save (fisher#798).** `last_modified` and `created_at` are bound by
+  `Storage/SaveTimestampBinder<TDoc>` to `FisherSession.SaveTimestamp`, taken once per save (cleared at the
+  start of each `WriteAsync` attempt) and truncated to the millisecond, and a patch binds the same value. They
+  used to be SQLite's `strftime('now')`, which is fixed for one *statement*, so two documents of one save could
+  be stamped a millisecond apart, and a `ModifiedBefore` / `CreatedBefore` at one of them found the other (the
+  intermittent shared `modified_before` fact). PostgreSQL's `transaction_timestamp()` gives Marten this for free;
+  SQLite has nothing per transaction. A bound `?` keeps the statement text identical across saves, so
+  `ReusedCommand` still prepares it once.
+- **`created_at` is therefore a write binder with a carve-out**, which it deliberately was not before: the
+  insert writes it, the upsert leaves it out of `do update set` (`BuildUpsertSql`'s `createdAtBinder`), and the
+  update statement assigns `created_at = coalesce(created_at, ?)` so its slot is still bound.
+  `created_at_survives_an_update_and_last_modified_does_not` pins that an update never moves it. The column's
+  `NowDefaultExpression` DEFAULT stays for rows written any other way.
 - **`tenant_id` is read-only for a different reason**: it is part of the primary key and the storage
   operations bind it inline ahead of the binder loop, so a write binder would be a second writer of a
   value that already has one. Enabling its metadata column creates nothing — `MultiTenanted()` does

@@ -715,31 +715,9 @@ public class tag_value_listing_compliance
 public class soft_delete_compliance
     : SoftDeleteCompliance<FisherDocumentComplianceFixture>;
 
-// fisher#790: the timestamp-filter facts JasperFx 3.36 added (jasperfx#1488) that Fisher cannot pass
-public class document_metadata_compliance : DocumentMetadataCompliance<FisherDocumentComplianceFixture>
-{
-    public override async ValueTask InitializeAsync()
-    {
-        await base.InitializeAsync();
-        FisherComplianceKnownGaps.SkipIfKnownGap(Gaps);
-    }
-
-    private static readonly Dictionary<string, string> Gaps = new()
-    {
-        [nameof(created_since_finds_the_documents_created_after_the_instant)] =
-            "Fisher has no CreatedSince operator (only ModifiedSince / ModifiedBefore)",
-        [nameof(created_before_finds_the_documents_created_before_the_instant)] =
-            "Fisher has no CreatedBefore operator (only ModifiedSince / ModifiedBefore)",
-        [nameof(modified_since_finds_the_documents_written_after_the_instant)] =
-            "divergence: ModifiedSince is on or after the instant (>=), the shared fact and Marten mean strictly after (>)",
-        // Timing-dependent, so it fails some runs and passes others: last_modified is SQLite's per-statement
-        // strftime('now') at millisecond resolution, so of two documents written in one save the first can be
-        // stamped a millisecond before the second, whose stamp is the fact's instant
-        [nameof(modified_before_finds_the_documents_last_written_before_the_instant)] =
-            "divergence: last_modified is stamped per statement, so a document written earlier in the same save can "
-            + "read as modified before another one's stamp"
-    };
-}
+// jasperfx#1488: the timestamp-filter facts, green since fisher#798 (one timestamp per save, strict Since)
+public class document_metadata_compliance
+    : DocumentMetadataCompliance<FisherDocumentComplianceFixture>;
 
 /*
  * jasperfx#1319 (JasperFx 3.20.0), fisher#705 — DescribeIndexUsageAsync. SQLite keeps no index usage statistics, so

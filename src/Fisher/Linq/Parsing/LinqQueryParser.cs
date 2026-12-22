@@ -135,6 +135,12 @@ internal class LinqQueryParser
     /// <summary>A <c>last_modified</c> upper bound, from <c>ModifiedBefore</c>.</summary>
     public DateTimeOffset? ModifiedBefore { get; private set; }
 
+    /// <summary>fisher#798: a <c>created_at</c> lower bound, from <c>CreatedSince</c>.</summary>
+    public DateTimeOffset? CreatedSince { get; private set; }
+
+    /// <summary>fisher#798: a <c>created_at</c> upper bound, from <c>CreatedBefore</c>.</summary>
+    public DateTimeOffset? CreatedBefore { get; private set; }
+
     /// <summary>Set by <c>QueryForNonStaleData</c>; how long to wait for the daemon before running.</summary>
     public TimeSpan? NonStaleTimeout { get; private set; }
 
@@ -448,6 +454,16 @@ internal class LinqQueryParser
                 ModifiedBefore = (DateTimeOffset)WhereClauseParser.ExtractValue(call.Arguments[1])!;
                 break;
 
+            case nameof(Metadata.MetadataExtensions.CreatedSince)
+                when call.Method.DeclaringType == typeof(Metadata.MetadataExtensions):
+                CreatedSince = (DateTimeOffset)WhereClauseParser.ExtractValue(call.Arguments[1])!;
+                break;
+
+            case nameof(Metadata.MetadataExtensions.CreatedBefore)
+                when call.Method.DeclaringType == typeof(Metadata.MetadataExtensions):
+                CreatedBefore = (DateTimeOffset)WhereClauseParser.ExtractValue(call.Arguments[1])!;
+                break;
+
             case nameof(Metadata.NonStaleDataExtensions.QueryForNonStaleData)
                 when call.Method.DeclaringType == typeof(Metadata.NonStaleDataExtensions):
                 NonStaleTimeout = (TimeSpan)WhereClauseParser.ExtractValue(call.Arguments[1])!;
@@ -511,7 +527,7 @@ internal class LinqQueryParser
                     + "Where, Select, Distinct, DistinctBy, GroupBy, Join, LeftJoin, RightJoin, GroupJoin followed by SelectMany, "
                     + "OrderBy, OrderByDescending, ThenBy, ThenByDescending, the OrderByRelevance family, "
                     + "Take and Skip, plus Fisher's own query operators (MaybeDeleted, IsDeleted, "
-                    + "DeletedSince/DeletedBefore, ModifiedSince/ModifiedBefore, AnyTenant, TenantIsOneOf, "
+                    + "DeletedSince/DeletedBefore, ModifiedSince/ModifiedBefore, CreatedSince/CreatedBefore, AnyTenant, TenantIsOneOf, "
                     + "QueryForNonStaleData, Stats and Include). " + WhereClauseParser.Alternatives);
         }
     }

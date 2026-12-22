@@ -1552,6 +1552,9 @@ internal partial class FisherSession : IDocumentSession, ITenantOperations, ISto
     private async Task WriteAsync(SqliteConnection connection, SqliteTransaction transaction,
         IReadOnlyList<Weasel.Storage.IStorageOperation> queued, StreamAction[] streams, CancellationToken token)
     {
+        // fisher#798: each save, and each retry of one, takes its own timestamp
+        _saveTimestamp = null;
+
         // fisher#792 (marten#6393): a stream's tombstone is queued when TombstoneStream is called, but the save's
         // appends are only planned here, so in queue order an append to the tombstoned stream ran after the delete
         // and put its events, and (through the tag writer below) its DCB tag rows, back. The deletes run last, after
@@ -1922,6 +1925,16 @@ internal partial class FisherSession : IDocumentSession, ITenantOperations, ISto
 
     /// <summary>
     ///     How many commands the last batch actually prepared, against how many operations it ran.
+    private DateTimeOffset? _saveTimestamp;
+
+    /// <summary>
+    ///     fisher#798: the one timestamp every document this save writes is stamped with, as <c>last_modified</c> and,
+    ///     on insert, <c>created_at</c>. Taken when the first write asks for it and cleared when the next save starts,
+    ///     so documents written together carry the same instant, as PostgreSQL's <c>transaction_timestamp()</c> gives
+    ///     Marten. See <see cref="Storage.SaveTimestampBinder{TDoc}" />.
+    /// </summary>
+    internal DateTimeOffset SaveTimestamp => _saveTimestamp ??= Storage.SqliteTimestamp.NowToTheMillisecond();
+
     ///     Read by the tests that pin the statement coalescing; nothing in production branches on it.
     /// </summary>
     internal int LastBatchCommandCount { get; private set; }

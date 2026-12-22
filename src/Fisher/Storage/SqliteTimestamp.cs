@@ -59,6 +59,16 @@ internal static class SqliteTimestamp
         => value.ToUniversalTime().ToString(Format, CultureInfo.InvariantCulture);
 
     /// <summary>
+    ///     The current UTC time truncated to the millisecond, which is all <see cref="Format" /> keeps, so a value
+    ///     bound from it reads back equal to itself (fisher#798).
+    /// </summary>
+    public static DateTimeOffset NowToTheMillisecond()
+    {
+        var ticks = DateTimeOffset.UtcNow.UtcTicks;
+        return new DateTimeOffset(ticks - ticks % TimeSpan.TicksPerMillisecond, TimeSpan.Zero);
+    }
+
+    /// <summary>
     ///     Parse a timestamp read back out of a TEXT column.
     /// </summary>
     public static DateTimeOffset FromDatabaseValue(string value)

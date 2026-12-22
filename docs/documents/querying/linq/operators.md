@@ -414,19 +414,21 @@ silently dropped out of `x.Payment.Value is Card` and into its negation.
 ## Metadata operators
 
 ```cs
-.Where(x => x.ModifiedSince(cutoff))
-.Where(x => x.ModifiedBefore(cutoff))
+session.Query<T>().ModifiedSince(cutoff)
+session.Query<T>().ModifiedBefore(cutoff)
+session.Query<T>().CreatedSince(cutoff)   // New in 2.4
+session.Query<T>().CreatedBefore(cutoff)  // New in 2.4
 ```
 
-These compare `last_modified` as **text with no `strftime` wrapper**, because the column already
-holds the fixed-width UTC form — the same asymmetry `DeletedSince` / `DeletedBefore` have.
+These compare `last_modified` and `created_at` as **text with no `strftime` wrapper**, because the
+columns already hold the fixed-width UTC form — the same asymmetry `DeletedSince` / `DeletedBefore` have.
 
-::: warning
-**`CreatedSince` / `CreatedBefore` are deliberately absent.** There is no `created_at` column to
-answer from unless you enable it, and answering from `last_modified` would be a different question
-asked with a straight face. Use `Where(x => x.CreatedAt > cutoff)` against a
-[mapped metadata member](/documents/metadata) instead.
-:::
+<Badge type="tip" text="New in 2.4" /> `ModifiedSince` and `CreatedSince` are **strictly after** the instant, as in
+Marten; before 2.4 `ModifiedSince` was on or after it. `CreatedSince` and `CreatedBefore` read `created_at`, which is
+[opt-in](/documents/metadata), and are refused with a `BadLinqExpressionException` for a type that does not record
+it rather than answered from `last_modified`. Every document one `SaveChangesAsync()` writes carries the same
+timestamp, so a bound taken from one of them never splits a save
+([fisher#798](https://github.com/JasperFx/fisher/issues/798)).
 
 ## Soft delete operators
 

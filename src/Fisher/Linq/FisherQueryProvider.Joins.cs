@@ -336,7 +336,7 @@ public partial class FisherQueryProvider
         var qualifier = side.Alias + ".";
 
         ApplyTenantFilter(conditions, parser, mapping, qualifier);
-        ApplyMetadataFilters(conditions, parser, qualifier);
+        ApplyMetadataFilters(conditions, parser, mapping, qualifier);
         ApplyHierarchyFilter(conditions, mapping, join.InnerType, qualifier);
         ApplySoftDeleteFilters(conditions, parser, mapping, qualifier);
 

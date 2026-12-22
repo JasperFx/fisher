@@ -107,9 +107,8 @@ internal static class SqliteDocumentStorageDescriptorBuilder
         // takes none, so DocumentMetadata does not offer it (fisher#11).
         writeBinders.Add(new DocumentDotNetTypeBinder<TDoc>("dotnet_type", dialect));
 
-        // Server-side: contributes the timestamp expression rather than a parameter.
-        var lastModifiedBinder = new DocumentLastModifiedBinder<TDoc>(
-            "last_modified", metadata.LastModified.Member, SqliteTimestamp.NowExpression);
+        // fisher#798: the save's one timestamp, bound, rather than SQLite's per-statement now (SaveTimestampBinder)
+        var lastModifiedBinder = new SaveTimestampBinder<TDoc>("last_modified", metadata.LastModified.Member);
 
         writeBinders.Add(lastModifiedBinder);
         AddIfMapped(readBinders, lastModifiedBinder, metadata.LastModified);
@@ -175,22 +174,19 @@ internal static class SqliteDocumentStorageDescriptorBuilder
             AddIfMapped(readBinders, binder, metadata.Headers);
         }
 
-        // The two read-only columns, in readBinders and never in writeBinders — which is not tidiness
-        // in either case but the mechanism.
-        //
-        // created_at is filled by its column DEFAULT, and staying out of the write list is exactly what
-        // stops the upsert's `do update set … = excluded.*` from moving it forward on every save. So
-        // the "assign every column from excluded" rule needs no carve-out, which is the shape the
-        // obvious implementation would have needed.
+        // fisher#798: created_at is written by the insert with the save's one timestamp, the same value as
+        // last_modified, where it used to be the column DEFAULT's per-statement now. An update keeps it: the upsert
+        // leaves it out of `do update set` and the update statement assigns coalesce(created_at, ?) (createdAtBinder
+        // below). The DEFAULT stays for rows written some other way.
         //
         // tenant_id is bound inline by the storage operations ahead of the binder loop, being part of
         // the primary key, so a write binder would be a second writer of a value that already has one.
+        SaveTimestampBinder<TDoc>? createdAtBinder = null;
         if (metadata.CreatedAt.Enabled)
         {
-            AddIfMapped(readBinders,
-                new DocumentCreatedAtBinder<TDoc>(metadata.CreatedAt.Name, metadata.CreatedAt.Member,
-                    SqliteTimestamp.NowExpression),
-                metadata.CreatedAt);
+            createdAtBinder = new SaveTimestampBinder<TDoc>(metadata.CreatedAt.Name, metadata.CreatedAt.Member);
+            writeBinders.Add(createdAtBinder);
+            AddIfMapped(readBinders, createdAtBinder, metadata.CreatedAt);
         }
 
         if (mapping.IsConjoined)
@@ -236,10 +232,10 @@ internal static class SqliteDocumentStorageDescriptorBuilder
             writeBinders: writeArray,
             readBinders: readArray,
             queryOnlyReadBinders: queryOnlyReadArray,
-            upsertSql: BuildUpsertSql(mapping, writeArray, revisionBinder, guarded),
+            upsertSql: BuildUpsertSql(mapping, writeArray, revisionBinder, guarded, createdAtBinder),
             insertSql: BuildInsertSql(mapping, writeArray, revisionBinder),
-            updateSql: BuildUpdateSql(mapping, writeArray, revisionBinder, guarded),
-            overwriteSql: BuildUpsertSql(mapping, writeArray, revisionBinder, guarded: false,
+            updateSql: BuildUpdateSql(mapping, writeArray, revisionBinder, guarded, createdAtBinder),
+            overwriteSql: BuildUpsertSql(mapping, writeArray, revisionBinder, guarded: false, createdAtBinder,
                 isOverwrite: true),
             isConjoined: mapping.IsConjoined,
             concurrencyMode: mode,
@@ -279,7 +275,7 @@ internal static class SqliteDocumentStorageDescriptorBuilder
     /// </summary>
     private static string BuildUpsertSql<TDoc>(DocumentMapping mapping,
         IDocumentMetadataBinder<TDoc>[] writeBinders, IDocumentMetadataBinder<TDoc>? revisionBinder,
-        bool guarded, bool isOverwrite = false) where TDoc : notnull
+        bool guarded, IDocumentMetadataBinder<TDoc>? createdAtBinder, bool isOverwrite = false) where TDoc : notnull
     {
         var sql = new StringBuilder(BuildInsertBody(mapping, writeBinders, revisionBinder));
 
@@ -295,6 +291,12 @@ internal static class SqliteDocumentStorageDescriptorBuilder
                 // is an increment of what is already stored. Two more slots, which the shared numeric
                 // operations bind immediately after the client-side ones.
                 sql.Append(", ").Append(NumericRevision.UpdateAssignmentSql(mapping.QuotedTableName));
+                continue;
+            }
+
+            // fisher#798: an update keeps the created timestamp the insert wrote
+            if (ReferenceEquals(binder, createdAtBinder))
+            {
                 continue;
             }
 
@@ -383,13 +385,16 @@ internal static class SqliteDocumentStorageDescriptorBuilder
     /// </summary>
     private static string BuildUpdateSql<TDoc>(DocumentMapping mapping,
         IDocumentMetadataBinder<TDoc>[] writeBinders, IDocumentMetadataBinder<TDoc>? revisionBinder,
-        bool guarded) where TDoc : notnull
+        bool guarded, IDocumentMetadataBinder<TDoc>? createdAtBinder) where TDoc : notnull
     {
         var assignments = new List<string> { "data = ?" };
 
+        // fisher#798: the created timestamp's slot is still bound, so it is still assigned, but to what the row holds
         assignments.AddRange(writeBinders.Select(x => ReferenceEquals(x, revisionBinder)
             ? NumericRevision.UpdateAssignmentSql(mapping.QuotedTableName)
-            : $"{x.ColumnName} = {x.ValueSql}"));
+            : ReferenceEquals(x, createdAtBinder)
+                ? $"{x.ColumnName} = coalesce({x.ColumnName}, ?)"
+                : $"{x.ColumnName} = {x.ValueSql}"));
 
         var sql = new StringBuilder("update ")
             .Append(mapping.QuotedTableName)

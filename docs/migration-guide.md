@@ -169,7 +169,6 @@ Unlike the list above, these are settled decisions rather than unbuilt features.
 | **`UseIdentityKey`** | A database-assigned identity would need the write path to read the id back rather than assign it client-side. [`IdStrategy`](/documents/identity#supplying-the-identity-strategy) is the seam for a custom strategy; a database-assigned one is a different write path. |
 | **`DaemonMode.HotCold`** | Leader election across nodes means several processes sharing one file. |
 | **Newtonsoft.Json** | System.Text.Json only. |
-| **`CreatedSince` / `CreatedBefore`** | There is no `created_at` column unless you enable one; answering from `last_modified` would be a different question. |
 | **A binary event serializer** | The [seam exists](/events/storage#binary-event-bodies); choosing an encoding is your decision. |
 
 ## Behaviour that differs
