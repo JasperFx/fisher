@@ -10,7 +10,7 @@ namespace Fisher.Tests.Compliance;
  * these tests cannot drift between the products.
  *
  * Suites were added one at a time as Fisher grew into them, and one hundred thirty-two are enrolled from
- * JasperFx.Events.ComplianceTests 3.36.1 and its JasperFx.Events.ComplianceTests.DotNet companion: 131 of the 132
+ * JasperFx.Events.ComplianceTests 3.36.2 and its JasperFx.Events.ComplianceTests.DotNet companion: 131 of the 132
  * concrete suites the first ships, and the companion's vector projection suite (its ASP.NET Core and EF Core suites
  * are enrolled in Fisher.AspNetCore.Tests and Fisher.EntityFrameworkCore.Tests). The one left out is excused in
  * compliance_suite_inventory: BackfillCompliance (3.7.0) until the backfill half of fisher#643.

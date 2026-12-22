@@ -423,19 +423,21 @@
         <!-- JasperFx 3.36.1 (from 3.33.0), Fisher 2.3: the line Marten 10.6.0 and Polecat 6.4.0 ship on. It carries
              the shared compliance suites of 3.35.0 and 3.36.0 (fisher#790), BoundaryAggregates.IsBoundaryAggregate
              (fisher#788) and the daemon seams of jasperfx#1493. -->
-        <PackageVersion Include="JasperFx" Version="3.36.1" />
-        <PackageVersion Include="JasperFx.Events" Version="3.36.1" />
+        <!-- JasperFx 3.36.2 (from 3.36.1), Fisher 2.4 batch: the shared tenant OR-predicate fact and F# codegen
+             disposal fixes. No compile break. -->
+        <PackageVersion Include="JasperFx" Version="3.36.2" />
+        <PackageVersion Include="JasperFx.Events" Version="3.36.2" />
         <!-- The shared cross-store event sourcing compliance suites. Source-only package: the
              suites compile inside Fisher.Tests so JasperFx's aggregate source generator binds
              Fisher's own session types. See src/Fisher.Tests/Compliance. -->
-        <PackageVersion Include="JasperFx.Events.ComplianceTests" Version="3.36.1" />
+        <PackageVersion Include="JasperFx.Events.ComplianceTests" Version="3.36.2" />
         <!-- jasperfx#1475 (fisher#790): the shared suites for the .NET integrations (ASP.NET Core streaming results,
              EF Core projections, the vector projection). Source-only like the package above. -->
-        <PackageVersion Include="JasperFx.Events.ComplianceTests.DotNet" Version="3.36.1" />
-        <PackageVersion Include="JasperFx.Events.SourceGenerator" Version="3.36.1" />
+        <PackageVersion Include="JasperFx.Events.ComplianceTests.DotNet" Version="3.36.2" />
+        <PackageVersion Include="JasperFx.Events.SourceGenerator" Version="3.36.2" />
         <!-- Fisher.Tests only: the Microsoft.Extensions.AI adapter to IEmbeddingProvider, so the
              vector projection page's provider-wiring sample compiles. Fisher itself never takes it. -->
-        <PackageVersion Include="JasperFx.Events.MicrosoftExtensionsAI" Version="3.36.1" />
+        <PackageVersion Include="JasperFx.Events.MicrosoftExtensionsAI" Version="3.36.2" />
 
         <!-- Weasel 9.46.0 (from 9.42.0, spanning 9.43.0, 9.44.0, 9.45.0 and 9.45.1). JasperFx floor
              2.90.2, which Fisher already pins. Reaching Fisher:
@@ -651,9 +653,10 @@
              Fisher's own DocumentBinaryDataBinder, BinaryDocumentChangeTrackers and BinaryDocumentTypeInfoResolver.
              Weasel.Core is pinned with the rest so the lockstep matrix stays coherent rather than resolving
              transitively. -->
-        <PackageVersion Include="Weasel.Core" Version="10.4.0" />
-        <PackageVersion Include="Weasel.Sqlite" Version="10.4.0" />
-        <PackageVersion Include="Weasel.Storage" Version="10.4.0" />
+        <!-- Weasel 10.4.1 (from 10.4.0), Fisher 2.4 batch: the matched set for JasperFx 3.36.2. -->
+        <PackageVersion Include="Weasel.Core" Version="10.4.1" />
+        <PackageVersion Include="Weasel.Sqlite" Version="10.4.1" />
+        <PackageVersion Include="Weasel.Storage" Version="10.4.1" />
 
         <PackageVersion Include="Microsoft.Data.Sqlite" Version="10.0.15" />
         <!-- Override the transitive SQLitePCLRaw 2.1.11 (vulnerable native lib,
