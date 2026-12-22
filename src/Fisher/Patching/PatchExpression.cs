@@ -378,8 +378,11 @@ internal sealed class PatchExpression<T> : IPatchExpression<T> where T : notnull
             ? $"not coalesce({filter}, 0)"
             : $"{alias}.key is not (select min({alias}.key) from {source} where {filter})";
 
-        return $"json_set({inner}, '{path}', coalesce((select json_group_array(json({ElementSqlFor(alias)})) "
-               + $"from {source} where {keep}), json_array()))";
+        // fisher#802 (marten#6407, polecat#1267): a member the stored document does not have, or holds as null, is
+        // left as it is. Rebuilding from json_each over nothing used to write an empty array there.
+        return $"case when json_type({inner}, '{path}') in ('array', 'object') then "
+               + $"json_set({inner}, '{path}', coalesce((select json_group_array(json({ElementSqlFor(alias)})) "
+               + $"from {source} where {keep}), json_array())) else {inner} end";
     }
 
     private static string ElementSqlFor(string alias)

@@ -434,6 +434,41 @@ public class patching_documents : IAsyncLifetime
     }
 
     /// <summary>
+    ///     fisher#802 (marten#6407, polecat#1267): a Remove from a member the stored document does not have leaves the
+    ///     document unchanged, the member still absent, for both remove actions and the value and predicate forms. It
+    ///     used to rebuild the array from nothing and write an empty one there.
+    /// </summary>
+    [Fact]
+    public async Task remove_from_an_absent_member_leaves_it_absent()
+    {
+        await using (var session = _store.LightweightSession())
+        {
+            session.Patch<Angler>(_frodo).Delete(x => x.Flies).Delete(x => x.Spots);
+            await session.SaveChangesAsync(Token);
+        }
+
+        await using (var session = _store.LightweightSession())
+        {
+            session.Patch<Angler>(_frodo)
+                .Remove(x => x.Flies, "dun")
+                .Remove(x => x.Flies, "olive", RemoveAction.RemoveAll)
+                .Remove(x => x.Spots, s => s.Name == "Brandywine")
+                .Remove(x => x.Spots, s => s.Depth > 1, RemoveAction.RemoveAll);
+            await session.SaveChangesAsync(Token);
+        }
+
+        await using var connection = new Microsoft.Data.Sqlite.SqliteConnection(_database.ConnectionString);
+        await connection.OpenAsync(Token);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "select json_type(data, '$.flies'), json_type(data, '$.spots') from fi_doc_angler where id = $id";
+        command.Parameters.AddWithValue("$id", _frodo.ToString());
+        await using var reader = await command.ExecuteReaderAsync(Token);
+        (await reader.ReadAsync(Token)).ShouldBeTrue();
+        reader.IsDBNull(0).ShouldBeTrue();
+        reader.IsDBNull(1).ShouldBeTrue();
+    }
+
+    /// <summary>
     ///     A member the stored document has no key for at all, which is the case
     ///     <c>json_extract</c> answers with SQL NULL — <c>json_each</c> over that yields no rows, so the
     ///     rebuild produces the one-element array.

@@ -99,6 +99,10 @@ interface does not declare them.
 Element predicates go through the same parser a LINQ `Any(...)` over the member does, so they support
 and refuse exactly what that does.
 
+<Badge type="tip" text="New in 2.4" /> `Remove` from a member the stored document does not have (or holds as null)
+leaves the document unchanged, the member still absent, as Marten and Polecat do. Before 2.4 it wrote an empty array
+there ([fisher#802](https://github.com/JasperFx/fisher/issues/802)).
+
 <Badge type="tip" text="New in 2.4" /> `Increment` takes one entry of a dictionary member, `x => x.Counts[key]`, as
 Marten and Polecat do; before 2.4 it was refused ([fisher#799](https://github.com/JasperFx/fisher/issues/799)). The key
 is evaluated when the patch is built and addressed as the serializer writes it (its invariant string form: a `Guid`
