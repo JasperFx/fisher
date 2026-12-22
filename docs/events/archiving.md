@@ -116,6 +116,11 @@ event in it. Use `ArchiveStream` for a stream that is merely finished, and `Tomb
 data has to be gone, for example a stream started in error or a purge that a retention or erasure
 policy requires.
 
+<Badge type="tip" text="New in 2.4" /> The delete runs after everything else the save appends, so an event appended to
+the same stream in the same save is deleted with it, DCB tag rows included, as in Marten and Polecat. Before 2.4 the
+delete ran first and the appended event, and its tag rows, survived
+([fisher#792](https://github.com/JasperFx/fisher/issues/792)).
+
 ::: tip
 A tombstone deletes the stream's rows from the live file and nothing else. Projected documents,
 backups and the file's free pages keep what they had. For a GDPR erasure request, see

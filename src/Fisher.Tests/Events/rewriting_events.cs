@@ -172,12 +172,11 @@ public class rewriting_events : IAsyncLifetime
     }
 
     /// <summary>
-    ///     A tag describes the event that was appended, and a replacement is a different event — new
-    ///     id, new type, new body. Keeping the tag would let a tag query return the replacement as
-    ///     though it were the tagged event.
+    ///     fisher#792: a replaced event keeps its tag rows, as in Marten and Polecat, so a compacted stream's
+    ///     <c>Compacted&lt;T&gt;</c> stays in the tag reads. They used to be dropped.
     /// </summary>
     [Fact]
-    public async Task replacing_an_event_drops_its_tag_rows()
+    public async Task replacing_an_event_keeps_its_tag_rows()
     {
         var streamId = Guid.NewGuid();
 
@@ -200,7 +199,7 @@ public class rewriting_events : IAsyncLifetime
             await session.SaveChangesAsync(TestContext.Current.CancellationToken);
         }
 
-        (await TagRowCountAsync()).ShouldBe(0);
+        (await TagRowCountAsync()).ShouldBe(1);
     }
 
     [Fact]

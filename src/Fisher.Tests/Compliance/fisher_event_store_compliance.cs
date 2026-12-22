@@ -964,22 +964,8 @@ public class event_skipping_compliance
     : EventSkippingCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>;
 
 // jasperfx#1472: the DCB tag lifecycle and the DCB under conjoined tenancy
-public class dcb_tag_lifecycle_compliance : DcbTagLifecycleCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>
-{
-    public override async ValueTask InitializeAsync()
-    {
-        await base.InitializeAsync();
-        FisherComplianceKnownGaps.SkipIfKnownGap(Gaps);
-    }
-
-    private static readonly Dictionary<string, string> Gaps = new()
-    {
-        [nameof(an_append_to_the_tombstoned_stream_in_the_same_save_does_not_keep_the_tag)] =
-            "an event appended to a stream tombstoned in the same save keeps its tag row",
-        [nameof(compacting_a_tagged_stream_leaves_its_survivor_and_its_neighbour_in_the_tag_reads)] =
-            "compacting a tagged stream drops the tag row of the compacted (surviving) event too"
-    };
-}
+public class dcb_tag_lifecycle_compliance
+    : DcbTagLifecycleCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>;
 
 public class dcb_conjoined_tenancy_compliance
     : DcbConjoinedTenancyCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>;

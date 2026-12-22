@@ -65,16 +65,12 @@ internal sealed class ReplaceEventOperation : Weasel.Storage.IStorageOperation, 
     {
         var options = _graph.EventOptions;
 
-        // Tag rows describe the event that was appended, and this replaces it — new id, new type, new
-        // body. Carrying them over would leave a tag asserting something about an event that no longer
-        // exists, and a tag query would return the replacement as though it were the tagged event. That
-        // matters most under compaction, where the replacement is a Compacted<T> snapshot: keeping the
-        // last event's tag while every other compacted event's tag is deleted is the one outcome that
-        // is neither "the stream is still tagged" nor "the tagged events are gone".
+        // fisher#792: the event's tag rows stay with it, as in Marten and Polecat. They used to be deleted, on the
+        // argument that a tag describes the event that was appended; but compaction replaces a stream's last event
+        // with its Compacted<T> snapshot, and dropping that event's tags took the whole stream out of every tag read
+        // (the shared DcbTagLifecycleCompliance requires the survivor to keep them).
         //
-        // No foreign key problem either way — the row survives, so this is semantics, not integrity.
-        //
-        // fisher#635: dropping the tags changes what a DCB boundary over them reads, so their versions move first.
+        // fisher#635: what a DCB boundary over those tags reads still changes, so their versions move.
         Fisher.Events.Storage.DcbTagVersions.AppendBump(builder, _graph, b =>
         {
             b.Append("select seq_id, type, tenant_id from ");
@@ -82,15 +78,6 @@ internal sealed class ReplaceEventOperation : Weasel.Storage.IStorageOperation, 
             b.Append(" where seq_id = ");
             Bind(b, _sequence, StorageColumnType.Long);
         });
-
-        foreach (var registration in _graph.TagTypes)
-        {
-            builder.Append("delete from ");
-            builder.Append(_graph.TagTableName(registration));
-            builder.Append(" where seq_id = ");
-            Bind(builder, _sequence, StorageColumnType.Long);
-            builder.Append(";");
-        }
 
         builder.Append("update ");
         builder.Append(_graph.EventsTableName);

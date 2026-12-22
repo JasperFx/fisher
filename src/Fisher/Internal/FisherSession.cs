@@ -1552,7 +1552,23 @@ internal partial class FisherSession : IDocumentSession, ITenantOperations, ISto
     private async Task WriteAsync(SqliteConnection connection, SqliteTransaction transaction,
         IReadOnlyList<Weasel.Storage.IStorageOperation> queued, StreamAction[] streams, CancellationToken token)
     {
-        var operations = new List<Weasel.Storage.IStorageOperation>(queued);
+        // fisher#792 (marten#6393): a stream's tombstone is queued when TombstoneStream is called, but the save's
+        // appends are only planned here, so in queue order an append to the tombstoned stream ran after the delete
+        // and put its events, and (through the tag writer below) its DCB tag rows, back. The deletes run last, after
+        // the tag rows, the order Marten and Polecat use.
+        var operations = new List<Weasel.Storage.IStorageOperation>(queued.Count);
+        List<Weasel.Storage.IStorageOperation>? tombstones = null;
+        foreach (var operation in queued)
+        {
+            if (operation is Events.Storage.TombstoneStreamOperation)
+            {
+                (tombstones ??= []).Add(operation);
+            }
+            else
+            {
+                operations.Add(operation);
+            }
+        }
 
         if (streams.Length > 0)
         {
@@ -1578,6 +1594,11 @@ internal partial class FisherSession : IDocumentSession, ITenantOperations, ISto
         {
             await new Events.Storage.EventTagWriter(EventGraph)
                 .WriteAsync(streams, connection, transaction, token).ConfigureAwait(false);
+        }
+
+        if (tombstones is not null)
+        {
+            await ExecuteBatchAsync(connection, transaction, tombstones, token).ConfigureAwait(false);
         }
 
         // Anything else that wants to write with us, on our connection and in our transaction. Nothing

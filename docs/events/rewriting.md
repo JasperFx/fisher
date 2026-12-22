@@ -29,7 +29,8 @@ which is what lets masking rewrite a batch atomically.
   timestamp-bounded stream read and the daemon's timestamp floor both read, and both assume it rises
   with the sequence. Moving one row's timestamp forward puts the column out of order, and a bounded
   read then returns a set that is neither the old answer nor the new one.
-- **Replace deletes the row's [tag rows](/events/dcb).** A tag describes the event that was appended.
+- <Badge type="tip" text="New in 2.4" /> **Replace keeps the row's [tag rows](/events/dcb)**, as Marten and Polecat
+  do, and moves their DCB tag versions. Before 2.4 it deleted them ([fisher#792](https://github.com/JasperFx/fisher/issues/792)).
 - **Delete clears tag rows before events**, because of the foreign key. Dead letters are deliberately
   left alone — they have no foreign key precisely so they outlive the events they describe.
 
@@ -220,7 +221,9 @@ follows. Live aggregation, `FetchForWriting` and the daemon all inherit it.
 - **An aggregate that folds to null leaves the stream alone.** A stream deleted by its own
   `ShouldDelete` has no state to snapshot, and writing an empty `Compacted<T>` would be worse than
   doing nothing.
-- **Every compacted event's tag rows go**, including the replaced one.
+- **The folded events' tag rows go, and the survivor keeps its own** <Badge type="tip" text="New in 2.4" />, so a
+  compacted stream is still found by its tags. Before 2.4 the survivor's went too
+  ([fisher#792](https://github.com/JasperFx/fisher/issues/792)).
 - **An archived stream is compacted too**, and its snapshot row stays archived. Marten and Polecat read
   the stream through their default read, so compacting an archived stream does nothing on either.
 - **It waits for async projections and subscriptions.** Compacting deletes events, so Fisher refuses to

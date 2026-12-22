@@ -1335,8 +1335,9 @@ event data masking (fisher#9) and stream compacting (fisher#10) are clients of. 
   `AssertBodyIsRewritable` refuses that one.
 - `ReplaceEventOperation` rewrites what an event **is**: `data`, `type`, `dotnet_type` and a fresh
   `id`, because it is no longer the event that was appended. Stream, version and sequence stay, and
-  the row's **tag rows are deleted** — a tag describes the event that was appended, so carrying it
-  over would let a tag query return the replacement as though it were the tagged event.
+  the row's **tag rows stay** (fisher#792, as Marten and Polecat; their DCB tag versions move). They used to be
+  deleted on the argument that a tag describes the appended event, which took a compacted stream's `Compacted<T>`
+  out of every tag read.
 - `DeleteEventsOperation` removes rows by sequence.
 
 All three queue onto the session, so a rewrite commits in the same transaction as everything else —
@@ -1392,9 +1393,11 @@ follows — live aggregation, `FetchForWriting` and the daemon all inherit it.
 - **An aggregate that folds to null leaves the stream alone.** A stream deleted by its own
   `ShouldDelete` has no state to snapshot, and writing `Compacted<T>(null)` would be worse than doing
   nothing.
-- **The tag rows of every compacted event go**, including the replaced one — see the replace operation
-  above. Keeping the last event's tag while deleting the rest is the one outcome that is neither "the
-  stream is still tagged" nor "the tagged events are gone".
+- **The folded events' tag rows go and the survivor keeps its own** (fisher#792): the replace operation above no
+  longer drops them, so a compacted stream is still found by its tags, which the shared DcbTagLifecycleCompliance
+  requires.
+- **A save's `TombstoneStream` deletes run last** (fisher#792, marten#6393), after the planned appends and the tag
+  writer (`FisherSession.WriteAsync`), so an append to the tombstoned stream in the same save goes with it.
 - **`IEventStore.CompactStreamAsync` resolves the aggregate type from `fi_streams`**, where Polecat
   throws at that level despite implementing the generic overload. The type is on the row, so declining
   for every stream would be a worse answer than declining for the streams that genuinely record none —
