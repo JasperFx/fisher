@@ -523,8 +523,20 @@ internal partial class FisherSession
 
         var mapping = Options.Schema.For<T>().Mapping;
 
-        return new Linq.Parsing.WhereClauseParser(new Linq.Members.MemberFactory(Options, mapping))
+        var parsed = new Linq.Parsing.WhereClauseParser(new Linq.Members.MemberFactory(Options, mapping))
             .Parse(predicate.Body);
+
+        // fisher#790 (DocumentHierarchyCompliance): a sub-class shares its hierarchy's table, so a criteria
+        // operation on it narrows to the sub-class's rows exactly as Query<TSubClass>() does. DeleteWhere<TSubClass>
+        // used to reach every matching row of the hierarchy.
+        var root = Options.Schema.MappingFor(typeof(T));
+        if (root.IsHierarchy && typeof(T) != root.DocumentType)
+        {
+            return new Linq.SqlGeneration.CompoundWhereFragment("and", parsed,
+                new Linq.SqlGeneration.LiteralSqlFragment(Storage.DocumentHierarchy.FilterSqlFor(root, typeof(T))));
+        }
+
+        return parsed;
     }
 
     /// <summary>The tenant to scope by, or null on a single-tenant table that has no column for it.</summary>

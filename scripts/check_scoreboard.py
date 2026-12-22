@@ -64,11 +64,35 @@ TENS = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eight
 
 
 def number_word(n: int) -> str:
-    """Spell 0-99, so the enrollment file's prose count can be checked as prose."""
+    """Spell 0-999, so the enrollment file's prose count can be checked as prose.
+
+    Hundreds since fisher#790 took the enrolled suites past ninety-nine: "one hundred thirty-two", no "and".
+    """
+    if n >= 100:
+        hundreds, rest = divmod(n, 100)
+        return f"{ONES[hundreds]} hundred" + (f" {number_word(rest)}" if rest else "")
     if n < 20:
         return ONES[n]
     tens, ones = divmod(n, 10)
     return TENS[tens] if ones == 0 else f"{TENS[tens]}-{ONES[ones]}"
+
+
+# The framework under test, set once in main(). A compliance count that differs by framework is written
+# "N (M on net11.0)" (fisher#790: JasperFx 3.36's LinqJoinCompliance has two facts only .NET 11 compiles), and
+# tfm_value() picks the half for this run.
+CURRENT_TFM = "net10.0"
+
+TFM_PAIR = re.compile(r"^(\d+) \((\d+) on net11\.0\)$")
+
+
+def tfm_value(claimed: str | None) -> str | None:
+    """'N (M on net11.0)' -> N on net10.0, M on net11.0; anything else unchanged."""
+    if claimed is None:
+        return None
+    match = TFM_PAIR.match(claimed.replace(",", ""))
+    if match is None:
+        return claimed
+    return match.group(2) if CURRENT_TFM == "net11.0" else match.group(1)
 
 
 class Failures:
@@ -83,7 +107,7 @@ class Failures:
         # mismatch that is only formatting. Normalising here rather than at each call site keeps the
         # HANDOFF checks — which are unformatted — reading exactly as before.
         if isinstance(claimed, str):
-            claimed = claimed.replace(",", "")
+            claimed = tfm_value(claimed.replace(",", ""))
 
         if claimed is None:
             self.add(
@@ -210,6 +234,9 @@ def main() -> int:
     parser.add_argument("--root", default=".")
     args = parser.parse_args()
 
+    global CURRENT_TFM
+    CURRENT_TFM = args.tfm
+
     root = Path(args.root).resolve()
     handoff = (root / HANDOFF).read_text(encoding="utf-8")
     packages = (root / PACKAGES).read_text(encoding="utf-8")
@@ -324,17 +351,17 @@ def main() -> int:
 
     failures.expect(
         "HANDOFF header, compliance total",
-        find(r"(\d+) of\s*\n?them are shared cross-store compliance tests", handoff),
+        find(r"(\d+(?: \(\d+ on net11\.0\))?)\s+of\s*\n?them are shared cross-store compliance tests", handoff),
         compliance_total,
     )
     failures.expect(
         "HANDOFF header, event sourcing tests",
-        find(r"compliance tests — (\d+) event sourcing", handoff),
+        find(r"compliance tests — (\d+(?: \(\d+ on net11\.0\))?) event sourcing", handoff),
         event_total,
     )
     failures.expect(
         "HANDOFF header, document tests",
-        find(r"and (\d+) document\.", handoff),
+        find(r"and (\d+(?: \(\d+ on net11\.0\))?) document\.", handoff),
         document_total,
     )
 
@@ -345,7 +372,7 @@ def main() -> int:
     # the library ships from what Fisher enrolls, and only the second is checkable from a test run.
     ships = re.search(
         r"`JasperFx\.Events\.ComplianceTests` ([\d.]+) ships \d+ suites; "
-        r"Fisher enrolls \*\*(\d+) of them, (\d+) tests\*\*",
+        r"Fisher enrolls \*\*(\d+) of them, (\d+(?: \(\d+ on net11\.0\))?) tests\*\*",
         handoff,
     )
     if ships is None:
@@ -355,7 +382,7 @@ def main() -> int:
         failures.expect("compliance section, suites", ships.group(2), len(compliance))
         failures.expect("compliance section, tests", ships.group(3), compliance_total)
 
-    passes = re.search(r"Fisher passes \*\*(\d+) of them, across all\s*\n?(\d+) suites\*\*", handoff)
+    passes = re.search(r"Fisher passes \*\*(\d+(?: \(\d+ on net11\.0\))?) of them, across all\s*\n?(\d+) suites\*\*", handoff)
     if passes is None:
         failures.expect("HANDOFF compliance section, 'Fisher passes N of them, across all M suites'",
                         None, f"{compliance_total - len(red)}, {len(compliance)}")
@@ -365,7 +392,7 @@ def main() -> int:
         failures.expect("compliance section, passes tests", passes.group(1), compliance_total - len(red))
         failures.expect("compliance section, passes suites", passes.group(2), len(compliance))
 
-    green = re.search(r"### Green — (\d+) suites, (\d+) tests", handoff)
+    green = re.search(r"### Green — (\d+) suites, (\d+(?: \(\d+ on net11\.0\))?) tests", handoff)
     if green is None:
         failures.expect("HANDOFF '### Green — N suites, M tests'", None,
                         f"{len(compliance)} suites, {compliance_total} tests")
@@ -373,7 +400,7 @@ def main() -> int:
         failures.expect("Green heading, suites", green.group(1), len(compliance))
         failures.expect("Green heading, tests", green.group(2), compliance_total)
 
-    event_heading = re.search(r"Event sourcing — (\d+) suites, (\d+) tests:", handoff)
+    event_heading = re.search(r"Event sourcing — (\d+) suites, (\d+(?: \(\d+ on net11\.0\))?) tests:", handoff)
     if event_heading is None:
         failures.expect("HANDOFF 'Event sourcing — N suites, M tests'", None,
                         f"{event_suites} suites, {event_total} tests")
@@ -381,7 +408,7 @@ def main() -> int:
         failures.expect("event table heading, suites", event_heading.group(1), event_suites)
         failures.expect("event table heading, tests", event_heading.group(2), event_total)
 
-    document_heading = re.search(r"Documents — (\d+) suites, (\d+) tests,", handoff)
+    document_heading = re.search(r"Documents — (\d+) suites, (\d+(?: \(\d+ on net11\.0\))?) tests,", handoff)
     if document_heading is None:
         failures.expect("HANDOFF 'Documents — N suites, M tests'", None,
                         f"{document_suites} suites, {document_total} tests")
@@ -391,8 +418,9 @@ def main() -> int:
 
     # ---- the per-suite tables ------------------------------------------------------------------
     tabled = {
-        name: int(count)
-        for name, count in re.findall(r"^\|\s*`(\w+Compliance)`\s*\|\s*(\d+)\s*\|$", handoff, re.M)
+        name: int(tfm_value(count))
+        for name, count in re.findall(
+            r"^\|\s*`(\w+Compliance)`\s*\|\s*(\d+(?: \(\d+ on net11\.0\))?)\s*\|$", handoff, re.M)
     }
     actual_by_upstream = {suites[cls]: count for cls, count in compliance.items() if cls in suites}
 
@@ -430,7 +458,7 @@ def main() -> int:
     # Same wording change as `ships` above, and for the same reason: "All <n> that ship ... are
     # enrolled" stopped being true at JasperFx 2.59.0.
     enrolled_claim = re.search(
-        r"([\w-]+) are enrolled from\s*\n?\s*\*?\s*JasperFx\.Events\.ComplianceTests ([\d.]+)",
+        r"((?:\w+ hundred(?: [\w-]+)?)|[\w-]+) are enrolled from\s*\n?\s*\*?\s*JasperFx\.Events\.ComplianceTests ([\d.]+)",
         (root / ENROLLMENT).read_text(encoding="utf-8"),
     )
     if enrolled_claim is None:
@@ -453,7 +481,7 @@ def main() -> int:
 
     # "all" is optional because the front page cannot say it during a red run. The numbers stay
     # checked either way; what the second check enforces is that the wording does not overstate.
-    readme_claim = re.search(r"\*\*(?:all )?(\d+) suites and (\d+) tests\*\*", readme)
+    readme_claim = re.search(r"\*\*(?:all )?(\d+) suites and (\d+(?: \(\d+ on net11\.0\))?) tests\*\*", readme)
     if readme_claim is None:
         failures.expect("README, '[all] N suites and M tests'", None,
                         f"{len(compliance)} suites, {compliance_total} tests")
@@ -483,7 +511,8 @@ def main() -> int:
 
     failures.expect(
         "ROADMAP, 'green on all <n>'",
-        find(r"Being green on all ([\w-]+) is not the same as being feature-complete", roadmap),
+        find(r"Being green on all ((?:\w+ hundred(?: [\w-]+)?)|[\w-]+) is not the same as being feature-complete",
+             roadmap),
         number_word(len(compliance)),
     )
 

@@ -97,24 +97,6 @@ public class ef_core_projections : IAsyncLifetime
         return await context.Tallies.OrderBy(x => x.Members).ToListAsync(Token);
     }
 
-    /// <summary>
-    ///     The headline: events fold into an EF entity, written by the daemon.
-    /// </summary>
-    [Fact]
-    public async Task an_ef_backed_projection_is_written_by_the_daemon()
-    {
-        var streamId = await AppendAsync(new MemberJoined("Frodo"), new MemberJoined("Sam"),
-            new MonsterSlain("Balrog"));
-
-        await RunDaemonAsync();
-
-        var tally = (await TalliesAsync()).ShouldHaveSingleItem();
-
-        tally.Id.ShouldBe(streamId);
-        tally.Members.ShouldBe(2);
-        tally.MonstersSlain.ShouldBe(1);
-    }
-
     /// <remarks>
     ///     A registered type must not also get a Fisher document table. Two homes for one projection is
     ///     the confusion the ordering check exists to prevent, and this is the half of it that would

@@ -48,7 +48,7 @@ namespace Fisher.Tests.Compliance;
 ///         schema.
 ///     </para>
 /// </remarks>
-public class FisherDocumentComplianceFixture : DocumentStorageComplianceFixture
+public partial class FisherDocumentComplianceFixture : DocumentStorageComplianceFixture
 {
     private TemporaryDatabase? _database;
     private DocumentStore? _store;
@@ -236,6 +236,9 @@ public class FisherDocumentComplianceFixture : DocumentStorageComplianceFixture
             {
                 options.Listeners.Add(listener.AsSessionListener());
             }
+
+            // fisher#790: mapped metadata members, created timestamps and foreign keys (FisherDocumentComplianceFixture.Jfx335.cs)
+            ReplayJfx335Declarations(options, config);
         });
 
         await _store.ApplyAllConfiguredChangesToDatabaseAsync(Cancellation).ConfigureAwait(false);

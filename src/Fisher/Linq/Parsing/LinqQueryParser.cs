@@ -356,6 +356,7 @@ internal class LinqQueryParser
                 break;
 
             case "Where":
+                RefusePredicateAfterSelect("Where");
                 Wheres.Add(_whereParser.Parse(UnwrapLambda(call).Body));
                 break;
 
@@ -589,6 +590,7 @@ internal class LinqQueryParser
             case "FirstOrDefault":
             case "Single":
             case "SingleOrDefault":
+                RefusePredicateAfterSelect(name);
                 page.Wheres.Add(_whereParser.Parse(UnwrapLambda(call).Body));
                 return;
 
@@ -865,7 +867,28 @@ internal class LinqQueryParser
 
         if (call.Arguments.Count > 1)
         {
+            RefusePredicateAfterSelect(call.Method.Name);
             Wheres.Add(_whereParser.Parse(UnwrapLambda(call).Body));
+        }
+    }
+
+    /// <summary>
+    ///     fisher#790 (jasperfx#1490): a predicate after a <c>Select</c> names the projection, not the document.
+    /// </summary>
+    /// <remarks>
+    ///     The where parser resolves every member against the document, so <c>Select(x =&gt; new { V = x.Number })
+    ///     .Where(y =&gt; y.V &gt; 28)</c> used to filter on a document member called <c>V</c>, which matches nothing,
+    ///     and answer as though the Where were wrong or not there. Refused by name instead, as a second Select
+    ///     already is: filter before the projection.
+    /// </remarks>
+    private void RefusePredicateAfterSelect(string operation)
+    {
+        if (Projection is not null)
+        {
+            throw new BadLinqExpressionException(
+                $"Fisher cannot apply a {operation} predicate after a Select: the predicate names the projected "
+                + "shape, which is not a document and has no columns. Filter before the Select, or materialize "
+                + "the projection and filter it in memory.");
         }
     }
 

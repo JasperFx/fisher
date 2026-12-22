@@ -14,6 +14,8 @@
         <PackageReference Include="Microsoft.Testing.Extensions.CodeCoverage" />
         <PackageReference Include="Microsoft.Testing.Extensions.TrxReport" />
         <PackageReference Include="xunit.v3" />
+        <!-- fisher#790 / jasperfx#1475: the shared streaming results suite, compiled into this assembly -->
+        <PackageReference Include="JasperFx.Events.ComplianceTests.DotNet" />
     </ItemGroup>
 
     <ItemGroup>

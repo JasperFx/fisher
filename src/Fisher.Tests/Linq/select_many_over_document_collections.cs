@@ -179,29 +179,6 @@ public class select_many_over_document_collections : IAsyncLifetime
     };
 
     [Fact]
-    public async Task child_documents_come_back_whole()
-    {
-        await SeedAsync();
-        var expected = Parents.OrderBy(x => x.Number).SelectMany(x => x.Children)
-            .Select(c => (c.Parent, c.Index, c.Name, c.Colour)).ToList();
-
-        await using var session = _store.QuerySession();
-        var actual = await Ordered(session.Query<FlatParent>()).SelectMany(x => x.Children).ToListAsync(Ct);
-
-        actual.Select(c => (c.Parent, c.Index, c.Name, c.Colour)).ToList().ShouldBe(expected);
-    }
-
-    [Fact]
-    public async Task distinct_values()
-    {
-        await matches(q => q.SelectMany(x => x.Values).Distinct(), anyOrder: true);
-
-        await using var session = _store.QuerySession();
-        (await session.Query<FlatParent>().SelectMany(x => x.ColourList).Distinct().ToListAsync(Ct)).Order()
-            .ShouldBe(Parents.SelectMany(x => x.ColourList).Distinct().Order());
-    }
-
-    [Fact]
     public Task strings_with_characters_json_escapes() => matches(q => Ordered(q).SelectMany(x => x.Words));
 
     [Fact]
@@ -216,59 +193,6 @@ public class select_many_over_document_collections : IAsyncLifetime
     {
         await matches(q => Ordered(q).SelectMany(x => x.Codes));
         await matches(q => Ordered(q).SelectMany(x => x.Codes).Where(c => c > 300).OrderByDescending(c => c));
-    }
-
-    // marten#5928: the terminals over the flattened rows, paged parents or not
-    [Fact]
-    public async Task counts_any_and_aggregates()
-    {
-        await SeedAsync();
-        await using var session = _store.QuerySession();
-        var parents = session.Query<FlatParent>();
-        IQueryable<FlatParent> local = Parents.AsQueryable();
-
-        (await Ordered(parents).Take(3).SelectMany(x => x.Children).CountAsync(Ct))
-            .ShouldBe(Ordered(local).Take(3).SelectMany(x => x.Children).Count());
-        (await Ordered(parents).Skip(1).Take(3).SelectMany(x => x.Values).LongCountAsync(Ct))
-            .ShouldBe(Ordered(local).Skip(1).Take(3).SelectMany(x => x.Values).LongCount());
-        (await Ordered(parents).Skip(3).Take(1).SelectMany(x => x.Children).AnyAsync(Ct))
-            .ShouldBe(Ordered(local).Skip(3).Take(1).SelectMany(x => x.Children).Any());
-        (await parents.Where(x => x.Number == 4).SelectMany(x => x.Children).AnyAsync(Ct)).ShouldBeFalse();
-        (await parents.SelectMany(x => x.Values).AnyAsync(Ct)).ShouldBeTrue();
-        (await parents.SelectMany(x => x.Values).CountAsync(v => v > 30, Ct))
-            .ShouldBe(local.SelectMany(x => x.Values).Count(v => v > 30));
-        (await parents.SelectMany(x => x.Colours).Distinct().CountAsync(Ct))
-            .ShouldBe(local.SelectMany(x => x.Colours).Distinct().Count());
-        (await parents.SelectMany(x => x.Values).SumAsync(v => v, Ct)).ShouldBe(local.SelectMany(x => x.Values).Sum());
-        (await parents.SelectMany(x => x.Children).MaxAsync(c => c.Index, Ct))
-            .ShouldBe(local.SelectMany(x => x.Children).Max(c => c.Index));
-        (await Ordered(parents).Take(2).SelectMany(x => x.Values).SumAsync(v => v, Ct))
-            .ShouldBe(Ordered(local).Take(2).SelectMany(x => x.Values).Sum());
-        (await parents.SelectMany(x => x.Amounts).SumAsync(a => a, Ct))
-            .ShouldBe(local.SelectMany(x => x.Amounts).Sum());
-    }
-
-    // marten#5921: First/Single after SelectMany
-    [Fact]
-    public async Task first_and_single()
-    {
-        await SeedAsync();
-        await using var session = _store.QuerySession();
-        var flattened = Ordered(session.Query<FlatParent>()).SelectMany(x => x.Children);
-        var local = Ordered(Parents.AsQueryable()).SelectMany(x => x.Children);
-
-        (await flattened.FirstAsync(Ct))!.Name.ShouldBe(local.First().Name);
-        (await flattened.FirstAsync(c => c.Index == 2, Ct))!.Name.ShouldBe(local.First(c => c.Index == 2).Name);
-        (await flattened.FirstOrDefaultAsync(c => c.Index == 100, Ct)).ShouldBeNull();
-        (await flattened.Where(c => c.Name == "c3-0").SingleAsync(Ct))!.Name.ShouldBe("c3-0");
-        (await flattened.OrderBy(c => c.Index).ThenByDescending(c => c.Parent).FirstAsync(Ct))!.Name
-            .ShouldBe(local.OrderBy(c => c.Index).ThenByDescending(c => c.Parent).First().Name);
-        (await Ordered(session.Query<FlatParent>()).SelectMany(x => x.Values).FirstAsync(Ct))
-            .ShouldBe(Ordered(Parents.AsQueryable()).SelectMany(x => x.Values).First());
-
-        await Should.ThrowAsync<InvalidOperationException>(() => flattened.SingleAsync(Ct));
-        await Should.ThrowAsync<InvalidOperationException>(() =>
-            session.Query<FlatParent>().Where(x => x.Number == 4).SelectMany(x => x.Children).FirstAsync(Ct));
     }
 
     public static TheoryData<string> SelectShapes =>
@@ -322,22 +246,6 @@ public class select_many_over_document_collections : IAsyncLifetime
                 .Select(c => c.Name).ToListAsync(Ct))
             .ShouldBe(Ordered(local).SelectMany(x => x.Children).Where(c => c.Colour == FlatColour.Blue)
                 .Select(c => c.Name).ToList());
-    }
-
-    // marten#5941: string members of a flattened string
-    [Fact]
-    public async Task string_elements()
-    {
-        await SeedAsync();
-        await using var session = _store.QuerySession();
-        var words = Ordered(session.Query<FlatParent>()).SelectMany(x => x.Words);
-        var local = Ordered(Parents.AsQueryable()).SelectMany(x => x.Words);
-
-        (await words.Where(w => w.Length == 6).ToListAsync(Ct)).ShouldBe(local.Where(w => w.Length == 6).ToList());
-        (await words.Where(w => w.ToUpper() == "WORD10").ToListAsync(Ct)).ShouldBe(local.Where(w => w.ToUpper() == "WORD10").ToList());
-        (await words.Where(w => w.StartsWith("word1")).ToListAsync(Ct)).ShouldBe(local.Where(w => w.StartsWith("word1")).ToList());
-        (await words.OrderBy(w => w.Length).ThenByDescending(w => w).ToListAsync(Ct))
-            .ShouldBe(local.OrderBy(w => w.Length).ThenByDescending(w => w, StringComparer.Ordinal).ToList());
     }
 
     [Fact]

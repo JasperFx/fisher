@@ -60,34 +60,6 @@ public class grouped_count_predicates : IAsyncLifetime
         _database.Dispose();
     }
 
-    [Fact]
-    public async Task count_with_a_boolean_predicate()
-    {
-        await using var session = _store.QuerySession();
-
-        var rows = await session.Query<Shipment>().GroupBy(x => x.Region)
-            .Select(g => new { g.Key, Late = g.Count(x => x.Late) })
-            .ToListAsync(Token);
-
-        rows.Single(x => x.Key == "north").Late.ShouldBe(2);
-        rows.Single(x => x.Key == "south").Late.ShouldBe(0);
-    }
-
-    /// <summary>What marten#5625 was: a predicate more than a bare member, rendered as one.</summary>
-    [Fact]
-    public async Task count_with_a_null_test_and_a_compound_predicate()
-    {
-        await using var session = _store.QuerySession();
-
-        var rows = await session.Query<Shipment>().GroupBy(x => x.Region)
-            .Select(g => new { g.Key, Clean = g.Count(x => x.Damaged == null), Both = g.Count(x => x.Late && x.Damaged == null) })
-            .ToListAsync(Token);
-
-        var north = rows.Single(x => x.Key == "north");
-        north.Clean.ShouldBe(2);
-        north.Both.ShouldBe(2);
-    }
-
     /// <summary>
     ///     The value binds, and the select list's parameter lands ahead of the <c>WHERE</c>'s, which is
     ///     the order they have to reach the command in.
@@ -109,62 +81,6 @@ public class grouped_count_predicates : IAsyncLifetime
 
         row.Key.ShouldBe("north");
         row.Fast.ShouldBe(2);
-    }
-
-    [Fact]
-    public async Task long_count_with_and_without_a_predicate()
-    {
-        await using var session = _store.QuerySession();
-
-        var rows = await session.Query<Shipment>().GroupBy(x => x.Region)
-            .Select(g => new { g.Key, All = g.LongCount(), Late = g.LongCount(x => x.Late) })
-            .ToListAsync(Token);
-
-        var north = rows.Single(x => x.Key == "north");
-        north.All.ShouldBe(3L);
-        north.Late.ShouldBe(2L);
-    }
-
-    [Fact]
-    public async Task several_columns_of_different_kinds_stay_in_their_slots()
-    {
-        await using var session = _store.QuerySession();
-
-        var row = (await session.Query<Shipment>().Where(x => x.Region == "north").GroupBy(x => x.Region)
-                .Select(g => new
-                {
-                    Late = g.Count(x => x.Late), g.Key, All = g.Count(), Fast = g.Count(x => x.Carrier == "fast"),
-                    Worst = g.Max(x => x.Damaged)
-                })
-                .ToListAsync(Token))
-            .Single();
-
-        row.Late.ShouldBe(2);
-        row.Key.ShouldBe("north");
-        row.All.ShouldBe(3);
-        row.Fast.ShouldBe(2);
-        row.Worst.ShouldBe(2);
-    }
-
-    [Fact]
-    public async Task a_filtered_count_in_a_having()
-    {
-        await using var session = _store.QuerySession();
-
-        var least = 1;
-        var keys = await session.Query<Shipment>().GroupBy(x => x.Region)
-            .Where(g => g.Count(x => x.Late) > least)
-            .Select(g => g.Key)
-            .ToListAsync(Token);
-
-        keys.ShouldBe(["north"]);
-
-        var flipped = await session.Query<Shipment>().GroupBy(x => x.Region)
-            .Where(g => least >= g.Count(x => x.Late))
-            .Select(g => g.Key)
-            .ToListAsync(Token);
-
-        flipped.ShouldBe(["south"]);
     }
 
     [Fact]

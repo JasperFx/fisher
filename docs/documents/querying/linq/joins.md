@@ -81,7 +81,7 @@ var rows = await session.Query<JoinShopper>()
         (shopper, purchase) => new { Name = shopper == null ? "nobody" : shopper.Name, purchase.Item })
     .ToListAsync();
 ```
-<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Linq/left_and_right_joins.cs#L216-L223' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_right_join' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Linq/left_and_right_joins.cs#L146-L153' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_right_join' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 Fisher writes it as a left join with the two queries swapped, so `outer.RightJoin(inner, ...)` is

@@ -76,23 +76,6 @@ public class event_stream_results : IAsyncLifetime
     // ---- stream metadata ----
 
     [Fact]
-    public async Task stream_event_state_reports_the_stream()
-    {
-        var streamId = await AppendAsync(new LegSailed(12), new LegSailed(8));
-
-        await using var query = _store.LightweightSession();
-        var (context, body) = NewContext();
-
-        await query.StreamEventState(streamId).ExecuteAsync(context);
-
-        context.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
-
-        var state = JsonDocument.Parse(Read(body)).RootElement;
-        state.GetProperty("version").GetInt64().ShouldBe(2);
-        state.GetProperty("aggregateTypeName").GetString().ShouldBe(nameof(Voyage));
-    }
-
-    [Fact]
     public async Task an_unknown_stream_is_a_404()
     {
         await using var query = _store.LightweightSession();
@@ -104,24 +87,6 @@ public class event_stream_results : IAsyncLifetime
     }
 
     // ---- events ----
-
-    [Fact]
-    public async Task stream_events_writes_them_in_order()
-    {
-        var streamId = await AppendAsync(new LegSailed(12), new LegSailed(8));
-
-        await using var query = _store.LightweightSession();
-        var (context, body) = NewContext();
-
-        await query.StreamEvents(streamId).ExecuteAsync(context);
-
-        context.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
-
-        var events = JsonDocument.Parse(Read(body)).RootElement;
-        events.GetArrayLength().ShouldBe(2);
-        events[0].GetProperty("version").GetInt64().ShouldBe(1);
-        events[0].GetProperty("data").GetProperty("miles").GetInt32().ShouldBe(12);
-    }
 
     [Fact]
     public async Task stream_events_honours_the_version_bound()
@@ -166,32 +131,7 @@ public class event_stream_results : IAsyncLifetime
         aggregateContext.Response.StatusCode.ShouldBe(StatusCodes.Status404NotFound);
     }
 
-    [Fact]
-    public async Task a_stream_with_no_events_is_a_404()
-    {
-        await using var query = _store.LightweightSession();
-        var (context, _) = NewContext();
-
-        await query.StreamEvents(Guid.NewGuid()).ExecuteAsync(context);
-
-        context.Response.StatusCode.ShouldBe(StatusCodes.Status404NotFound);
-    }
-
     // ---- live aggregation ----
-
-    [Fact]
-    public async Task stream_aggregate_projects_the_stream_live()
-    {
-        var streamId = await AppendAsync(new LegSailed(12), new LegSailed(8));
-
-        await using var query = _store.LightweightSession();
-        var (context, body) = NewContext();
-
-        await query.StreamAggregate<Voyage>(streamId).ExecuteAsync(context);
-
-        context.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
-        JsonDocument.Parse(Read(body)).RootElement.GetProperty("miles").GetInt32().ShouldBe(20);
-    }
 
     /// <remarks>
     ///     Fisher 2.2 (marten#6330's FetchLatest): an Inline-projected aggregate is read from its snapshot, not folded
@@ -228,59 +168,6 @@ public class event_stream_results : IAsyncLifetime
 
         context.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
         JsonDocument.Parse(Read(body)).RootElement.GetProperty("miles").GetInt32().ShouldBe(99);
-    }
-
-    /// <remarks>
-    ///     The claim worth pinning: a <c>304</c> costs one row of <c>fi_streams</c> and no fold. Checked
-    ///     by asserting the body is empty — an aggregate that had been built would have been written.
-    /// </remarks>
-    [Fact]
-    public async Task an_unchanged_aggregate_is_a_304_without_folding()
-    {
-        var streamId = await AppendAsync(new LegSailed(12));
-
-        await using var query = _store.LightweightSession();
-
-        var (first, _) = NewContext();
-        await query.StreamAggregate<Voyage>(streamId).ExecuteAsync(first);
-
-        var etag = first.Response.Headers.ETag.ToString();
-        etag.ShouldBe("\"1\"");
-
-        var (second, secondBody) = NewContext();
-        second.Request.Headers["If-None-Match"] = etag;
-
-        await query.StreamAggregate<Voyage>(streamId).ExecuteAsync(second);
-
-        second.Response.StatusCode.ShouldBe(StatusCodes.Status304NotModified);
-        Read(secondBody).ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task appending_moves_the_etag_on()
-    {
-        var streamId = await AppendAsync(new LegSailed(12));
-
-        await using var query = _store.LightweightSession();
-
-        var (first, _) = NewContext();
-        await query.StreamAggregate<Voyage>(streamId).ExecuteAsync(first);
-        var etag = first.Response.Headers.ETag.ToString();
-
-        await using (var session = _store.LightweightSession())
-        {
-            session.Events.Append(streamId, new LegSailed(5));
-            await session.SaveChangesAsync(Token);
-        }
-
-        await using var second = _store.LightweightSession();
-        var (context, body) = NewContext();
-        context.Request.Headers["If-None-Match"] = etag;
-
-        await second.StreamAggregate<Voyage>(streamId).ExecuteAsync(context);
-
-        context.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
-        JsonDocument.Parse(Read(body)).RootElement.GetProperty("miles").GetInt32().ShouldBe(17);
     }
 
     // ---- health check ----

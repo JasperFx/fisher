@@ -21,6 +21,11 @@ The predicate goes through the same parser as `Query<T>()`, so everything
 *last*, after the tenant scope and any guard, because a compound predicate is parenthesized and so
 cannot swallow them.
 
+<Badge type="tip" text="New in 2.3" /> On a [document hierarchy](/documents/hierarchies), `DeleteWhere<TSubClass>`,
+`HardDeleteWhere<TSubClass>` and `UndoDeleteWhere<TSubClass>` reach only that sub-class's rows (and its own
+sub-classes'), exactly as `Query<TSubClass>()` does. Before 2.3 they reached every matching row of the hierarchy
+([fisher#790](https://github.com/JasperFx/fisher/issues/790)).
+
 ## Soft deletes
 
 A type is soft-deleted when it is marked `[SoftDeleted]`, implements `ISoftDeleted`, or is registered

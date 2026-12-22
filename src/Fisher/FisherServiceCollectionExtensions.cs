@@ -891,6 +891,12 @@ public sealed class FisherStoreConfigurationExpression<T> where T : class, IDocu
     {
         switch (mode)
         {
+            // fisher#790 (marten#5056's twin, jasperfx#1493): a second AddAsyncDaemon for the same store is a no-op,
+            // so an application that registers the daemon from two places still hosts one coordinator, not two
+            // daemons over one file.
+            case DaemonMode.Solo when _services.Any(x => x.ServiceType == typeof(IProjectionCoordinator<T>)):
+                break;
+
             case DaemonMode.Solo:
                 // One instance, reachable two ways — as the hosted service that runs it and as the
                 // coordinator application code resolves. Registering the hosted service on its own is
@@ -1088,6 +1094,11 @@ public sealed class FisherConfigurationExpression
     {
         switch (mode)
         {
+            // fisher#790 (marten#5056's twin, jasperfx#1493): a second AddAsyncDaemon is a no-op, so an application
+            // that registers the daemon from two places still hosts one coordinator, not two daemons over one file.
+            case DaemonMode.Solo when _services.Any(x => x.ServiceType == typeof(IProjectionCoordinator)):
+                break;
+
             case DaemonMode.Solo:
                 // See the ancillary overload: one instance, registered as the coordinator and resolved
                 // from there as the hosted service, so the daemon that runs is the daemon you reach.

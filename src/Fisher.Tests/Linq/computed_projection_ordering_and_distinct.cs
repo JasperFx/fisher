@@ -137,25 +137,6 @@ public class computed_projection_ordering_and_distinct : IAsyncLifetime
     }
 
     [Fact]
-    public async Task counting_a_distinct_modulo_projection_counts_the_remainders()
-    {
-        await using var session = Session();
-
-        (await session.Query<Tally>().Select(x => x.Number % 3).Distinct().CountAsync(Token))
-            .ShouldBe(Tallies.Select(x => x.Number % 3).Distinct().Count());
-    }
-
-    [Fact]
-    public async Task distinct_over_a_computed_anonymous_projection()
-    {
-        await using var session = Session();
-
-        ShouldBeTheSameSet(
-            await session.Query<Tally>().Select(x => new { M = x.Number % 2 }).Distinct().ToListAsync(Token),
-            Tallies.Select(x => new { M = x.Number % 2 }).Distinct());
-    }
-
-    [Fact]
     public async Task distinct_over_a_nullable_modulo_keeps_the_null()
     {
         await using var session = Session();

@@ -64,30 +64,6 @@ public class streaming_results : IAsyncLifetime
     // ---- documents ----
 
     [Fact]
-    public async Task stream_one_writes_the_stored_bytes()
-    {
-        var chart = new Chart { Id = Guid.NewGuid(), Name = "Admiralty 1", Scale = 25_000 };
-
-        await using (var session = _store.LightweightSession())
-        {
-            session.Store(chart);
-            await session.SaveChangesAsync(Token);
-        }
-
-        await using var query = _store.LightweightSession();
-        var (context, body) = NewContext();
-
-        await query.Query<Chart>().Where(x => x.Id == chart.Id).StreamOne().ExecuteAsync(context);
-
-        context.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
-        context.Response.ContentType.ShouldBe("application/json");
-
-        // Byte-exact against what the serializer wrote, not against a literal — the guarantee neither
-        // sibling can make, because jsonb normalises and nvarchar needs an encoding decision.
-        Read(body).ShouldBe(_store.Options.Serializer.ToJson(chart));
-    }
-
-    [Fact]
     public async Task stream_one_is_a_404_when_nothing_matches()
     {
         await using var query = _store.LightweightSession();
@@ -286,59 +262,6 @@ public class streaming_results : IAsyncLifetime
 
     // ---- cursor paging ----
 
-    /// <remarks>
-    ///     The cursor is emitted in a header and in the envelope: a header lets a client follow the
-    ///     page without parsing the body, the envelope keeps the response self-describing for one that
-    ///     already has.
-    /// </remarks>
-    [Fact]
-    public async Task cursor_paging_walks_the_whole_set_once()
-    {
-        await using (var session = _store.LightweightSession())
-        {
-            for (var i = 0; i < 5; i++)
-            {
-                session.Store(new Chart { Id = Guid.NewGuid(), Name = $"Chart {i}", Scale = i });
-            }
-
-            await session.SaveChangesAsync(Token);
-        }
-
-        await using var query = _store.LightweightSession();
-
-        var seen = new List<string>();
-        string? cursor = null;
-
-        for (var page = 0; page < 5; page++)
-        {
-            var (context, body) = NewContext();
-
-            await query.Query<Chart>().OrderBy(x => x.Name).ThenBy(x => x.Id)
-                .StreamPagedByCursor(cursor, 2).ExecuteAsync(context);
-
-            var envelope = JsonDocument.Parse(Read(body)).RootElement;
-
-            foreach (var item in envelope.GetProperty("items").EnumerateArray())
-            {
-                seen.Add(item.GetProperty("name").GetString()!);
-            }
-
-            cursor = envelope.GetProperty("nextCursor").ValueKind == JsonValueKind.Null
-                ? null
-                : envelope.GetProperty("nextCursor").GetString();
-
-            // The header agrees with the envelope, or a client following one gets a different walk.
-            var header = context.Response.Headers[StreamPagedByCursor<Chart>.ContinuationHeader].ToString();
-            (header.Length == 0 ? null : header).ShouldBe(cursor);
-
-            if (cursor is null)
-            {
-                break;
-            }
-        }
-
-        seen.ShouldBe(["Chart 0", "Chart 1", "Chart 2", "Chart 3", "Chart 4"]);
-    }
 }
 
 public class Chart

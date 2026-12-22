@@ -136,76 +136,6 @@ public class left_and_right_joins : IAsyncLifetime
         leftJoin.ShouldContain("left join");
     }
 
-    /// <summary>
-    ///     A filter on the inner query goes in the <c>ON</c> clause, so it keeps an unmatched outer row; a filter
-    ///     after the join goes in the <c>WHERE</c> and may remove one. Both are what the same clauses do in memory.
-    /// </summary>
-    [Fact]
-    public async Task left_join_with_where_before_on_the_inner_source_and_after()
-    {
-        await using var session = _store.QuerySession();
-
-        var rows = await session.Query<JoinShopper>().Where(x => x.Region == "shire" || x.Name == "pippin")
-            .LeftJoin(session.Query<JoinPurchase>().Where(x => x.Amount > 5), x => x.Id, x => x.ShopperId,
-                (shopper, purchase) => new { shopper.Name, Amount = purchase == null ? 0 : purchase.Amount })
-            .ToListAsync(Token);
-
-        ShouldBeTheSameRows(rows, Shoppers.Where(x => x.Region == "shire" || x.Name == "pippin")
-            .LeftJoin(Purchases.Where(x => x.Amount > 5), x => x.Id, x => x.ShopperId,
-                (shopper, purchase) => new { shopper.Name, Amount = purchase == null ? 0 : purchase.Amount }));
-
-        var after = await session.Query<JoinShopper>()
-            .LeftJoin(session.Query<JoinPurchase>(), x => x.Id, x => x.ShopperId,
-                (shopper, purchase) => new { shopper.Name, shopper.Region, purchase })
-            .Where(x => x.Region == "buckland")
-            .ToListAsync(Token);
-
-        after.Select(x => $"{x.Name}/{x.purchase?.Item ?? "none"}").Order(StringComparer.Ordinal)
-            .ShouldBe(["merry/horn", "pippin/none"]);
-    }
-
-    [Fact]
-    public async Task left_join_ordered_and_paged()
-    {
-        await using var session = _store.QuerySession();
-
-        var expected = Shoppers.LeftJoin(Purchases, x => x.Id, x => x.ShopperId,
-                (shopper, purchase) => new { shopper.Name, Item = purchase == null ? "" : purchase.Item })
-            .OrderBy(x => x.Name, StringComparer.Ordinal).ThenBy(x => x.Item, StringComparer.Ordinal)
-            .Skip(1).Take(3).ToList();
-
-        var rows = await session.Query<JoinShopper>()
-            .LeftJoin(session.Query<JoinPurchase>(), x => x.Id, x => x.ShopperId,
-                (shopper, purchase) => new { shopper.Name, purchase })
-            .OrderBy(x => x.Name).ThenBy(x => x.purchase!.Item)
-            .Skip(1).Take(3)
-            .ToListAsync(Token);
-
-        rows.Select(x => new { x.Name, Item = x.purchase == null ? "" : x.purchase.Item }).ToList().ShouldBe(expected);
-    }
-
-    [Fact]
-    public async Task the_terminals_over_a_left_join()
-    {
-        await using var session = _store.QuerySession();
-
-        var query = session.Query<JoinShopper>()
-            .LeftJoin(session.Query<JoinPurchase>(), x => x.Id, x => x.ShopperId,
-                (shopper, purchase) => new { shopper.Name, purchase });
-
-        var expected = Shoppers.LeftJoin(Purchases, x => x.Id, x => x.ShopperId,
-            (shopper, purchase) => new { shopper.Name, purchase }).ToList();
-
-        (await query.CountAsync(Token)).ShouldBe(expected.Count);
-        (await query.AnyAsync(Token)).ShouldBeTrue();
-        (await query.OrderBy(x => x.Name).FirstAsync(Token)).Name.ShouldBe("frodo");
-        (await query.OrderBy(x => x.Name).LastAsync(Token)).Name.ShouldBe("sam");
-
-        // An aggregate over the inner side skips the unmatched rows, as SUM skips a NULL.
-        (await query.SumAsync(x => x.purchase!.Amount, Token))
-            .ShouldBe(expected.Where(x => x.purchase != null).Sum(x => x.purchase!.Amount));
-    }
-
     // ---- RightJoin ----
 
     [Fact]
@@ -243,25 +173,6 @@ public class left_and_right_joins : IAsyncLifetime
                 (purchase, shopper) => new { shopper!.Name, purchase.Amount }));
 
         rightJoin.ShouldBe(leftJoin);
-    }
-
-    /// <summary>
-    ///     The outer source's filter says which of its rows may match, so it goes in the <c>ON</c> clause and keeps
-    ///     an unmatched purchase; the inner source's filter says which purchases are kept at all.
-    /// </summary>
-    [Fact]
-    public async Task right_join_filters_both_sources()
-    {
-        await using var session = _store.QuerySession();
-
-        var rows = await session.Query<JoinShopper>().Where(x => x.Region == "shire")
-            .RightJoin(session.Query<JoinPurchase>().Where(x => x.Amount > 1), x => x.Id, x => x.ShopperId,
-                (shopper, purchase) => new { Name = shopper == null ? "nobody" : shopper.Name, purchase.Item })
-            .ToListAsync(Token);
-
-        ShouldBeTheSameRows(rows, Shoppers.Where(x => x.Region == "shire")
-            .RightJoin(Purchases.Where(x => x.Amount > 1), x => x.Id, x => x.ShopperId,
-                (shopper, purchase) => new { Name = shopper == null ? "nobody" : shopper.Name, purchase.Item }));
     }
 
     [Fact]

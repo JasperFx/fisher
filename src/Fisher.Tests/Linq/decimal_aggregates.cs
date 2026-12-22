@@ -175,22 +175,6 @@ public class decimal_aggregates : IAsyncLifetime
     // ---- projected group columns ----
 
     [Fact]
-    public async Task a_projected_group_sum_and_average_match_csharp()
-    {
-        await using var session = Session();
-
-        var rows = await session.Query<LedgerLine>().GroupBy(x => x.Category)
-            .Select(g => new { g.Key, Total = g.Sum(x => x.Amount), Mean = g.Average(x => x.Amount) })
-            .ToListAsync(Token);
-
-        var expected = Groups
-            .Select(g => new { g.Key, Total = g.Sum(x => x.Amount), Mean = g.Average(x => x.Amount) })
-            .ToList();
-
-        rows.OrderBy(x => x.Key).ShouldBe(expected.OrderBy(x => x.Key));
-    }
-
-    [Fact]
     public async Task a_projected_group_min_and_max_match_csharp()
     {
         await using var session = Session();
@@ -256,29 +240,6 @@ public class decimal_aggregates : IAsyncLifetime
     // ---- top-level terminals ----
 
     [Fact]
-    public async Task top_level_sum_matches_csharp()
-    {
-        await using var session = Session();
-
-        (await session.Query<LedgerLine>().SumAsync(x => x.Amount, Token))
-            .ShouldBe(Lines.Sum(x => x.Amount));
-
-        (await session.Query<LedgerLine>().Where(x => x.Category == "a").SumAsync(x => x.Amount, Token))
-            .ShouldBe(0.3m);
-    }
-
-    [Fact]
-    public async Task top_level_sum_over_a_page_matches_csharp()
-    {
-        await using var session = Session();
-
-        var sum = await session.Query<LedgerLine>().OrderBy(x => x.Amount).Skip(2).Take(6)
-            .SumAsync(x => x.Amount, Token);
-
-        sum.ShouldBe(Lines.OrderBy(x => x.Amount).Skip(2).Take(6).Sum(x => x.Amount));
-    }
-
-    [Fact]
     public async Task top_level_average_is_the_exact_mean_rounded_once()
     {
         await using var session = Session();
@@ -295,28 +256,6 @@ public class decimal_aggregates : IAsyncLifetime
 
     private static double RoundedOnce(decimal value)
         => double.Parse(value.ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
-
-    [Fact]
-    public async Task top_level_min_and_max_match_csharp()
-    {
-        await using var session = Session();
-
-        (await session.Query<LedgerLine>().MinAsync(x => x.Amount, Token)).ShouldBe(Lines.Min(x => x.Amount));
-        (await session.Query<LedgerLine>().MaxAsync(x => x.Amount, Token)).ShouldBe(Lines.Max(x => x.Amount));
-
-        (await session.Query<LedgerLine>().Where(x => x.Category == "e" || x.Category == "f")
-                .MaxAsync(x => x.Amount, Token))
-            .ShouldBe(0.1000000000000000002m);
-    }
-
-    [Fact]
-    public async Task an_empty_sum_is_zero_as_it_is_in_csharp()
-    {
-        await using var session = Session();
-
-        (await session.Query<LedgerLine>().Where(x => x.Category == "none").SumAsync(x => x.Amount, Token))
-            .ShouldBe(0m);
-    }
 
     // ---- the other ways in ----
 

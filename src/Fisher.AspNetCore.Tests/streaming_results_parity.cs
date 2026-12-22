@@ -92,22 +92,6 @@ public class streaming_results_parity : IAsyncLifetime
         aggregate.Response.ContentType.ShouldBe(vendor);
     }
 
-    /// <summary>
-    ///     Marten's <c>StreamAggregate</c> takes an <c>IDocumentSession</c>. Fisher's takes the query session a read
-    ///     needs, and a document session is one, so the Marten-shaped call compiles and works.
-    /// </summary>
-    [Fact]
-    public async Task stream_aggregate_takes_a_document_session_as_marten_does()
-    {
-        var streamId = await SailAsync();
-        await using IDocumentSession session = _store.LightweightSession();
-
-        var context = NewContext();
-        await new StreamAggregate<Voyage>(session, streamId).ExecuteAsync(context);
-
-        context.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
-    }
-
     [Fact]
     public void stream_paged_advertises_the_paged_envelope()
         => OkTypeOf<StreamPaged<Voyage>>().ShouldBe(typeof(PagedResult<Voyage>));

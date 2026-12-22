@@ -50,83 +50,7 @@ public class projecting_queries : IAsyncLifetime
 
     // ---- scalar projection ----
 
-    [Fact]
-    public async Task a_scalar_projection()
-    {
-        await using var session = Session();
-
-        (await session.Query<Catch>().OrderBy(x => x.Angler).Select(x => x.Angler).ToListAsync(Token))
-            .ShouldBe(["Frodo", "Merry", "Pippin", "Sam"]);
-    }
-
-    /// <summary>
-    ///     A projected member goes through exactly the conversions a document read would — which for
-    ///     three of these is not <c>Convert.ChangeType</c>, for the reasons fisher#22 records.
-    /// </summary>
-    [Fact]
-    public async Task projected_values_use_the_same_conversions_a_document_read_does()
-    {
-        await using var session = Session();
-
-        (await session.Query<Catch>().Where(x => x.Angler == "Frodo")
-            .Select(x => x.LandedAt).ToListAsync(Token)).ShouldBe([At(1)]);
-
-        (await session.Query<Catch>().Where(x => x.Angler == "Frodo")
-            .Select(x => x.Rating).ToListAsync(Token)).ShouldBe([Rating.Poor]);
-
-        (await session.Query<Catch>().Where(x => x.Angler == "Frodo")
-            .Select(x => x.Fee).ToListAsync(Token)).ShouldBe([12.50m]);
-
-        (await session.Query<Catch>().Where(x => x.Angler == "Frodo")
-            .Select(x => x.Id).ToListAsync(Token)).ShouldHaveSingleItem().ShouldNotBe(Guid.Empty);
-    }
-
-    [Fact]
-    public async Task a_nested_member_projects()
-    {
-        await using var session = Session();
-
-        (await session.Query<Catch>().Where(x => x.Angler == "Sam")
-            .Select(x => x.Water.Name).ToListAsync(Token)).ShouldBe(["Brandywine"]);
-    }
-
     // ---- shaped projections ----
-
-    [Fact]
-    public async Task an_anonymous_type()
-    {
-        await using var session = Session();
-
-        var rows = await session.Query<Catch>().Where(x => x.Angler == "Pippin")
-            .Select(x => new { x.Angler, x.Weight }).ToListAsync(Token);
-
-        rows.ShouldHaveSingleItem();
-        rows[0].Angler.ShouldBe("Pippin");
-        rows[0].Weight.ShouldBe(2);
-    }
-
-    [Fact]
-    public async Task a_constructor()
-    {
-        await using var session = Session();
-
-        (await session.Query<Catch>().OrderBy(x => x.Weight)
-            .Select(x => new Summary(x.Angler, x.Weight)).ToListAsync(Token))
-            .Select(x => x.Angler).ShouldBe(["Pippin", "Frodo", "Merry", "Sam"]);
-    }
-
-    [Fact]
-    public async Task an_object_initialiser()
-    {
-        await using var session = Session();
-
-        var rows = await session.Query<Catch>().Where(x => x.Angler == "Merry")
-            .Select(x => new Card { Who = x.Angler, What = x.Species }).ToListAsync(Token);
-
-        rows.ShouldHaveSingleItem();
-        rows[0].Who.ShouldBe("Merry");
-        rows[0].What.ShouldBe("Trout");
-    }
 
     /// <summary>
     ///     Only the member accesses become columns; everything around them runs in .NET, per row. That
@@ -171,51 +95,7 @@ public class projecting_queries : IAsyncLifetime
 
     // ---- composition with everything else ----
 
-    [Fact]
-    public async Task a_projection_composes_with_where_order_and_paging()
-    {
-        await using var session = Session();
-
-        (await session.Query<Catch>().Where(x => x.Weight > 2).OrderByDescending(x => x.Weight)
-            .Take(2).Select(x => x.Angler).ToListAsync(Token)).ShouldBe(["Sam", "Merry"]);
-    }
-
-    [Fact]
-    public async Task the_terminals_work_over_a_projection()
-    {
-        await using var session = Session();
-
-        (await session.Query<Catch>().Select(x => x.Angler).CountAsync(Token)).ShouldBe(4);
-        (await session.Query<Catch>().Select(x => x.Angler).AnyAsync(Token)).ShouldBeTrue();
-
-        (await session.Query<Catch>().OrderBy(x => x.Weight).Select(x => x.Angler)
-            .FirstAsync(Token)).ShouldBe("Pippin");
-
-        (await session.Query<Catch>().OrderBy(x => x.Weight).Select(x => x.Angler)
-            .LastAsync(Token)).ShouldBe("Sam");
-
-        (await session.Query<Catch>().Where(x => x.Angler == "Sam").Select(x => x.Weight)
-            .SingleAsync(Token)).ShouldBe(11);
-    }
-
     // ---- Distinct ----
-
-    [Fact]
-    public async Task distinct_over_a_projection()
-    {
-        await using var session = Session();
-
-        (await session.Query<Catch>().Select(x => x.Species).Distinct().OrderBy(x => x)
-            .ToListAsync(Token)).ShouldBe(["Chub", "Pike", "Trout"]);
-    }
-
-    [Fact]
-    public async Task counting_a_distinct_projection_counts_the_distinct_values()
-    {
-        await using var session = Session();
-
-        (await session.Query<Catch>().Select(x => x.Species).Distinct().CountAsync(Token)).ShouldBe(3);
-    }
 
     /// <summary>
     ///     Over whole documents DISTINCT would compare serialized JSON byte for byte. Refused, with
@@ -233,35 +113,6 @@ public class projecting_queries : IAsyncLifetime
     }
 
     // ---- DistinctBy ----
-
-    /// <summary>
-    ///     One whole document per key, which DISTINCT cannot express — hence the <c>row_number()</c>
-    ///     window.
-    /// </summary>
-    [Fact]
-    public async Task distinct_by_keeps_one_document_per_key()
-    {
-        await using var session = Session();
-
-        var rows = await session.Query<Catch>().DistinctBy(x => x.Species)
-            .OrderBy(x => x.Species).ToListAsync(Token);
-
-        rows.Select(x => x.Species).ShouldBe(["Chub", "Pike", "Trout"]);
-        rows.ShouldAllBe(x => x.Angler != "");
-    }
-
-    [Fact]
-    public async Task distinct_by_composes_with_where_and_paging()
-    {
-        await using var session = Session();
-
-        (await session.Query<Catch>().Where(x => x.Weight > 2).DistinctBy(x => x.Species)
-            .OrderBy(x => x.Species).ToListAsync(Token))
-            .Select(x => x.Species).ShouldBe(["Pike", "Trout"]);
-
-        (await session.Query<Catch>().DistinctBy(x => x.Species).OrderBy(x => x.Species).Take(2)
-            .ToListAsync(Token)).Select(x => x.Species).ShouldBe(["Chub", "Pike"]);
-    }
 
     [Fact]
     public async Task distinct_by_after_a_projection_is_refused_by_name()

@@ -389,7 +389,9 @@ var advance = (await events.AdvanceHighWaterMarkToLatestAsync(database, null, pr
 ## Reaching the running daemon
 
 `AddAsyncDaemon()` registers a JasperFx `IProjectionCoordinator`, which is how application code gets
-at the daemons the host is running:
+at the daemons the host is running. <Badge type="tip" text="New in 2.3" /> Calling it twice for the same store, from
+two places in an application's setup, registers one coordinator and runs one daemon
+([fisher#790](https://github.com/JasperFx/fisher/issues/790)):
 
 ```cs
 var coordinator = services.GetRequiredService<IProjectionCoordinator>();

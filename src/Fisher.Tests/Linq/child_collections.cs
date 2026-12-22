@@ -139,27 +139,6 @@ public class child_collections : IAsyncLifetime
         return names;
     }
 
-    [Fact]
-    public async Task contains_on_a_scalar_collection_is_a_correlated_exists()
-    {
-        SqlFor(x => x.Tags.Contains("urgent")).ShouldBe(
-            "exists (select 1 from json_each(data, '$.tags') as each_1 "
-            + "where each_1.key is not null and each_1.value = @p0)");
-
-        (await NamesMatchingAsync(x => x.Tags.Contains("urgent"))).ShouldBe(["Endurance"]);
-    }
-
-    /// <summary>
-    ///     An array member reaches the static <c>Enumerable.Contains</c> form rather than the
-    ///     instance one, and translates the same way.
-    /// </summary>
-    [Fact]
-    public async Task contains_on_an_int_array()
-    {
-        (await NamesMatchingAsync(x => x.Depths.Contains(250))).ShouldBe(["Endurance"]);
-        (await NamesMatchingAsync(x => x.Depths.Contains(99))).ShouldBeEmpty();
-    }
-
     /// <summary>
     ///     Guid elements go through the element member's conversion, matching the lowercase canonical
     ///     text System.Text.Json wrote — the same trap every other Guid comparison has to dodge.
@@ -218,113 +197,6 @@ public class child_collections : IAsyncLifetime
     public async Task contains_null_matches_a_null_element_but_not_a_null_collection()
     {
         (await NamesMatchingAsync(x => x.Tags.Contains(null!))).ShouldBe(["Beagle"]);
-    }
-
-    [Fact]
-    public async Task bare_any_asks_whether_the_collection_holds_anything()
-    {
-        SqlFor(x => x.Tags.Any()).ShouldBe(
-            "exists (select 1 from json_each(data, '$.tags') as each_1 where each_1.key is not null)");
-
-        // Fram's null Tags and empty Depths are both "nothing there".
-        (await NamesMatchingAsync(x => x.Tags.Any())).ShouldBe(["Beagle", "Endurance"]);
-        (await NamesMatchingAsync(x => x.Depths.Any())).ShouldBe(["Beagle", "Endurance"]);
-        (await NamesMatchingAsync(x => !x.Tags.Any())).ShouldBe(["Fram"]);
-    }
-
-    [Fact]
-    public async Task count_comparisons_use_a_count_subquery()
-    {
-        SqlFor(x => x.Tags.Count() > 1).ShouldBe(
-            "(select count(*) from json_each(data, '$.tags') as each_1 "
-            + "where each_1.key is not null) > @p0");
-
-        (await NamesMatchingAsync(x => x.Tags.Count() > 1)).ShouldBe(["Beagle", "Endurance"]);
-        (await NamesMatchingAsync(x => x.Tags.Count() == 2)).ShouldBe(["Beagle", "Endurance"]);
-    }
-
-    [Fact]
-    public async Task a_reversed_count_comparison_reverses_the_operator()
-    {
-        (await NamesMatchingAsync(x => 1 < x.Tags.Count())).ShouldBe(["Beagle", "Endurance"]);
-    }
-
-    /// <summary>
-    ///     The <c>List.Count</c> property and an array's <c>Length</c> are the same question asked
-    ///     without the method call, and translate identically. String <c>Length</c> keeps its own
-    ///     <c>length()</c> translation.
-    /// </summary>
-    [Fact]
-    public async Task the_count_property_and_array_length_translate_like_count()
-    {
-        (await NamesMatchingAsync(x => x.Tags.Count > 1)).ShouldBe(["Beagle", "Endurance"]);
-        (await NamesMatchingAsync(x => x.Depths.Length == 2)).ShouldBe(["Endurance"]);
-
-        SqlFor(x => x.Name.Length == 5).ShouldBe("length(json_extract(data, '$.name')) = @p0");
-    }
-
-    /// <summary>
-    ///     An absent member and one stored as JSON null both count as zero — the same honest reading
-    ///     <c>IsEmpty()</c> documents — where in-memory LINQ over a null collection would throw. The
-    ///     phantom <c>json_each</c> row must not make a null collection count 1.
-    /// </summary>
-    [Fact]
-    public async Task a_null_or_empty_collection_counts_as_zero()
-    {
-        (await NamesMatchingAsync(x => x.Tags.Count() == 0)).ShouldBe(["Fram"]);
-        (await NamesMatchingAsync(x => x.Depths.Count() == 0)).ShouldBe(["Fram"]);
-    }
-
-    [Fact]
-    public async Task count_with_a_predicate_counts_matching_elements_only()
-    {
-        (await NamesMatchingAsync(x => x.Stops.Count(s => s.Resupplied) == 1)).ShouldBe(["Endurance"]);
-        (await NamesMatchingAsync(x => x.Stops.Count(s => s.Resupplied) == 2)).ShouldBe(["Beagle"]);
-        (await NamesMatchingAsync(x => x.Stops.Count(s => s.Days < 5) == 2)).ShouldBe(["Endurance"]);
-    }
-
-    [Fact]
-    public async Task any_with_a_child_predicate_extracts_from_the_element()
-    {
-        SqlFor(x => x.Stops.Any(s => s.Port == "Oslo")).ShouldBe(
-            "exists (select 1 from json_each(data, '$.stops') as each_1 "
-            + "where each_1.key is not null and json_extract(each_1.value, '$.port') = @p0)");
-
-        (await NamesMatchingAsync(x => x.Stops.Any(s => s.Port == "Oslo"))).ShouldBe(["Endurance"]);
-        (await NamesMatchingAsync(x => x.Stops.Any(s => s.Days > 5))).ShouldBe(["Beagle"]);
-        (await NamesMatchingAsync(x => x.Stops.Any(s => s.Resupplied))).ShouldBe(["Beagle", "Endurance"]);
-        (await NamesMatchingAsync(x => x.Stops.Any(s => s.Port == "Oslo" && s.Days == 3)))
-            .ShouldBe(["Endurance"]);
-    }
-
-    /// <summary>
-    ///     A collection predicate inside a collection predicate gets a fresh <c>json_each</c> alias
-    ///     one depth down, so the two do not collide.
-    /// </summary>
-    [Fact]
-    public async Task a_nested_collection_predicate_aliases_one_depth_deeper()
-    {
-        SqlFor(x => x.Stops.Any(s => s.Cargo.Contains("fuel"))).ShouldBe(
-            "exists (select 1 from json_each(data, '$.stops') as each_1 "
-            + "where each_1.key is not null and "
-            + "exists (select 1 from json_each(each_1.value, '$.cargo') as each_2 "
-            + "where each_2.key is not null and each_2.value = @p0))");
-
-        (await NamesMatchingAsync(x => x.Stops.Any(s => s.Cargo.Contains("fuel"))))
-            .ShouldBe(["Beagle", "Endurance"]);
-        (await NamesMatchingAsync(x => x.Stops.Any(s => s.Cargo.Contains("specimens"))))
-            .ShouldBe(["Beagle"]);
-    }
-
-    /// <summary>
-    ///     <c>All</c> is vacuously true over an empty, absent or null collection — the same answer
-    ///     <c>Enumerable.All</c> gives an empty sequence — which is why Fram appears in both results.
-    /// </summary>
-    [Fact]
-    public async Task all_is_a_negated_exists_and_vacuously_true_when_empty()
-    {
-        (await NamesMatchingAsync(x => x.Stops.All(s => s.Days < 5))).ShouldBe(["Endurance", "Fram"]);
-        (await NamesMatchingAsync(x => x.Stops.All(s => s.Resupplied))).ShouldBe(["Beagle", "Fram"]);
     }
 
     /// <summary>
@@ -389,41 +261,6 @@ public class child_collections : IAsyncLifetime
             () => SqlFor(x => x.CrewIds.Any(c => c.Variant > 3)));
 
         ex.Message.ShouldContain("no members to extract");
-    }
-
-    /// <summary>
-    ///     fisher#639: a predicate over the element of a collection of primitives compares
-    ///     <c>each_1.value</c> itself, as Marten translates it.
-    /// </summary>
-    [Fact]
-    public async Task a_bare_element_comparison_in_any()
-    {
-        SqlFor(x => x.Depths.Any(d => d > 100)).ShouldContain("each_1.value");
-
-        (await NamesMatchingAsync(x => x.Tags.Any(t => t == "urgent"))).ShouldBe(["Endurance"]);
-        (await NamesMatchingAsync(x => x.Tags.Any(t => t != "urgent"))).ShouldBe(["Beagle", "Endurance"]);
-        (await NamesMatchingAsync(x => x.Depths.Any(d => d > 100))).ShouldBe(["Endurance"]);
-        (await NamesMatchingAsync(x => x.Depths.Any(d => d < 6 || d == 250))).ShouldBe(["Beagle", "Endurance"]);
-        (await NamesMatchingAsync(x => x.Grades.Any(g => g == Grade.Pass))).ShouldBe(["Beagle"]);
-        (await NamesMatchingAsync(x => x.CrewIds.Any(c => c == _shackletonId))).ShouldBe(["Endurance"]);
-    }
-
-    [Fact]
-    public async Task a_bare_element_comparison_in_all()
-    {
-        (await NamesMatchingAsync(x => x.Depths.All(d => d > 6))).ShouldBe(["Endurance", "Fram"]);
-
-        // Beagle's null tag is not "urgent" in C#, so it passes.
-        (await NamesMatchingAsync(x => x.Tags.All(t => t != "urgent"))).ShouldBe(["Beagle", "Fram"]);
-    }
-
-    [Fact]
-    public async Task string_methods_and_length_on_the_element()
-    {
-        (await NamesMatchingAsync(x => x.Tags.Any(t => t.StartsWith("s")))).ShouldBe(["Beagle"]);
-        (await NamesMatchingAsync(x => x.Tags.Any(t => t.Contains("ol")))).ShouldBe(["Endurance"]);
-        (await NamesMatchingAsync(x => x.Tags.Any(t => t.Length == 4))).ShouldBe(["Endurance"]);
-        (await NamesMatchingAsync(x => x.Tags.Any(t => t.ToUpper() == "SURVEY"))).ShouldBe(["Beagle"]);
     }
 
     [Fact]

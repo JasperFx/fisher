@@ -57,38 +57,6 @@ public class join_ordering_by_a_sides_id : IAsyncLifetime
         _database.Dispose();
     }
 
-    [Fact]
-    public async Task order_by_outer_id_after_left_join()
-    {
-        await using var query = _store.QuerySession();
-
-        var rows = await query.Query<JoinOrderItem>()
-            .LeftJoin(query.Query<JoinOrderItem>(), c => c.ParentId, p => (Guid?)p.Id,
-                (c, p) => new JoinOrderRow(c, p == null ? null : p.Code))
-            .OrderBy(r => r.Item.Id)
-            .ToListAsync(Token);
-
-        rows.Select(r => r.Item.Id).ShouldBe(_items.Select(x => x.Id).OrderBy(textOrder, StringComparer.Ordinal));
-    }
-
-    [Fact]
-    public async Task then_by_outer_id_descending_with_paging_after_left_join()
-    {
-        await using var query = _store.QuerySession();
-
-        var rows = await query.Query<JoinOrderItem>()
-            .LeftJoin(query.Query<JoinOrderItem>(), c => c.ParentId, p => (Guid?)p.Id,
-                (c, p) => new JoinOrderRow(c, p == null ? null : p.Code))
-            .OrderBy(r => r.Item.Code).ThenByDescending(r => r.Item.Id)
-            .Skip(1).Take(2)
-            .ToListAsync(Token);
-
-        var expected = _items.OrderBy(x => x.Code, StringComparer.Ordinal)
-            .ThenByDescending(x => textOrder(x.Id), StringComparer.Ordinal)
-            .Skip(1).Take(2).Select(x => x.Id);
-        rows.Select(r => r.Item.Id).ShouldBe(expected);
-    }
-
     /// <remarks>
     ///     An inner join here: Fisher runs a join's result selector over the materialized documents, so a left join's
     ///     selector has to guard the missing side, and a conditional is refused as an ordering key, by name.

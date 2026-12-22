@@ -134,21 +134,6 @@ public class compare_to_comparisons : IAsyncLifetime
     }
 
     [Fact]
-    public async Task the_other_primitives()
-    {
-        var date = new DateTime(2026, 1, 11, 0, 0, 0, DateTimeKind.Utc);
-        var stamp = new DateTimeOffset(2026, 1, 11, 0, 0, 0, TimeSpan.Zero);
-
-        await assertMatches(x => x.Long.CompareTo(7000L) >= 0);
-        await assertMatches(x => x.Double.CompareTo(15.0) < 0);
-        await assertMatches(x => x.Decimal.CompareTo(25.0m) > 0);
-        await assertMatches(x => x.Float.CompareTo(5.0f) < 0);
-        await assertMatches(x => x.Date.CompareTo(date) > 0);
-        await assertMatches(x => x.Stamp.CompareTo(stamp) <= 0);
-        await assertMatches(x => x.Day.CompareTo(new DateOnly(2026, 1, 8)) < 0);
-    }
-
-    [Fact]
     public async Task string_compare_to()
     {
         await assertMatches(x => x.Name.CompareTo("name-10") > 0);
@@ -251,25 +236,6 @@ public class compare_to_comparisons : IAsyncLifetime
         (await query.Query<KeysetDoc>().Where(x => x.Id.CompareTo(pivot) < 0).CountAsync(Token)).ShouldBe(3);
         (await query.Query<KeysetDoc>().Where(x => pivot.CompareTo(x.Id) < 0).CountAsync(Token)).ShouldBe(3);
         (await query.Query<KeysetDoc>().Where(x => x.Id.CompareTo(pivot) == 0).CountAsync(Token)).ShouldBe(1);
-    }
-
-    [Fact]
-    public async Task compare_to_against_anything_but_zero_is_refused()
-    {
-        var one = 1;
-
-        await Should.ThrowAsync<BadLinqExpressionException>(() => countAsync(x => x.Number.CompareTo(10) > 1));
-        await Should.ThrowAsync<BadLinqExpressionException>(() => countAsync(x => x.Number.CompareTo(10) == -1));
-        await Should.ThrowAsync<BadLinqExpressionException>(() => countAsync(x => one < x.Number.CompareTo(10)));
-
-        // Compared with another value of the row
-        await Should.ThrowAsync<BadLinqExpressionException>(() => countAsync(x => x.Number.CompareTo(10) > x.Long));
-    }
-
-    [Fact]
-    public async Task compare_to_used_as_a_value_is_refused()
-    {
-        await Should.ThrowAsync<BadLinqExpressionException>(() => countAsync(x => x.Number.CompareTo(10) + 1 > 0));
     }
 
     [Fact]

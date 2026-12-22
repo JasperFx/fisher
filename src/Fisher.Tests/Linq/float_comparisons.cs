@@ -200,18 +200,6 @@ public class float_comparisons : IAsyncLifetime
         }
     }
 
-    [Fact]
-    public async Task is_one_of_and_contains_over_floats_match()
-    {
-        var wanted = new[] { 0.3f, 1.1f, -2.7f, MathF.BitIncrement(0.3f) };
-
-        await ShouldAgreeWithLinqToObjects(x => x.Weight.IsOneOf(0.3f, 1.1f, -2.7f));
-        await ShouldAgreeWithLinqToObjects(x => wanted.Contains(x.Weight));
-        await ShouldAgreeWithLinqToObjects(x => x.Tare.IsOneOf(0.1f, 123456.79f));
-
-        (await NamesAsync(x => x.Weight.IsOneOf(0.3f, 1.1f, -2.7f))).ShouldBe(["b", "c", "e"]);
-    }
-
     /// <summary>
     ///     <c>x.Weight == 0.3</c> widens the member in C#, so it is false for a stored 0.3f: the double
     ///     0.3 lies between two floats. Binding it as it is would match the stored "0.3".

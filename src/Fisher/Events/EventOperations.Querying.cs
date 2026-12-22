@@ -299,9 +299,14 @@ public partial class EventOperations
     public async Task<IEvent<T>?> LoadAsync<T>(Guid id, CancellationToken token = default) where T : class
         => await LoadAsync(id, token).ConfigureAwait(false) as IEvent<T>;
 
-    private void BindStreamId(SqliteCommand command, object streamId)
+    /// <remarks>
+    ///     fisher#790 (StreamIdentityGuardCompliance): a null key binds as NULL, which matches no row. Left as a null
+    ///     value, Microsoft.Data.Sqlite refuses to bind it ("Value must be set").
+    /// </remarks>
+    private void BindStreamId(SqliteCommand command, object? streamId)
         => command.Parameters.Add(
-            new SqliteParameter("stream_id", SqliteStorageDialect<Guid>.ToDatabaseValue(streamId))
+            new SqliteParameter("stream_id",
+                streamId is null ? DBNull.Value : SqliteStorageDialect<Guid>.ToDatabaseValue(streamId))
             {
                 SqliteType = SqliteType.Text
             });

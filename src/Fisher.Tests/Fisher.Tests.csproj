@@ -43,6 +43,10 @@
              for suites Fisher cannot pass yet — a shared source file referencing
              ComplianceEventProjection is compiled whether or not it is enrolled. -->
         <PackageReference Include="JasperFx.Events.ComplianceTests" Condition="'$(ComplianceSourceDir)' == ''" />
+        <!-- fisher#790 / jasperfx#1475: the shared .NET integration suites. vector_projection_compliance runs here; the
+             package's ASP.NET Core and EF Core suites compile here too, and are enrolled in Fisher.AspNetCore.Tests and
+             Fisher.EntityFrameworkCore.Tests. -->
+        <PackageReference Include="JasperFx.Events.ComplianceTests.DotNet" />
         <!-- LOCAL DEV LOOP ONLY: -p:ComplianceSourceDir=/path/to/jasperfx/src/JasperFx.Events.ComplianceTests
              swaps the published suites for a working copy, so a new suite can be validated against
              Fisher before the JasperFx release. Same switch as Marten and Polecat. -->

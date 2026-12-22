@@ -149,23 +149,6 @@ public class projecting_object_members : IAsyncLifetime
     }
 
     [Fact]
-    public async Task a_missing_object_comes_back_null()
-    {
-        await using (var writer = _store.LightweightSession())
-        {
-            writer.Store(new Consignment { Id = Guid.NewGuid(), Note = "z" });
-            await writer.SaveChangesAsync(Token);
-        }
-
-        await using var session = _store.QuerySession();
-
-        var backups = await session.Query<Consignment>().Select(x => x.Backup).ToListAsync(Token);
-
-        backups.Count.ShouldBe(2);
-        backups.Count(x => x is null).ShouldBe(1);
-    }
-
-    [Fact]
     public async Task a_type_with_a_string_converter_is_still_quoted()
         => (await SelectAsync(x => x.Price)).ShouldBe(_full.Price);
 

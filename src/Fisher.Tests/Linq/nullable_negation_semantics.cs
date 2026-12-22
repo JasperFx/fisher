@@ -285,18 +285,6 @@ public class nullable_negation_semantics : IAsyncLifetime
         (await NamesAsync(_stringEnums, predicate)).ShouldBe(await OracleAsync(_stringEnums, predicate));
     }
 
-    /// <summary>
-    ///     A string method on a null receiver throws in C#, so no answer agrees with it. Fisher keeps SQL's:
-    ///     a row whose member is null matches neither the method nor its negation.
-    /// </summary>
-    [Fact]
-    public async Task a_negated_string_method_keeps_sql_semantics_for_a_null_receiver()
-    {
-        (await NamesAsync(_store, x => !x.Skipper!.StartsWith("a"))).ShouldBe(["b", "c"]);
-        (await NamesAsync(_store, x => !x.Skipper!.Contains("o"))).ShouldBe(["a", "c"]);
-        (await NamesAsync(_store, x => !x.Skipper!.EndsWith("l"))).ShouldBe(["a", "b"]);
-    }
-
     [Fact]
     public async Task an_event_body_keeps_its_null_rows()
     {

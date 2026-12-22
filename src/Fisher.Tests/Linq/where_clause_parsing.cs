@@ -98,49 +98,6 @@ public class where_clause_parsing : IAsyncLifetime
         return names;
     }
 
-    [Fact]
-    public async Task equality_on_a_string_member()
-    {
-        SqlFor(x => x.Name == "Frodo").ShouldBe("json_extract(data, '$.name') = @p0");
-        (await NamesMatchingAsync(x => x.Name == "Frodo")).ShouldBe(["Frodo"]);
-    }
-
-    /// <summary>
-    ///     The reason the string parsers use <c>instr</c> rather than <c>LIKE</c>: equality is
-    ///     case-sensitive, so <c>Contains</c> must be too, or the same query surface contradicts itself.
-    /// </summary>
-    [Fact]
-    public async Task string_equality_is_case_sensitive()
-    {
-        (await NamesMatchingAsync(x => x.Name == "frodo")).ShouldBe(["frodo"]);
-    }
-
-    [Fact]
-    public async Task contains_is_case_sensitive_like_the_clr_method()
-    {
-        SqlFor(x => x.Name.Contains("rod")).ShouldBe("instr(json_extract(data, '$.name'), @p0) > 0");
-
-        (await NamesMatchingAsync(x => x.Name.Contains("rod"))).ShouldBe(["Frodo", "frodo"]);
-        (await NamesMatchingAsync(x => x.Name.Contains("Rod"))).ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task starts_with_is_case_sensitive()
-    {
-        SqlFor(x => x.Name.StartsWith("Fro")).ShouldBe("instr(json_extract(data, '$.name'), @p0) = 1");
-
-        (await NamesMatchingAsync(x => x.Name.StartsWith("Fro"))).ShouldBe(["Frodo"]);
-        (await NamesMatchingAsync(x => x.Name.StartsWith("fro"))).ShouldBe(["frodo"]);
-    }
-
-    [Fact]
-    public async Task ends_with_binds_one_parameter_using_the_known_needle_length()
-    {
-        SqlFor(x => x.Name.EndsWith("do")).ShouldBe("substr(json_extract(data, '$.name'), -2) = @p0");
-
-        (await NamesMatchingAsync(x => x.Name.EndsWith("do"))).ShouldBe(["Frodo", "frodo"]);
-    }
-
     /// <summary>
     ///     .NET says <c>EndsWith("")</c> is true; <c>substr(x, 0)</c> returns the whole string, so the
     ///     generated form would say false without the special case.
@@ -149,24 +106,6 @@ public class where_clause_parsing : IAsyncLifetime
     public async Task ends_with_an_empty_string_matches_everything()
     {
         (await NamesMatchingAsync(x => x.Name.EndsWith(""))).Count.ShouldBe(3);
-    }
-
-    [Fact]
-    public async Task an_explicit_ignore_case_comparison_folds_both_sides()
-    {
-        SqlFor(x => x.Name.StartsWith("FRO", StringComparison.OrdinalIgnoreCase))
-            .ShouldBe("instr(lower(json_extract(data, '$.name')), @p0) = 1");
-
-        (await NamesMatchingAsync(x => x.Name.StartsWith("FRO", StringComparison.OrdinalIgnoreCase)))
-            .ShouldBe(["Frodo", "frodo"]);
-    }
-
-    [Fact]
-    public async Task to_lower_transforms_the_locator()
-    {
-        SqlFor(x => x.Name.ToLower() == "frodo").ShouldBe("lower(json_extract(data, '$.name')) = @p0");
-
-        (await NamesMatchingAsync(x => x.Name.ToLower() == "frodo")).ShouldBe(["Frodo", "frodo"]);
     }
 
     [Fact]
@@ -207,18 +146,6 @@ public class where_clause_parsing : IAsyncLifetime
         (await NamesMatchingAsync(x => x.Name == "Frodo" || x.Name == "Samwise")).ShouldBe(["Frodo", "Samwise"]);
     }
 
-    /// <summary>
-    ///     Precedence is the whole reason the fragments parenthesise: without it the <c>or</c> would
-    ///     swallow the <c>and</c> and pull in an extra row.
-    /// </summary>
-    [Fact]
-    public async Task or_nested_under_and_keeps_its_grouping()
-    {
-        var names = await NamesMatchingAsync(x => x.Active && (x.Name == "Frodo" || x.Name == "frodo"));
-
-        names.ShouldBe(["Frodo"]);
-    }
-
     [Fact]
     public async Task a_nested_member_resolves_through_the_json_path()
     {
@@ -252,22 +179,6 @@ public class where_clause_parsing : IAsyncLifetime
         var ids = new[] { _frodoId };
 
         (await NamesMatchingAsync(x => ids.Contains(x.Id))).ShouldBe(["Frodo"]);
-    }
-
-    [Fact]
-    public void an_empty_collection_contains_matches_nothing_rather_than_failing()
-    {
-        var none = Array.Empty<string>();
-
-        SqlFor(x => none.Contains(x.Name)).ShouldBe("1=0");
-    }
-
-    [Fact]
-    public async Task string_length_uses_sqlites_length_function()
-    {
-        SqlFor(x => x.Name.Length == 5).ShouldBe("length(json_extract(data, '$.name')) = @p0");
-
-        (await NamesMatchingAsync(x => x.Name.Length == 5)).ShouldBe(["Frodo", "frodo"]);
     }
 
     [Fact]

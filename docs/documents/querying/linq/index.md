@@ -155,6 +155,7 @@ part of a query in memory to make up for a shape it cannot translate: it throws,
 | `Distinct()` over whole documents | `BadLinqExpressionException` | `DistinctBy()`, or `Select()` first |
 | `DistinctBy()` after a `Select()` | `BadLinqExpressionException` | `Distinct()` |
 | A second `Select()` | `BadLinqExpressionException` | Combine them into one `Select()` |
+| <Badge type="tip" text="New in 2.3" /> `Where()`, or a `Count()`/`Any()`/`First()`/`Single()` predicate, after a `Select()` | `BadLinqExpressionException` | Filter before the `Select()`. Before 2.3 the predicate was read against the document, so a filter on a projected member answered wrongly ([fisher#790](https://github.com/JasperFx/fisher/issues/790)) |
 | `SumAsync()` and the other aggregates after a `Select()` | `BadLinqExpressionException` | Pass the member to the aggregate: `SumAsync(x => x.Total)` |
 | `LastAsync()` with no `OrderBy()` | `BadLinqExpressionException` | Order the query first |
 | `OrderBy()` on a member of an anonymous type or another shaped `Select()` | `BadLinqExpressionException` | Order before the `Select()` |

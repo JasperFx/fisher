@@ -31,7 +31,7 @@ namespace Fisher.Tests.Compliance;
 ///         <c>StoreOptions.DatabaseSchemaName</c>, where it folds into the table prefix.
 ///     </para>
 /// </remarks>
-public class FisherComplianceFixture : EventStoreComplianceFixture<IDocumentSession, IQuerySession>
+public partial class FisherComplianceFixture : EventStoreComplianceFixture<IDocumentSession, IQuerySession>
 {
     private TemporaryDatabase? _database;
     private DocumentStore? _store;
@@ -81,133 +81,143 @@ public class FisherComplianceFixture : EventStoreComplianceFixture<IDocumentSess
             }
         }
 
-        _store = DocumentStore.For(options =>
-        {
-            options.ConnectionString = _database.ConnectionString;
-            options.AutoCreateSchemaObjects = AutoCreate.All;
-            options.DatabaseSchemaName = (config.SchemaName ?? "compliance").ToLowerInvariant();
-
-            // jasperfx#810 — a store backed by more than one database. Fisher's is the cheapest
-            // database-per-tenant of the three stores, because a tenant is a FILE: provisioning one is
-            // a file plus a migration rather than a CREATE DATABASE, which is what makes the arms
-            // runnable here with no infrastructure at all.
-            //
-            // The store-level ConnectionString above stays set and is ignored under this tenancy —
-            // there is no store-level file. Leaving it assigned rather than conditionally skipping it
-            // keeps one construction path.
-            if (config.TenantDatabases.Count > 0)
-            {
-                options.MultiTenantedDatabases(databases =>
-                {
-                    foreach (var (tenantId, name) in config.TenantDatabases)
-                    {
-                        databases.AddTenant(tenantId, _tenantDatabases[name].ConnectionString);
-                    }
-                });
-            }
-
-            if (config.StreamIdentity.HasValue)
-            {
-                options.Events.StreamIdentity = config.StreamIdentity.Value;
-            }
-
-            // The suites turn each metadata column on through the config below and expect the rest
-            // off, which was Fisher 1's default. Fisher 2.0 turns all four on (fisher#621).
-            options.Events.EnableCorrelationId = false;
-            options.Events.EnableCausationId = false;
-            options.Events.EnableUserName = false;
-            options.Events.EnableHeaders = false;
-
-            if (config.EnableCorrelationTracking)
-            {
-                options.Events.EnableCorrelationId = true;
-                options.Events.EnableCausationId = true;
-            }
-
-            // Opt-in like correlation, and a schema decision the same way: user_name only exists on
-            // fi_events when this was on when the schema was built (jasperfx#737 — the event query
-            // suite filters on the column).
-            if (config.EnableUserNameTracking)
-            {
-                options.Events.EnableUserName = true;
-            }
-
-            if (config.EnableHeaders)
-            {
-                options.Events.EnableHeaders = true;
-            }
-
-            // marten#5887: the DCB append condition facts race saves against each other. Fisher
-            // serializes writers rather than deadlocking, but a retry that commits hides any failure
-            // just as well, so the facts that ask for no retries get none.
-            if (config.DisableWriteRetries)
-            {
-                options.ConfigurePolly(_ => { });
-            }
-
-            // Conjoined event tenancy is a schema decision, not a runtime one — StreamsTable and
-            // EventsTable read TenancyStyle when they build their columns and their primary key — so
-            // it has to be set before ApplyAllConfiguredChangesToDatabaseAsync below.
-            if (config.ConjoinedEventTenancy)
-            {
-                options.Events.TenancyStyle = JasperFx.MultiTenancy.TenancyStyle.Conjoined;
-
-                // jasperfx#898 / marten#5343: conjoined EVENTS are not enough once the configuration
-                // also registers a snapshot. A snapshot document keyed on the stream id alone holds one
-                // row for a stream id that two tenants both wrote, so the second tenant's projection
-                // OVERWRITES the first tenant's snapshot -- no error appending, no error reading, and
-                // both tenants then read a document describing the other one's stream. Marten refuses
-                // to build such a store ("Tenancy storage style mismatch"); Fisher has no such guard
-                // yet (fisher#335, which predicted this fact would be the one to go red and asks
-                // whether the answer is a refusal or auto-marking the snapshot document), so until it
-                // decides, this line is what a Fisher application configuring conjoined events has to
-                // write for itself — Marten's fixture writes the same one, for the same reason
-                // (marten#5343).
-                //
-                // Every conjoined suite before 2.75.0 registered no projection, which is why the
-                // pairing had never arisen: inline_and_async_snapshots_of_a_shared_stream_id_stay_isolated_per_tenant
-                // is the fact that needs it, and it fails on the INLINE read without this.
-                options.Policies.AllDocumentsAreMultiTenanted();
-            }
-
-            if (config.MaxConcurrentRebuildsPerDatabase.HasValue)
-            {
-                options.DaemonSettings.MaxConcurrentRebuildsPerDatabase =
-                    config.MaxConcurrentRebuildsPerDatabase.Value;
-            }
-
-            // The suite describes this as "folded into the connection string by the fixture", which is
-            // what Marten and Polecat do with Npgsql's / SqlClient's Max Pool Size keyword.
-            // Microsoft.Data.Sqlite has no such keyword, so Fisher carries the ceiling as a store
-            // option — see StoreOptions.MaxPoolSize.
-            if (config.MaxPoolSize.HasValue)
-            {
-                options.MaxPoolSize = config.MaxPoolSize.Value;
-            }
-
-            // jasperfx#893. The EVENT-store twin of DocumentComplianceConfig.CommitListeners, which the
-            // document fixture has replayed since jasperfx#679 — the slot had to be duplicated upstream
-            // because a listener is registered when the store is BUILT and an event-store fixture had no
-            // way to install one. Adapted onto Fisher's own listener type and added to the same
-            // Listeners collection every other listener uses, so this is the shipped registration route
-            // rather than a test-only one.
-            //
-            // ⚠️ Not optional, and it does not degrade into a skip. A listener that was never registered
-            // never fires, which is indistinguishable from a store that reports nothing — so
-            // creating_and_deleting_within_one_batch_reports_no_deletion would pass VACUOUSLY on the very
-            // bug it exists to catch. Its control assertion (the commit was reported at all) is what
-            // turns that into the failure it should be, and that is the assertion that fails without
-            // this loop.
-            foreach (var listener in config.CommitListeners)
-            {
-                options.Listeners.Add(listener.AsSessionListener());
-            }
-
-            config.ApplyTo(new FisherComplianceRegistrar(options));
-        });
+        _store = DocumentStore.For(options => ConfigureStore(options, config, _database.ConnectionString));
 
         // Fisher applies schema changes explicitly, as Polecat does, rather than lazily on first use.
         await Store.ApplyAllConfiguredChangesToDatabaseAsync(Cancellation).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    ///     The store options for <paramref name="config" /> over <paramref name="connectionString" />, factored out of
+    ///     <see cref="BuildStoreAsync" /> so a second store over the same file (jasperfx#1469's
+    ///     <see cref="OpenSessionThatGivesUpOnLocksQuickly" />) is configured exactly like the first.
+    /// </summary>
+    private void ConfigureStore(StoreOptions options, ComplianceStoreConfig config, string connectionString)
+    {
+        options.ConnectionString = connectionString;
+        options.AutoCreateSchemaObjects = AutoCreate.All;
+        options.DatabaseSchemaName = (config.SchemaName ?? "compliance").ToLowerInvariant();
+
+        // jasperfx#810 — a store backed by more than one database. Fisher's is the cheapest
+        // database-per-tenant of the three stores, because a tenant is a FILE: provisioning one is
+        // a file plus a migration rather than a CREATE DATABASE, which is what makes the arms
+        // runnable here with no infrastructure at all.
+        //
+        // The store-level ConnectionString above stays set and is ignored under this tenancy —
+        // there is no store-level file. Leaving it assigned rather than conditionally skipping it
+        // keeps one construction path.
+        if (config.TenantDatabases.Count > 0)
+        {
+            options.MultiTenantedDatabases(databases =>
+            {
+                foreach (var (tenantId, name) in config.TenantDatabases)
+                {
+                    databases.AddTenant(tenantId, _tenantDatabases[name].ConnectionString);
+                }
+            });
+        }
+
+        if (config.StreamIdentity.HasValue)
+        {
+            options.Events.StreamIdentity = config.StreamIdentity.Value;
+        }
+
+        // The suites turn each metadata column on through the config below and expect the rest
+        // off, which was Fisher 1's default. Fisher 2.0 turns all four on (fisher#621).
+        options.Events.EnableCorrelationId = false;
+        options.Events.EnableCausationId = false;
+        options.Events.EnableUserName = false;
+        options.Events.EnableHeaders = false;
+
+        if (config.EnableCorrelationTracking)
+        {
+            options.Events.EnableCorrelationId = true;
+            options.Events.EnableCausationId = true;
+        }
+
+        // Opt-in like correlation, and a schema decision the same way: user_name only exists on
+        // fi_events when this was on when the schema was built (jasperfx#737 — the event query
+        // suite filters on the column).
+        if (config.EnableUserNameTracking)
+        {
+            options.Events.EnableUserName = true;
+        }
+
+        if (config.EnableHeaders)
+        {
+            options.Events.EnableHeaders = true;
+        }
+
+        // marten#5887: the DCB append condition facts race saves against each other. Fisher
+        // serializes writers rather than deadlocking, but a retry that commits hides any failure
+        // just as well, so the facts that ask for no retries get none.
+        if (config.DisableWriteRetries)
+        {
+            options.ConfigurePolly(_ => { });
+        }
+
+        // Conjoined event tenancy is a schema decision, not a runtime one — StreamsTable and
+        // EventsTable read TenancyStyle when they build their columns and their primary key — so
+        // it has to be set before ApplyAllConfiguredChangesToDatabaseAsync below.
+        if (config.ConjoinedEventTenancy)
+        {
+            options.Events.TenancyStyle = JasperFx.MultiTenancy.TenancyStyle.Conjoined;
+
+            // jasperfx#898 / marten#5343: conjoined EVENTS are not enough once the configuration
+            // also registers a snapshot. A snapshot document keyed on the stream id alone holds one
+            // row for a stream id that two tenants both wrote, so the second tenant's projection
+            // OVERWRITES the first tenant's snapshot -- no error appending, no error reading, and
+            // both tenants then read a document describing the other one's stream. Marten refuses
+            // to build such a store ("Tenancy storage style mismatch"); Fisher has no such guard
+            // yet (fisher#335, which predicted this fact would be the one to go red and asks
+            // whether the answer is a refusal or auto-marking the snapshot document), so until it
+            // decides, this line is what a Fisher application configuring conjoined events has to
+            // write for itself — Marten's fixture writes the same one, for the same reason
+            // (marten#5343).
+            //
+            // Every conjoined suite before 2.75.0 registered no projection, which is why the
+            // pairing had never arisen: inline_and_async_snapshots_of_a_shared_stream_id_stay_isolated_per_tenant
+            // is the fact that needs it, and it fails on the INLINE read without this.
+            options.Policies.AllDocumentsAreMultiTenanted();
+        }
+
+        if (config.MaxConcurrentRebuildsPerDatabase.HasValue)
+        {
+            options.DaemonSettings.MaxConcurrentRebuildsPerDatabase =
+                config.MaxConcurrentRebuildsPerDatabase.Value;
+        }
+
+        // The suite describes this as "folded into the connection string by the fixture", which is
+        // what Marten and Polecat do with Npgsql's / SqlClient's Max Pool Size keyword.
+        // Microsoft.Data.Sqlite has no such keyword, so Fisher carries the ceiling as a store
+        // option — see StoreOptions.MaxPoolSize.
+        if (config.MaxPoolSize.HasValue)
+        {
+            options.MaxPoolSize = config.MaxPoolSize.Value;
+        }
+
+        // jasperfx#893. The EVENT-store twin of DocumentComplianceConfig.CommitListeners, which the
+        // document fixture has replayed since jasperfx#679 — the slot had to be duplicated upstream
+        // because a listener is registered when the store is BUILT and an event-store fixture had no
+        // way to install one. Adapted onto Fisher's own listener type and added to the same
+        // Listeners collection every other listener uses, so this is the shipped registration route
+        // rather than a test-only one.
+        //
+        // ⚠️ Not optional, and it does not degrade into a skip. A listener that was never registered
+        // never fires, which is indistinguishable from a store that reports nothing — so
+        // creating_and_deleting_within_one_batch_reports_no_deletion would pass VACUOUSLY on the very
+        // bug it exists to catch. Its control assertion (the commit was reported at all) is what
+        // turns that into the failure it should be, and that is the assertion that fails without
+        // this loop.
+        foreach (var listener in config.CommitListeners)
+        {
+            options.Listeners.Add(listener.AsSessionListener());
+        }
+
+        config.ApplyTo(new FisherComplianceRegistrar(options));
+
+        // fisher#790: the JasperFx 3.35/3.36 store configuration (FisherComplianceFixture.Jfx335.cs)
+        ApplyJfx335Options(options, config);
     }
 
     public override IDocumentSession OpenSession() => Store.LightweightSession();
@@ -229,6 +239,9 @@ public class FisherComplianceFixture : EventStoreComplianceFixture<IDocumentSess
     public override IComplianceBatch CreateBatch(IQuerySession session)
         => new FisherComplianceBatch(session.CreateBatchQuery());
 
+    /// <summary>jasperfx#1466: <see cref="FisherComplianceBatch" /> implements the batched aggregate fetches.</summary>
+    public override bool SupportsBatchedAggregateFetching => true;
+
     private sealed class FisherComplianceBatch : IComplianceBatch
     {
         private readonly Fisher.Batching.IBatchedQuery _batch;
@@ -239,6 +252,34 @@ public class FisherComplianceFixture : EventStoreComplianceFixture<IDocumentSess
 
         public Task<IEventBoundary<T>> FetchForWritingByTags<T>(EventTagQuery query) where T : class
             => _batch.FetchForWritingByTags<T>(query);
+
+        // jasperfx#1466 (fisher#789): the batched rows of the fetch matrix
+        public Task<IEventStream<T>> FetchForWriting<T>(Guid id) where T : class
+            => _batch.Events.FetchForWriting<T>(id);
+
+        public Task<IEventStream<T>> FetchForWriting<T>(Guid id, long expectedVersion) where T : class
+            => _batch.Events.FetchForWriting<T>(id, expectedVersion);
+
+        public Task<IEventStream<T>> FetchForExclusiveWriting<T>(Guid id) where T : class
+            => _batch.Events.FetchForExclusiveWriting<T>(id);
+
+        public Task<T?> FetchLatest<T>(Guid id) where T : class => _batch.Events.FetchLatest<T>(id);
+
+        public Task<IEventStream<T>> FetchForWriting<T>(string key) where T : class
+            => _batch.Events.FetchForWriting<T>(key);
+
+        public Task<IEventStream<T>> FetchForWriting<T>(string key, long expectedVersion) where T : class
+            => _batch.Events.FetchForWriting<T>(key, expectedVersion);
+
+        public Task<IEventStream<T>> FetchForExclusiveWriting<T>(string key) where T : class
+            => _batch.Events.FetchForExclusiveWriting<T>(key);
+
+        public Task<T?> FetchLatest<T>(string key) where T : class => _batch.Events.FetchLatest<T>(key);
+
+        // jasperfx#1472: the batched tag reads
+        public Task<IReadOnlyList<IEvent>> QueryByTags(EventTagQuery query) => _batch.QueryByTags(query);
+
+        public Task<T?> AggregateByTags<T>(EventTagQuery query) where T : class => _batch.AggregateByTags<T>(query);
 
         public Task Execute(CancellationToken token = default) => _batch.Execute(token);
     }
@@ -985,9 +1026,20 @@ public class FisherComplianceFixture : EventStoreComplianceFixture<IDocumentSess
     ///         over one file is precisely what the same-instance fact next door is guarding against.
     ///     </para>
     /// </remarks>
-    protected override async Task<IComplianceCoordinatorHost<IDocumentSession>> StartCoordinatorHostAsync(
+    protected override Task<IComplianceCoordinatorHost<IDocumentSession>> StartCoordinatorHostAsync(
         ComplianceStoreConfig config, bool includeAncillaryStore)
+        => StartCoordinatorHostAsync(config,
+            new ComplianceCoordinatorHostOptions { IncludeAncillaryStore = includeAncillaryStore });
+
+    /// <summary>
+    ///     jasperfx#1493: the same host, with the daemon mode, the repeated registration and the fast coordinator loop
+    ///     <paramref name="hostOptions" /> asks for. See <see cref="SupportsCoordinatorHostDaemonModes" /> and its
+    ///     neighbours in FisherComplianceFixture.Jfx335.cs for what Fisher honours.
+    /// </summary>
+    protected override async Task<IComplianceCoordinatorHost<IDocumentSession>> StartCoordinatorHostAsync(
+        ComplianceStoreConfig config, ComplianceCoordinatorHostOptions hostOptions)
     {
+        var includeAncillaryStore = hostOptions.IncludeAncillaryStore;
         var schemaName = (config.SchemaName ?? "compliance").ToLowerInvariant();
         var connectionString = _database!.ConnectionString;
 
@@ -998,28 +1050,40 @@ public class FisherComplianceFixture : EventStoreComplianceFixture<IDocumentSess
         var builder = Host.CreateDefaultBuilder()
             .ConfigureServices(services =>
             {
-                services.AddFisher(options =>
+                var primary = services.AddFisher(options =>
                     {
                         options.ConnectionString = connectionString;
                         options.AutoCreateSchemaObjects = AutoCreate.All;
                         options.DatabaseSchemaName = schemaName;
 
                         config.ApplyTo(new FisherComplianceRegistrar(options));
+                        ApplyHostedDaemonTimings(options.Projections, hostOptions);
                     })
                     .ApplyAllDatabaseChangesOnStartup()
-                    .AddAsyncDaemon();
+                    .AddAsyncDaemon(hostOptions.Mode);
+
+                if (hostOptions.RegisterDaemonTwice)
+                {
+                    primary.AddAsyncDaemon(hostOptions.Mode);
+                }
 
                 if (ancillaryDatabase is not null)
                 {
-                    services.AddFisherStore<IComplianceAncillaryStore>(options =>
+                    var ancillary = services.AddFisherStore<IComplianceAncillaryStore>(options =>
                         {
                             options.ConnectionString = ancillaryDatabase.ConnectionString;
                             options.AutoCreateSchemaObjects = AutoCreate.All;
 
                             config.ApplyTo(new FisherComplianceRegistrar(options));
+                            ApplyHostedDaemonTimings(options.Projections, hostOptions);
                         })
                         .ApplyAllDatabaseChangesOnStartup()
-                        .AddAsyncDaemon();
+                        .AddAsyncDaemon(hostOptions.Mode);
+
+                    if (hostOptions.RegisterDaemonTwice)
+                    {
+                        ancillary.AddAsyncDaemon(hostOptions.Mode);
+                    }
                 }
             });
 
@@ -1046,6 +1110,10 @@ public class FisherComplianceFixture : EventStoreComplianceFixture<IDocumentSess
 
         public IDocumentSession OpenSession()
             => _host.Services.GetRequiredService<IDocumentStore>().LightweightSession();
+
+        /// <summary>jasperfx#1493: a session on the hosted ancillary store.</summary>
+        public IDocumentSession OpenAncillarySession()
+            => _host.Services.GetRequiredService<IComplianceAncillaryStore>().LightweightSession();
 
         /// <summary>
         ///     The hosted store as <see cref="IEventStore" /> — jasperfx#818's seam member, and the one
@@ -1091,6 +1159,8 @@ public class FisherComplianceFixture : EventStoreComplianceFixture<IDocumentSess
 
     private async Task DisposeStoreAsync()
     {
+        await DisposeImpatientStoreAsync().ConfigureAwait(false);
+
         if (_daemon is not null)
         {
             // Stopped before the store, because the daemon's shards hold sessions against the database
@@ -1146,6 +1216,11 @@ public class FisherComplianceFixture : EventStoreComplianceFixture<IDocumentSess
 
         public ITagTypeRegistration RegisterTagType<TTag>(string tableSuffix) where TTag : notnull
             => _options.Events.RegisterTagType<TTag>(tableSuffix);
+
+        /// <summary>jasperfx#1472: the explicit, trim and AOT safe registration.</summary>
+        public ITagTypeRegistration RegisterTagType<TTag, TInner>(Func<TTag, TInner> unwrapper, string tableSuffix)
+            where TTag : notnull where TInner : notnull
+            => _options.Events.RegisterTagType(unwrapper, tableSuffix);
 
         /// <summary>
         ///     fisher#716 / jasperfx#1343 — through Fisher's public <c>opts.Events.TagWith</c>, which forwards to
@@ -1331,6 +1406,12 @@ public class FisherComplianceFixture : EventStoreComplianceFixture<IDocumentSess
                 foreach (var eventType in subscription.IncludedEventTypes)
                 {
                     options.IncludeType(eventType);
+                }
+
+                // jasperfx#1493: the start position lives on the wrapper's options, so it is replayed too
+                if (subscription.StartsFromPresent)
+                {
+                    options.Options.SubscribeFromPresent();
                 }
             });
 

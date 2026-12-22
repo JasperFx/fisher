@@ -54,56 +54,6 @@ public class grouping_queries : IAsyncLifetime
 
     // ---- the shapes ----
 
-    [Fact]
-    public async Task group_and_count()
-    {
-        await using var session = Session();
-
-        var rows = await session.Query<Catch>()
-            .GroupBy(x => x.Species)
-            .OrderBy(g => g.Key)
-            .Select(g => new { Species = g.Key, Count = g.Count() })
-            .ToListAsync(Token);
-
-        rows.Select(x => x.Species).ShouldBe(["Chub", "Pike", "Trout"]);
-        rows.Select(x => x.Count).ShouldBe([1, 2, 3]);
-    }
-
-    [Fact]
-    public async Task the_key_alone()
-    {
-        await using var session = Session();
-
-        (await session.Query<Catch>().GroupBy(x => x.Species).OrderBy(g => g.Key)
-            .Select(g => g.Key).ToListAsync(Token)).ShouldBe(["Chub", "Pike", "Trout"]);
-    }
-
-    [Fact]
-    public async Task every_aggregate_over_a_group()
-    {
-        await using var session = Session();
-
-        var rows = await session.Query<Catch>()
-            .GroupBy(x => x.Species)
-            .Select(g => new
-            {
-                g.Key,
-                Total = g.Sum(x => x.Weight),
-                Heaviest = g.Max(x => x.Weight),
-                Lightest = g.Min(x => x.Weight),
-                Mean = g.Average(x => x.Weight),
-                Fees = g.Sum(x => x.Fee)
-            })
-            .ToListAsync(Token);
-
-        var trout = rows.Single(x => x.Key == "Trout");
-        trout.Total.ShouldBe(15);
-        trout.Heaviest.ShouldBe(7);
-        trout.Lightest.ShouldBe(3);
-        trout.Mean.ShouldBe(5.0);
-        trout.Fees.ShouldBe(45.00m);
-    }
-
     /// <summary>
     ///     A grouped projection goes through the same conversions everything else does, so a key that
     ///     is a timestamp comes back as one.
@@ -134,56 +84,6 @@ public class grouping_queries : IAsyncLifetime
     }
 
     // ---- composition ----
-
-    [Fact]
-    public async Task a_where_before_the_group_filters_rows()
-    {
-        await using var session = Session();
-
-        var rows = await session.Query<Catch>()
-            .Where(x => x.Weight > 2)
-            .GroupBy(x => x.Species)
-            .OrderBy(g => g.Key)
-            .Select(g => new { g.Key, Count = g.Count() })
-            .ToListAsync(Token);
-
-        // Chub's only catch weighs 2, so the group disappears entirely rather than counting 0.
-        rows.Select(x => x.Key).ShouldBe(["Pike", "Trout"]);
-    }
-
-    /// <summary>
-    ///     A <c>Where</c> after the <c>GroupBy</c> is a <c>HAVING</c>: it filters groups, not rows.
-    /// </summary>
-    [Fact]
-    public async Task a_where_after_the_group_becomes_having()
-    {
-        await using var session = Session();
-
-        (await session.Query<Catch>().GroupBy(x => x.Species)
-            .Where(g => g.Count() > 1)
-            .Select(g => g.Key).OrderBy(x => x).ToListAsync(Token))
-            .ShouldBe(["Pike", "Trout"]);
-
-        (await session.Query<Catch>().GroupBy(x => x.Species)
-            .Where(g => g.Sum(x => x.Weight) >= 15)
-            .Select(g => g.Key).OrderBy(x => x).ToListAsync(Token))
-            .ShouldBe(["Pike", "Trout"]);
-    }
-
-    [Fact]
-    public async Task having_composes_and_reverses()
-    {
-        await using var session = Session();
-
-        (await session.Query<Catch>().GroupBy(x => x.Species)
-            .Where(g => g.Count() > 1 && g.Max(x => x.Weight) > 10)
-            .Select(g => g.Key).ToListAsync(Token)).ShouldBe(["Pike"]);
-
-        // Reversed operands: `1 < g.Count()` is `count(*) > 1`.
-        (await session.Query<Catch>().GroupBy(x => x.Species)
-            .Where(g => 1 < g.Count())
-            .Select(g => g.Key).OrderBy(x => x).ToListAsync(Token)).ShouldBe(["Pike", "Trout"]);
-    }
 
     /// <summary>
     ///     Ordering a grouped query by an aggregate is the reason the feature is usually reached for.

@@ -317,8 +317,15 @@ internal sealed class PatchExpression<T> : IPatchExpression<T> where T : notnull
 
     public IPatchExpression<T> Rename(string oldName, Expression<Func<T, object>> expression)
     {
-        var from = PathOfStoredKey(oldName);
         var to = PathOf(expression);
+
+        // fisher#790 (PatchingCompliance.rename_deep_prop): the old name is a sibling of the target, under the same
+        // parent, as in Marten and Polecat. Renaming x => x.Inner.AnotherString from "string" used to move the
+        // document's own top-level "string" into the inner object.
+        var target = MemberOf(expression);
+        var from = target.Expression is null or ParameterExpression
+            ? PathOfStoredKey(oldName)
+            : ChildPath(PathOf(Expression.Lambda(target.Expression, expression.Parameters)), oldName);
 
         _operation.Add((inner, _) =>
             $"json_remove(json_set({inner}, '{to}', json_extract({inner}, '{from}')), '{from}')");

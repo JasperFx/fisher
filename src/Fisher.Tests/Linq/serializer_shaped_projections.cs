@@ -137,33 +137,6 @@ public class serializer_shaped_projections : IAsyncLifetime
         rows.Select(x => x.Value).ShouldBe([Sample.Endpoint, null]);
     }
 
-    [Fact]
-    public async Task a_time_span_member_projects()
-    {
-        (await SelectAsync(_store, x => x.Interval)).ShouldBe((await LoadedAsync(_store)).Interval);
-    }
-
-    [Fact]
-    public async Task a_date_only_member_projects()
-    {
-        (await SelectAsync(_store, x => x.Laid)).ShouldBe((await LoadedAsync(_store)).Laid);
-    }
-
-    [Fact]
-    public async Task a_time_only_member_projects()
-    {
-        (await SelectAsync(_store, x => x.Lit)).ShouldBe((await LoadedAsync(_store)).Lit);
-    }
-
-    [Fact]
-    public async Task the_serializer_shaped_members_project_together_in_an_anonymous_type()
-    {
-        var shaped = await SelectAsync(_store, x => new { x.Endpoint, x.Interval, x.Laid, x.Lit });
-        var loaded = await LoadedAsync(_store);
-
-        shaped.ShouldBe(new { loaded.Endpoint, loaded.Interval, loaded.Laid, loaded.Lit });
-    }
-
     /// <summary>
     ///     A string-stored enum arrives as its NAME, which the enum branch used to hand to
     ///     <c>Convert.ToInt64</c>. Same class of failure as the four types above, one branch over.

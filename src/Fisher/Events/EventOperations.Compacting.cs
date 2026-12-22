@@ -34,6 +34,13 @@ public partial class EventOperations
     {
         AssertGuidIdentity();
 
+        // fisher#790 (StreamIdentityGuardCompliance): refused naming the caller's own argument, not the request built
+        // from it
+        if (streamId == Guid.Empty)
+        {
+            throw new ArgumentOutOfRangeException(nameof(streamId), "The empty Guid identifies no stream to compact.");
+        }
+
         var request = new StreamCompactingRequest<T>(streamId);
         configure?.Invoke(request);
 
@@ -45,6 +52,14 @@ public partial class EventOperations
         where T : class
     {
         AssertStringIdentity();
+
+        // fisher#790 (StreamIdentityGuardCompliance): refused naming the caller's own argument, not the request built
+        // from it
+        if (string.IsNullOrEmpty(streamKey))
+        {
+            throw new ArgumentOutOfRangeException(nameof(streamKey),
+                "An empty or null key identifies no stream to compact.");
+        }
 
         var request = new StreamCompactingRequest<T>(streamKey);
         configure?.Invoke(request);

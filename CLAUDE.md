@@ -6979,6 +6979,26 @@ machine-checked against a real run by `scripts/check_scoreboard.py`, which cover
 carry those numbers on purpose; a fourth copy is a fourth thing to rot. What follows here is the
 history and the mechanics.
 
+**Fisher 2.3 (fisher#790, JasperFx 3.35/3.36) enrolled the forty-three shared suites those releases moved up from
+the tests the three stores kept by hand** (the fetch matrix, the event, DCB, daemon, document and LINQ suites, and
+`JasperFx.Events.ComplianceTests.DotNet`'s streaming, EF Core and vector projection suites). The mechanics, which the
+next adoption should copy:
+
+- **Every enrolment stays in `fisher_event_store_compliance.cs`**, because `check_scoreboard.py` reads that one file
+  to join a TRX class to its upstream suite. The .NET integration suites are the exception by assembly: streaming
+  results in `Fisher.AspNetCore.Tests/Compliance`, the EF Core projections in `Fisher.EntityFrameworkCore.Tests/Compliance`.
+- **The new seams live in `FisherComplianceFixture.Jfx335.cs` and `FisherDocumentComplianceFixture.Jfx335.cs`**, and a
+  flag left false says why beside it.
+- **A fact that fails on a known Fisher gap is skipped by name** through `FisherComplianceKnownGaps` (the shape of
+  Marten's `MartenComplianceKnownGaps` and Polecat's `PolecatComplianceKnownGaps`), with the reason, rather than by
+  switching off a flag that also gates facts Fisher passes. Remove an entry when its issue is fixed.
+- **Fisher's own tests that a shared fact fully covers were deleted, and stay deleted** (Jeremy's rule). They were
+  matched through the suites' own "Fisher file.cs::method" provenance comments, and only where every covering fact
+  passes on Fisher; theories and documentation samples stayed.
+- **The daemon reads its timings from `StoreOptions.Projections`** (a `DaemonSettings`), not from
+  `StoreOptions.DaemonSettings`, which only carries `MaxConcurrentRebuildsPerDatabase`. The fixture hands the shared fast
+  timings (jasperfx#1478) to `Projections`; handed to the other one, the heartbeat facts wait on a ten-second beat.
+
 ### Wave 13 — the first suites to run anywhere (fisher#184)
 
 **2.64.0's eight new event suites had never been executed against a real event store.** The JasperFx

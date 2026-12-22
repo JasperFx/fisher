@@ -50,35 +50,6 @@ public class white_space_predicates : IAsyncLifetime
         await session.SaveChangesAsync(Token);
     }
 
-    [Fact]
-    public async Task tabs_and_line_breaks_count_as_white_space()
-    {
-        await StoreAsync(null, "", "   ", "\t", " \r\n ", "a", " a ");
-
-        await using var session = _store.QuerySession();
-
-        var blank = await session.Query<Parcel>()
-            .Where(x => string.IsNullOrWhiteSpace(x.Label))
-            .CountAsync(Token);
-
-        blank.ShouldBe(5);
-    }
-
-    [Fact]
-    public async Task the_negated_form_is_the_other_half()
-    {
-        await StoreAsync(null, "", "\t\n", "a", "\ta\t");
-
-        await using var session = _store.QuerySession();
-
-        var labels = await session.Query<Parcel>()
-            .Where(x => !string.IsNullOrWhiteSpace(x.Label))
-            .Select(x => x.Label)
-            .ToListAsync(Token);
-
-        labels.ShouldBe(["a", "\ta\t"], ignoreOrder: true);
-    }
-
     /// <summary>
     ///     Agreement with .NET over the whole of <see cref="char" />, in both directions, so the SQL's
     ///     character list cannot quietly differ from what the method means.

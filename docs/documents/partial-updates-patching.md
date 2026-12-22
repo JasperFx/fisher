@@ -76,6 +76,10 @@ too, so patch code reads the same against all three stores.
 .Duplicate(x => x.Source, x => x.CopyA, x => x.CopyB)  // copies the stored value
 ```
 
+<Badge type="tip" text="New in 2.3" /> `Rename(oldName, x => x.Inner.NewName)` renames the key `oldName` that sits beside
+the target, inside `Inner`, as Marten and Polecat do. Before 2.3 Fisher read `oldName` from the top of the document
+([fisher#790](https://github.com/JasperFx/fisher/issues/790)).
+
 ::: warning Moving from Fisher 1.x
 Fisher 1.x had its own `Fisher.Patching.IPatchExpression<T>`. Adopting the shared one changed three
 defaults, each to Marten's meaning:

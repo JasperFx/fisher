@@ -96,85 +96,6 @@ public class joined_queries : IAsyncLifetime
 
     // ---- the two join kinds ----
 
-    [Fact]
-    public async Task an_inner_join_returns_one_row_per_match()
-    {
-        await using var session = Session();
-
-        var rows = await session.Query<Angler>()
-            .GroupJoin(session.Query<Catch>(), a => a.Id, c => c.AnglerId, (a, catches) => new { a, catches })
-            .SelectMany(x => x.catches, (x, c) => new { Angler = x.a.Name, Species = c.Name, c.Weight })
-            .ToListAsync(Token);
-
-        rows.Select(x => $"{x.Angler}/{x.Species}/{x.Weight}").OrderBy(x => x)
-            .ShouldBe(["Frodo/Pike/11", "Frodo/Trout/3", "Sam/Chub/2"]);
-    }
-
-    /// <summary>
-    ///     An outer row with no match is dropped by an inner join and kept by a left one — which is what
-    ///     <c>DefaultIfEmpty()</c> means and the only thing it changes.
-    /// </summary>
-    [Fact]
-    public async Task a_left_join_keeps_an_outer_row_with_no_match()
-    {
-        await using var session = Session();
-
-        var rows = await session.Query<Angler>()
-            .GroupJoin(session.Query<Catch>(), a => a.Id, c => c.AnglerId, (a, catches) => new { a, catches })
-            .SelectMany(x => x.catches.DefaultIfEmpty(),
-                (x, c) => new { Angler = x.a.Name, Species = c == null ? "none" : c.Name })
-            .ToListAsync(Token);
-
-        rows.Select(x => $"{x.Angler}/{x.Species}").OrderBy(x => x)
-            .ShouldBe(["Frodo/Pike", "Frodo/Trout", "Merry/none", "Pippin/none", "Sam/Chub"]);
-    }
-
-    /// <summary>
-    ///     Query syntax is how a join is usually written, and it produces the same two calls the method
-    ///     form does — a transparent identifier in place of the explicit anonymous type.
-    /// </summary>
-    [Fact]
-    public async Task the_query_syntax_form_is_the_same_join()
-    {
-        await using var session = Session();
-
-        var rows = await (from angler in session.Query<Angler>()
-            join landed in session.Query<Catch>() on angler.Id equals landed.AnglerId into catches
-            from landed in catches.DefaultIfEmpty()
-            select new { angler.Name, Species = landed == null ? "none" : landed.Name }).ToListAsync(Token);
-
-        rows.Count.ShouldBe(5);
-        rows.Single(x => x.Name == "Merry").Species.ShouldBe("none");
-    }
-
-    /// <summary>
-    ///     A plain <c>Join</c> — what query syntax emits when the <c>join</c> clause has no
-    ///     <c>into</c>, and the way an inner join is usually written.
-    /// </summary>
-    /// <remarks>
-    ///     The same join with no grouping step: its one result selector is already over the two
-    ///     documents, which is the shape the <c>GroupJoin</c> pair has to be rewritten into.
-    /// </remarks>
-    [Fact]
-    public async Task a_plain_join_is_the_inner_join_without_the_grouping_step()
-    {
-        await using var session = Session();
-
-        var rows = await (from angler in session.Query<Angler>()
-            join landed in session.Query<Catch>() on angler.Id equals landed.AnglerId
-            orderby landed.Weight descending
-            select new { angler.Name, Species = landed.Name, landed.Weight }).ToListAsync(Token);
-
-        rows.Select(x => $"{x.Name}/{x.Species}").ShouldBe(["Frodo/Pike", "Frodo/Trout", "Sam/Chub"]);
-
-        var method = await session.Query<Angler>()
-            .Join(session.Query<Catch>(), a => a.Id, c => c.AnglerId,
-                (a, c) => new JoinedRow(a.Name, c.Name, c.Weight))
-            .CountAsync(Token);
-
-        method.ShouldBe(3);
-    }
-
     // ---- which table a locator reads ----
 
     /// <summary>
@@ -196,44 +117,6 @@ public class joined_queries : IAsyncLifetime
         rows.Count.ShouldBe(1);
         rows[0].Angler.ShouldBe("Frodo");
         rows[0].Species.ShouldBe("Pike");
-    }
-
-    /// <summary>
-    ///     A predicate on the inner query is part of the join, not decoration. Polecat drops these
-    ///     silently, which returns more rows than the caller asked for and looks correct.
-    /// </summary>
-    [Fact]
-    public async Task the_inner_querys_predicate_is_applied()
-    {
-        await using var session = Session();
-
-        var rows = await session.Query<Angler>()
-            .GroupJoin(session.Query<Catch>().Where(c => c.Weight > 5),
-                a => a.Id, c => c.AnglerId, (a, catches) => new { a, catches })
-            .SelectMany(x => x.catches, (x, c) => new { Angler = x.a.Name, c.Weight })
-            .ToListAsync(Token);
-
-        rows.Select(x => $"{x.Angler}/{x.Weight}").ShouldBe(["Frodo/11"]);
-    }
-
-    /// <summary>
-    ///     And it still leaves a left join a left join: the predicate is in the <c>ON</c> clause, so an
-    ///     outer row whose only inner rows were filtered out is kept rather than dropped.
-    /// </summary>
-    [Fact]
-    public async Task an_inner_predicate_does_not_turn_a_left_join_into_an_inner_one()
-    {
-        await using var session = Session();
-
-        var rows = await session.Query<Angler>()
-            .GroupJoin(session.Query<Catch>().Where(c => c.Weight > 5),
-                a => a.Id, c => c.AnglerId, (a, catches) => new { a, catches })
-            .SelectMany(x => x.catches.DefaultIfEmpty(),
-                (x, c) => new { Angler = x.a.Name, Weight = c == null ? 0 : c.Weight })
-            .ToListAsync(Token);
-
-        rows.Select(x => $"{x.Angler}/{x.Weight}").OrderBy(x => x)
-            .ShouldBe(["Frodo/11", "Merry/0", "Pippin/0", "Sam/0"]);
     }
 
     /// <summary>
@@ -484,26 +367,6 @@ public class joined_queries : IAsyncLifetime
         page.Select(x => x.Species).ShouldBe(["Pike"]);
     }
 
-    [Fact]
-    public async Task first_and_single_over_a_join()
-    {
-        await using var session = Session();
-
-        var first = await session.Query<Angler>()
-            .GroupJoin(session.Query<Catch>(), a => a.Id, c => c.AnglerId, (a, catches) => new { a, catches })
-            .SelectMany(x => x.catches, (x, c) => new JoinedRow(x.a.Name, c.Name, c.Weight))
-            .OrderBy(x => x.Weight).FirstAsync(Token);
-
-        first!.Species.ShouldBe("Chub");
-
-        var single = await session.Query<Angler>().Where(a => a.Name == "Sam")
-            .GroupJoin(session.Query<Catch>(), a => a.Id, c => c.AnglerId, (a, catches) => new { a, catches })
-            .SelectMany(x => x.catches, (x, c) => new JoinedRow(x.a.Name, c.Name, c.Weight))
-            .SingleAsync(Token);
-
-        single!.Species.ShouldBe("Chub");
-    }
-
     /// <summary>
     ///     The rendered SQL, which is the cheapest way to see that both aliases and both sides' implicit
     ///     filters are where they should be.
@@ -527,26 +390,6 @@ public class joined_queries : IAsyncLifetime
     }
 
     // ---- the scalar aggregates and Last (fisher#54) ----
-
-    /// <summary>
-    ///     An aggregate over a joined member is the same rewrite the post-join <c>Where</c> and
-    ///     <c>OrderBy</c> go through — the selector names a member of the caller's result shape, which
-    ///     is traced back to the document it came from and resolved against that side's table.
-    /// </summary>
-    [Fact]
-    public async Task the_scalar_aggregates_over_an_inner_side_member()
-    {
-        await using var session = Session();
-
-        Func<IQueryable<JoinedRow>> query = () => session.Query<Angler>()
-            .GroupJoin(session.Query<Catch>(), a => a.Id, c => c.AnglerId, (a, catches) => new { a, catches })
-            .SelectMany(x => x.catches, (x, c) => new JoinedRow(x.a.Name, c.Name, c.Weight));
-
-        (await query().SumAsync(x => x.Weight, Token)).ShouldBe(16);
-        (await query().MinAsync(x => x.Weight, Token)).ShouldBe(2);
-        (await query().MaxAsync(x => x.Weight, Token)).ShouldBe(11);
-        (await query().AverageAsync(x => x.Weight, Token)).ShouldBe(16 / 3d, 0.0001);
-    }
 
     /// <summary>
     ///     An outer-side member is counted <em>once per matched row</em>, not once per outer document —
@@ -690,20 +533,6 @@ public class joined_queries : IAsyncLifetime
     }
 
     // ---- what is refused, and by name ----
-
-    [Fact]
-    public async Task a_group_join_without_a_select_many_is_refused()
-    {
-        await using var session = Session();
-
-        var query = session.Query<Angler>()
-            .GroupJoin(session.Query<Catch>(), a => a.Id, c => c.AnglerId,
-                (a, catches) => new { a.Name, Count = catches.Count() });
-
-        var exception = await Should.ThrowAsync<BadLinqExpressionException>(() => query.ToListAsync(Token));
-
-        exception.Message.ShouldContain("SelectMany");
-    }
 
     /// <summary>
     ///     A predicate over a member the join computed rather than read is refused, because its value

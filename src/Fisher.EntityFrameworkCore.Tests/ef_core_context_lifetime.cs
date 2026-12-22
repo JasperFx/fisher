@@ -79,36 +79,6 @@ public class ef_core_context_lifetime : IAsyncLifetime
         });
 
     /// <summary>
-    ///     The headline, on the storage-backed path: a daemon batch that commits disposes every context
-    ///     it built.
-    /// </summary>
-    [Fact]
-    public async Task an_async_batch_disposes_the_context_it_created()
-    {
-        await using var store = StoreWith(options =>
-        {
-            options.ProjectToEfCore<TallyEntity, Guid, CountingTallyContext>("Tallies", NewContext);
-            options.Projections.Snapshot<TallyEntity>(SnapshotLifecycle.Async);
-        });
-
-        await store.ApplyAllConfiguredChangesToDatabaseAsync(Token);
-
-        await using (var session = store.LightweightSession())
-        {
-            session.Events.StartStream<TallyEntity>(Guid.NewGuid(), new MemberJoined("Frodo"));
-            await session.SaveChangesAsync(Token);
-        }
-
-        _daemon = await store.BuildProjectionDaemonAsync();
-        await _daemon.StartAllAsync();
-        await store.Database.WaitForNonStaleProjectionDataAsync(DaemonWait.Timeout);
-        await _daemon.StopAllAsync();
-
-        _counter.Created.ShouldBeGreaterThan(0);
-        _counter.Disposed.ShouldBe(_counter.Created);
-    }
-
-    /// <summary>
     ///     The same on the per-event path, which creates its context in <c>ApplyAsync</c> rather than in
     ///     the storage factory and deliberately does not dispose it there.
     /// </summary>

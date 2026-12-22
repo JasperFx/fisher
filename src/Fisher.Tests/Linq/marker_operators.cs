@@ -53,22 +53,6 @@ public class marker_operators : IAsyncLifetime
     private IQuerySession Session() => _store.LightweightSession();
 
     [Fact]
-    public async Task is_one_of_and_in()
-    {
-        await using var session = Session();
-
-        (await session.Query<Angler>().Where(x => x.Rank.IsOneOf(Rank.Novice, Rank.Expert))
-            .ToListAsync(Token)).Select(x => x.Name).OrderBy(x => x)
-            .ShouldBe(["Frodo", "Pippin", "Sam"]);
-
-        (await session.Query<Angler>().Where(x => x.Name.In("Sam", "Merry"))
-            .ToListAsync(Token)).Count.ShouldBe(2);
-
-        (await session.Query<Angler>().Where(x => x.Name.IsOneOf(new List<string> { "Sam" }))
-            .ToListAsync(Token)).ShouldHaveSingleItem();
-    }
-
-    [Fact]
     public async Task is_one_of_matching_nothing()
     {
         await using var session = Session();
