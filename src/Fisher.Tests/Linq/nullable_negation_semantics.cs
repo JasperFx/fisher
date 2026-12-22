@@ -318,9 +318,13 @@ public class nullable_negation_semantics : IAsyncLifetime
             // IsOneOf / Contains: a null member is unknown, and a null in the set matches nothing
             case MethodCallExpression { Method.Name: "IsOneOf" or "Contains" } call:
             {
+                // IsOneOf(member, set); set.Contains(member) as an instance call, or static Contains(set, member[,
+                // comparer]), whose last argument may be an optional comparer
                 var (memberNode, setNode) = call.Method.Name == "IsOneOf"
                     ? (call.Arguments[0], call.Arguments[1])
-                    : (call.Arguments[^1], call.Object ?? call.Arguments[0]);
+                    : call.Object is not null
+                        ? (call.Arguments[0], call.Object)
+                        : (call.Arguments[1], call.Arguments[0]);
                 var value = SqlEvaluate(memberNode, parameter, row, nulls);
                 if (value is null) return null;
                 // C# 14 binds an array's Contains to MemoryExtensions through an implicit span conversion

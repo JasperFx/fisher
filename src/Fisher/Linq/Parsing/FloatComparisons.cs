@@ -28,10 +28,14 @@ internal static class FloatComparisons
 
     public static ISqlFragment Compare(IQueryableMember member, double value, string op, bool nullSafe = true)
     {
+        // fisher#803: != a value no float equals is true for every float, and unknown for a null member under SQL's
+        // null semantics
+        var notNull = new WhereFragment($"{member.TypedLocator} is not null");
+
         if (double.IsNaN(value))
         {
             // Every comparison with NaN is false in C#, except !=, which is true.
-            return new WhereFragment(op == "!=" ? "1" : "0");
+            return op == "!=" ? notNull : new WhereFragment("0");
         }
 
         var nearest = (float)value;
@@ -43,7 +47,7 @@ internal static class FloatComparisons
         return op switch
         {
             "=" => new WhereFragment("0"),
-            "!=" => new WhereFragment("1"),
+            "!=" => notNull,
             // No float equals the value, so > and >= both mean "at least the next float up".
             ">" or ">=" => new ComparisonFilter(member.TypedLocator, ">=",
                 nearest > value ? nearest : MathF.BitIncrement(nearest), nullSafe),

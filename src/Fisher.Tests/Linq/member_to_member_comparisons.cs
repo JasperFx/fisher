@@ -137,10 +137,10 @@ public class member_to_member_comparisons : IAsyncLifetime
         ["decimal_equal_across_scales"] = x => x.Price == x.Cost,
         ["decimal_against_int"] = x => x.Price > x.A,
         ["double_against_int"] = x => x.Ratio > x.A,
-        ["nullable_equal_is_true_when_both_are_null"] = x => x.NullableA == x.NullableB,
-        ["nullable_not_equal_is_true_when_one_is_null"] = x => x.NullableA != x.NullableB,
+        ["nullable_equal_is_unknown_when_both_are_null"] = x => x.NullableA == x.NullableB,
+        ["nullable_not_equal_is_unknown_when_one_is_null"] = x => x.NullableA != x.NullableB,
         ["nullable_less_than"] = x => x.NullableA < x.NullableB,
-        ["negated_nullable_less_than_keeps_the_null_rows"] = x => !(x.NullableA < x.NullableB),
+        ["negated_nullable_less_than_leaves_the_null_rows_out"] = x => !(x.NullableA < x.NullableB),
         ["negated_nullable_equal"] = x => !(x.NullableA == x.NullableB),
         ["nullable_against_non_nullable"] = x => x.NullableA == x.A,
         ["timestamp_less_than"] = x => x.Started < x.Finished,
@@ -231,8 +231,29 @@ public class member_to_member_comparisons : IAsyncLifetime
         return names.OrderBy(x => x, StringComparer.Ordinal).ToList();
     }
 
-    private static List<string> Oracle(Expression<Func<Pair, bool>> predicate)
-        => Pairs.Where(predicate.Compile()).Select(x => x.Name).OrderBy(x => x, StringComparer.Ordinal).ToList();
+    /// <summary>
+    ///     LINQ to Objects, except for the shapes over a member that can be null, whose answer is SQL's three-valued
+    ///     one (fisher#803): a null on either side is unknown, and the row is left out.
+    /// </summary>
+    private static List<string> Oracle(Expression<Func<Pair, bool>> predicate, string? name = null)
+        => Pairs.Where(name is not null && SqlOracles.TryGetValue(name, out var sql) ? sql : predicate.Compile())
+            .Select(x => x.Name).OrderBy(x => x, StringComparer.Ordinal).ToList();
+
+    private static readonly Dictionary<string, Func<Pair, bool>> SqlOracles = new()
+    {
+        ["nullable_equal_is_unknown_when_both_are_null"] =
+            x => x.NullableA != null && x.NullableB != null && x.NullableA == x.NullableB,
+        ["nullable_not_equal_is_unknown_when_one_is_null"] =
+            x => x.NullableA != null && x.NullableB != null && x.NullableA != x.NullableB,
+        ["negated_nullable_less_than_leaves_the_null_rows_out"] =
+            x => x.NullableA != null && x.NullableB != null && !(x.NullableA < x.NullableB),
+        ["negated_nullable_equal"] =
+            x => x.NullableA != null && x.NullableB != null && !(x.NullableA == x.NullableB),
+        ["negated_nullable_timestamp_greater_than"] = x => x.Reviewed != null && !(x.Reviewed > x.Finished),
+        ["arithmetic_over_nullable_members"] =
+            x => x.NullableA != null && x.NullableB != null && x.NullableA + 1 == x.NullableB,
+        ["string_not_equal"] = x => x.First != null && x.Second != null && x.First != x.Second
+    };
 
     [Theory]
     [MemberData(nameof(TranslatedNames))]
@@ -240,7 +261,7 @@ public class member_to_member_comparisons : IAsyncLifetime
     {
         var predicate = Translated[name];
 
-        (await NamesAsync(_store, predicate)).ShouldBe(Oracle(predicate));
+        (await NamesAsync(_store, predicate)).ShouldBe(Oracle(predicate, name));
     }
 
     [Fact]
@@ -250,7 +271,7 @@ public class member_to_member_comparisons : IAsyncLifetime
         // did. Every predicate here selects some rows and leaves others out.
         foreach (var (name, predicate) in Translated)
         {
-            var count = Oracle(predicate).Count;
+            var count = Oracle(predicate, name).Count;
             count.ShouldBeGreaterThan(0, name);
             count.ShouldBeLessThan(Pairs.Count, name);
         }
@@ -268,22 +289,24 @@ public class member_to_member_comparisons : IAsyncLifetime
         refusal.Message.ShouldStartWith("Cannot translate");
     }
 
+    /// <summary>fisher#803: plain SQL comparisons, with SQL's null semantics.</summary>
     [Fact]
-    public void both_sides_are_typed_locators_and_equality_is_null_safe()
+    public void both_sides_are_typed_locators_and_compare_with_sql_null_semantics()
     {
         using var session = _store.QuerySession();
 
         var timestamps = session.ToSql(session.Query<Pair>().Where(x => x.Started < x.Finished));
         timestamps.ShouldContain(
-            "coalesce(strftime('%Y-%m-%dT%H:%M:%f', json_extract(data, '$.started')) < "
-            + "strftime('%Y-%m-%dT%H:%M:%f', json_extract(data, '$.finished')), 0)",
+            "strftime('%Y-%m-%dT%H:%M:%f', json_extract(data, '$.started')) < "
+            + "strftime('%Y-%m-%dT%H:%M:%f', json_extract(data, '$.finished'))",
             Case.Insensitive);
+        timestamps.ShouldNotContain("coalesce(", Case.Insensitive);
 
         var equality = session.ToSql(session.Query<Pair>().Where(x => x.NullableA == x.NullableB));
-        equality.ShouldContain(" is json_extract(", Case.Insensitive);
+        equality.ShouldContain(" = json_extract(", Case.Insensitive);
 
         var inequality = session.ToSql(session.Query<Pair>().Where(x => x.NullableA != x.NullableB));
-        inequality.ShouldContain(" is not json_extract(", Case.Insensitive);
+        inequality.ShouldContain(" != json_extract(", Case.Insensitive);
     }
 
     [Fact]
@@ -325,7 +348,7 @@ public class member_to_member_comparisons : IAsyncLifetime
 
         await using var session = store.QuerySession();
         var sql = session.ToSql(session.Query<Pair>().Where(lessThan));
-        sql.ShouldContain("coalesce(a < json_extract(data, '$.b'), 0)");
+        sql.ShouldContain("a < json_extract(data, '$.b')");
     }
 
     [Fact]

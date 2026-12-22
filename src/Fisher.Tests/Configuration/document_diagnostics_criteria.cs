@@ -179,16 +179,19 @@ public class document_diagnostics_criteria : IAsyncLifetime
             { Oracle = all => all.Where(x => x.ShipTo?.City == "Austin") };
         yield return new("nested null member", "ShipTo.Region = null")
             { Oracle = all => all.Where(x => x.ShipTo?.Region == null) };
+        // fisher#803: SQL's null semantics, so a null member is unknown to <> and to not (...)
         yield return new("nested member <>", "ShipTo.City <> \"Austin\"")
-            { Oracle = all => all.Where(x => x.ShipTo?.City != "Austin") };
+            { Oracle = all => all.Where(x => x.ShipTo?.City != null && x.ShipTo.City != "Austin") };
         yield return new("nested object null", "ShipTo = null");
         yield return new("nested object not null", "ShipTo != null");
         yield return new("string null", "Note = null");
         yield return new("string not null", "Note != null");
-        yield return new("nullable string <>", "Note <> \"fragile\"");
-        yield return new("nullable string not =", "not (Note = \"fragile\")");
+        yield return new("nullable string <>", "Note <> \"fragile\"")
+            { Oracle = all => all.Where(x => x.Note != null && x.Note != "fragile") };
+        yield return new("nullable string not =", "not (Note = \"fragile\")")
+            { Oracle = all => all.Where(x => x.Note != null && x.Note != "fragile") };
         yield return new("nullable member <> via @0", "ShipTo.Region != @0", ["TX"])
-            { Oracle = all => all.Where(x => x.ShipTo?.Region != "TX") };
+            { Oracle = all => all.Where(x => x.ShipTo?.Region != null && x.ShipTo.Region != "TX") };
         yield return new("not StartsWith non-null", "not CustomerName.StartsWith(\"A\")");
         yield return new("not Contains nullable", "not Note.Contains(\"frag\")")
             { Oracle = all => all.Where(x => !(x.Note?.Contains("frag") ?? false)) };
@@ -201,8 +204,13 @@ public class document_diagnostics_criteria : IAsyncLifetime
             { Oracle = all => all.Where(x => !(x.ShipTo?.Region?.StartsWith("T") ?? false)) };
         yield return new("guarded not Contains", "not Note.Contains(\"frag\") or Note = null")
             { Oracle = all => all.Where(x => x.Note == null || !x.Note.Contains("frag")) };
-        yield return new("not int? >", "not (Discount > 2)");
-        yield return new("not over or with nullable", "not (Note = \"fragile\" or Discount = 5)");
+        yield return new("not int? >", "not (Discount > 2)")
+            { Oracle = all => all.Where(x => x.Discount != null && !(x.Discount > 2)) };
+        yield return new("not over or with nullable", "not (Note = \"fragile\" or Discount = 5)")
+            {
+                Oracle = all => all.Where(x =>
+                    x.Note != null && x.Note != "fragile" && x.Discount != null && x.Discount != 5)
+            };
         yield return new("not Items.Any(pred)", "not Items.Any(Quantity > 5)");
         yield return new("guarded <>", "Note <> \"fragile\" or Note = null");
         yield return new("guarded nested <>", "ShipTo.City <> \"Austin\" or ShipTo.City = null")
@@ -227,7 +235,8 @@ public class document_diagnostics_criteria : IAsyncLifetime
             { Oracle = all => all.Where(x => x.Discount > 5) };
         yield return new("int? >", "Discount > 5");
         yield return new("int? = null", "Discount = null");
-        yield return new("int? <>", "Discount <> 5");
+        yield return new("int? <>", "Discount <> 5")
+            { Oracle = all => all.Where(x => x.Discount != null && x.Discount != 5) };
 
         // bool
         yield return new("bool member", "IsRush");
