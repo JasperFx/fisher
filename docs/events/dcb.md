@@ -753,11 +753,44 @@ runtime scans when resolving it. A `[BoundaryAggregate]` type with no `Evolve`, 
 to fold events with fails the build with `JFXEVT007`; see JasperFx's
 [Build Diagnostics](https://shared-libs.jasperfx.net/codegen/diagnostics).
 
+### Inferred boundary aggregates <Badge type="tip" text="New in 2.3" /> {#inferred-boundary-aggregates}
+
+The marker isn't needed when the aggregate's own assembly uses the type as a boundary. JasperFx's source
+generator (JasperFx 3.34 and later) treats an identity-less aggregate as a boundary aggregate when that
+assembly calls `FetchForWritingByTags<T>()` or `AggregateByTagsAsync<T>()` with it, takes an
+`IEventBoundary<T>` parameter, or uses it as a Wolverine `[DcbModel]`, `[BoundaryModel]` or
+`[ReadDcbModel]`:
+
+<!-- snippet: sample_dcb_inferred_boundary_aggregate -->
+<a id='snippet-sample_dcb_inferred_boundary_aggregate'></a>
+```cs
+// A boundary aggregate with no [BoundaryAggregate] marker and no identity. The
+// FetchForWritingByTags<TheaterSeatCount>() and AggregateByTagsAsync<TheaterSeatCount>() calls
+// below, in this same assembly, are what make the source generator treat it as one.
+public partial class TheaterSeatCount
+{
+    public int Reserved { get; set; }
+
+    public void Apply(TheaterSeatReserved _) => Reserved++;
+
+    public void Apply(TheaterSeatReleased _) => Reserved--;
+}
+```
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Events/dcb_inferred_boundary_aggregate.cs#L15-L27' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_dcb_inferred_boundary_aggregate' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+Fisher asks JasperFx's `BoundaryAggregates.IsBoundaryAggregate(type)` which types those are, so an inferred
+boundary aggregate is fetched exactly like one marked `[BoundaryAggregate]`. Before 2.3 Fisher looked for the
+attribute alone, and an inferred one failed because it was resolved as an ordinary aggregate that needs an `Id`
+([fisher#788](https://github.com/JasperFx/fisher/issues/788)).
+
 ::: warning
-The marker is the whole opt-in, and an identity-less aggregate **without** it is still refused. A bare
-no-`Id` aggregate is far more often a forgotten identity than a deliberate boundary aggregate, so the
-generator emits nothing for one and Fisher declines to resolve it — deliberately, rather than
-inventing an identity that would leave the dispatcher unmatched later.
+The marker, or a use the generator can see, is the whole opt-in, and an identity-less aggregate with
+**neither** is still refused. A bare no-`Id` aggregate is far more often a forgotten identity than a
+deliberate boundary aggregate, so the generator emits nothing for one and Fisher declines to resolve it —
+deliberately, rather than inventing an identity that would leave the dispatcher unmatched later. The
+generator only sees uses in the aggregate's **own** assembly, so a boundary aggregate used only from
+another assembly still needs `[BoundaryAggregate]` (the generator's `JFXEVT022` warning points this out).
 :::
 
 ::: tip

@@ -84,8 +84,9 @@ internal static class AggregateIdentity
                 $"Aggregate type '{aggregateType.FullName}' has no identity member. Single stream " +
                 $"aggregates need a public {streamIdType.Name} member named 'Id', or one marked with " +
                 "[Identity]. An aggregate reached only through a DCB tag boundary has no stream to be " +
-                "keyed to — mark it [BoundaryAggregate] (JasperFx.Events.Aggregation) instead of giving " +
-                "it an identity it has no use for.");
+                "keyed to — mark it [BoundaryAggregate] (JasperFx.Events.Aggregation), or use it as a boundary " +
+                "in its own assembly so the source generator infers it, instead of giving it an identity it " +
+                "has no use for.");
         }
 
         // Unwrap Nullable<T> so a `PublicId? Id` closes the projection over PublicId. The source
@@ -170,16 +171,29 @@ internal static class AggregateIdentity
     }
 
     /// <summary>
-    ///     Whether the aggregate type has opted out of single-stream identity with
-    ///     <see cref="BoundaryAggregateAttribute" />.
+    ///     Whether the aggregate type has opted out of single-stream identity: marked
+    ///     <see cref="BoundaryAggregateAttribute" />, or inferred as a boundary aggregate by the source generator
+    ///     from its use in its own assembly.
     /// </summary>
     /// <remarks>
-    ///     Not inherited: the attribute is what makes the source generator emit an evolver, and the
-    ///     generator reads it off the declaring type in its own compilation. A subclass that inherited
-    ///     the marker here would resolve to <c>string</c> and then fail to find a dispatcher of its own.
+    ///     <para>
+    ///         fisher#788 (jasperfx#1454, marten#6362, polecat#1248): asked of JasperFx's
+    ///         <see cref="BoundaryAggregates.IsBoundaryAggregate" /> rather than read off the attribute. Besides the
+    ///         attribute, it answers true for a type the generator registered with
+    ///         <see cref="GeneratedBoundaryAggregateAttribute" /> because the same assembly uses it as a DCB boundary
+    ///         model (<c>FetchForWritingByTags&lt;T&gt;</c> / <c>AggregateByTagsAsync&lt;T&gt;</c> calls, an
+    ///         <c>IEventBoundary&lt;T&gt;</c> parameter, a Wolverine <c>[DcbModel]</c> / <c>[BoundaryModel]</c> /
+    ///         <c>[ReadDcbModel]</c>). The generator keyed that type's evolver on <c>string</c> too. Before, an
+    ///         inferred boundary aggregate was resolved as an ordinary aggregate that needs an <c>Id</c>.
+    ///     </para>
+    ///     <para>
+    ///         Not inherited: the attribute and the use are what make the generator emit an evolver, and it reads
+    ///         them off the declaring type in its own compilation. A subclass that inherited the marker here would
+    ///         resolve to <c>string</c> and then fail to find a dispatcher of its own.
+    ///     </para>
     /// </remarks>
     private static bool IsBoundaryAggregate(Type aggregateType)
-        => aggregateType.GetCustomAttribute<BoundaryAggregateAttribute>(false) is not null;
+        => BoundaryAggregates.IsBoundaryAggregate(aggregateType);
 
     private static Type MemberType(MemberInfo member) => member switch
     {

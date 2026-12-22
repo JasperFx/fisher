@@ -85,6 +85,14 @@ public partial class FisherComplianceFixture
     // ------------------------------------------------------------------ jasperfx#1472: the DCB half
 
     /// <summary>
+    ///     fisher#788 (jasperfx#1454, marten#6362). <c>AggregateIdentity</c> asks
+    ///     <c>BoundaryAggregates.IsBoundaryAggregate</c> whether a DCB fetch's aggregate is a boundary aggregate, so one
+    ///     the source generator inferred from its use (no <c>[BoundaryAggregate]</c>) is fetched by its
+    ///     <c>string</c>-keyed evolver.
+    /// </summary>
+    public override bool SupportsInferredBoundaryAggregates => true;
+
+    /// <summary>
     ///     <c>IBatchedQuery.QueryByTags</c> and <c>AggregateByTags&lt;T&gt;</c>, which the compliance batch forwards to.
     /// </summary>
     public override bool SupportsBatchedTagQueries => true;
