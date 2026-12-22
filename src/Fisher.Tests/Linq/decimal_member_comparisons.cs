@@ -22,7 +22,8 @@ public class PreciseLedger
 ///     fisher#615: a comparison C# makes in <see cref="decimal" /> between two document members (fisher#595's
 ///     shape) used to compare the two <c>json_extract</c> REALs, which are one value for decimals that differ
 ///     past the fifteenth significant digit. It now compares their exact <c>fi_decimal_key</c>s, keeping
-///     fisher#595's and fisher#608's answers for a null. LINQ to Objects over the same documents is the oracle.
+///     SQL's answers for a null (fisher#803). LINQ to Objects over the same documents is the oracle, with a SQL
+///     three-valued one for the nullable shapes.
 /// </summary>
 public class decimal_member_comparisons : IAsyncLifetime
 {
@@ -89,10 +90,20 @@ public class decimal_member_comparisons : IAsyncLifetime
         await using var session = _store.QuerySession();
 
         var found = await session.Query<PreciseLedger>().Where(predicate).ToListAsync(Token);
-        var expected = Rows.Where(predicate.Compile()).Select(x => x.Label).Order().ToArray();
+        // fisher#803: SQL's null semantics, so a row with C or D null is unknown to a comparison of the two
+        var oracle = SqlOracles.TryGetValue(name, out var sql) ? sql : predicate.Compile();
+        var expected = Rows.Where(oracle).Select(x => x.Label).Order().ToArray();
 
         found.Select(x => x.Label).Order().ToArray().ShouldBe(expected, name);
     }
+
+    // fisher#803: the nullable shapes' answers under SQL's three-valued logic, where C# would keep a null row
+    private static readonly Dictionary<string, Func<PreciseLedger, bool>> SqlOracles = new()
+    {
+        ["nullable_equal"] = x => x.C != null && x.D != null && x.C == x.D,
+        ["nullable_not_equal"] = x => x.C != null && x.D != null && x.C != x.D,
+        ["nullable_negated_greater"] = x => x.C != null && x.D != null && !(x.C > x.D)
+    };
 
     private static readonly Dictionary<string, Expression<Func<PreciseLedger, bool>>> Shapes = new()
     {

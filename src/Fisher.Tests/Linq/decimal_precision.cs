@@ -231,30 +231,30 @@ public class decimal_precision : IAsyncLifetime
     }
 
     /// <summary>
-    ///     The exact path keeps fisher#608's answers for a null member: <c>!=</c> and every negation are true
-    ///     where C# says so, and a null in a <c>Contains</c> set matches a null member.
+    ///     fisher#803: the exact path answers with SQL's null semantics, as the plain path does: a null member is
+    ///     unknown under <c>!=</c> and every negation, and a null in a <c>Contains</c> set matches nothing.
     /// </summary>
     [Fact]
-    public async Task a_nullable_member_answers_inequality_and_negation_as_csharp_does()
+    public async Task a_nullable_member_answers_inequality_and_negation_with_sql_null_semantics()
     {
         await using var session = Session();
 
         foreach (var value in Values)
         {
             var unequal = await session.Query<PreciseAmount>().Where(x => x.Fee != value).ToListAsync(Token);
-            Labels(unequal).ShouldBe(Labels(Rows.Where(x => x.Fee != value)), $"!= {value}");
+            Labels(unequal).ShouldBe(Labels(Rows.Where(x => x.Fee != null && x.Fee != value)), $"!= {value}");
 
             var notEqual = await session.Query<PreciseAmount>().Where(x => !(x.Fee == value)).ToListAsync(Token);
-            Labels(notEqual).ShouldBe(Labels(Rows.Where(x => !(x.Fee == value))), $"!(== {value})");
+            Labels(notEqual).ShouldBe(Labels(Rows.Where(x => x.Fee != null && !(x.Fee == value))), $"!(== {value})");
 
             var notUnequal = await session.Query<PreciseAmount>().Where(x => !(x.Fee != value)).ToListAsync(Token);
-            Labels(notUnequal).ShouldBe(Labels(Rows.Where(x => !(x.Fee != value))), $"!(!= {value})");
+            Labels(notUnequal).ShouldBe(Labels(Rows.Where(x => x.Fee != null && !(x.Fee != value))), $"!(!= {value})");
 
             var notGreater = await session.Query<PreciseAmount>().Where(x => !(x.Fee > value)).ToListAsync(Token);
-            Labels(notGreater).ShouldBe(Labels(Rows.Where(x => !(x.Fee > value))), $"!(> {value})");
+            Labels(notGreater).ShouldBe(Labels(Rows.Where(x => x.Fee != null && !(x.Fee > value))), $"!(> {value})");
 
             var notAtMost = await session.Query<PreciseAmount>().Where(x => !(x.Fee <= value)).ToListAsync(Token);
-            Labels(notAtMost).ShouldBe(Labels(Rows.Where(x => !(x.Fee <= value))), $"!(<= {value})");
+            Labels(notAtMost).ShouldBe(Labels(Rows.Where(x => x.Fee != null && !(x.Fee <= value))), $"!(<= {value})");
         }
 
         decimal?[] withNull = [0.1000000000000000002m, null, 12345678901234.5601m];
@@ -263,10 +263,10 @@ public class decimal_precision : IAsyncLifetime
         foreach (var set in new[] { withNull, withoutNull })
         {
             var contains = await session.Query<PreciseAmount>().Where(x => set.Contains(x.Fee)).ToListAsync(Token);
-            Labels(contains).ShouldBe(Labels(Rows.Where(x => set.Contains(x.Fee))), $"Contains, {set.Length}");
+            Labels(contains).ShouldBe(Labels(Rows.Where(x => x.Fee != null && set.Contains(x.Fee))), $"Contains, {set.Length}");
 
             var notContains = await session.Query<PreciseAmount>().Where(x => !set.Contains(x.Fee)).ToListAsync(Token);
-            Labels(notContains).ShouldBe(Labels(Rows.Where(x => !set.Contains(x.Fee))), $"!Contains, {set.Length}");
+            Labels(notContains).ShouldBe(Labels(Rows.Where(x => x.Fee != null && !set.Contains(x.Fee))), $"!Contains, {set.Length}");
         }
     }
 

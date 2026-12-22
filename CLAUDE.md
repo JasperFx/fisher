@@ -6451,7 +6451,14 @@ Add/Subtract.
   `x.Tags.Contains(x.Name)`) fail as a refusal rather than an internal exception. "Reads the row" is a FREE
   parameter: `Thresholds.Count(t => t > 1)` binds its own and is still a value.
 
-⚠️ **A comparison against a null member answers as C# does, not as SQL does** (fisher#608). C#'s `x.N != 3` is
+⚠️ **Since fisher#803 (2.4) a comparison against a null member answers as SQL does, as Marten and Polecat
+(marten#6391)**: `x.N != 3`, `!(x.N > 3)`, `x.A == x.B` with both null and `!set.Contains(x.N)` leave the null row out,
+and a null in a `Contains`/`IsOneOf` set matches nothing. `SqlNegation.ApplyNullSafe` renders `left op right` and
+`not (…)`; `DecimalComparison`, `DecimalInFilter`, `WhereInFilter` (no null arm) and `ParseMemberToMember` (plain
+`=`/`!=`, no `coalesce`) do the same. `nullable_negation_semantics` checks every shape against a three-valued
+oracle over the stored JSON. The bullets below describe fisher#608's C# answers, which 2.0-2.3 shipped and #803
+replaced; the plumbing (`nullSafe`, `INegatableFragment`) stays because it still routes negation to the leaf.
+Previously: C#'s `x.N != 3` is
 true when `x.N` is null and `!(x.N > 3)` is true too; SQL's `!=` and `not (NULL)` are NULL, which a WHERE drops.
 - **`ComparisonFilter(nullSafe: true)` renders `!=` as `is not`**, and is what every member-vs-constant,
   arithmetic, float and `object.Equals` comparison builds. `==` and a range stay plain, so an index still serves

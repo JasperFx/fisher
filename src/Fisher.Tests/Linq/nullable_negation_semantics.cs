@@ -33,10 +33,11 @@ public class Logbook
 public record LogbookEntered(string Name, int? Knots);
 
 /// <summary>
-///     fisher#608: C# says <c>x.N != 3</c> is true when <c>x.N</c> is null, and SQL says
-///     <c>json_extract(…) != ?</c> is NULL there, which a WHERE drops. The same holds for every comparison
-///     under a <c>!</c>. LINQ to Objects over the documents the store hands back is the oracle throughout,
-///     so a member absent from the JSON is whatever the serializer made of it.
+///     fisher#803 (marten#6391): Fisher's LINQ follows SQL's null semantics, as Marten and Polecat do. A comparison
+///     with a null member is unknown, so <c>x.N != 3</c> and every comparison under a <c>!</c> leave a row whose
+///     <c>x.N</c> is null (or absent) out, where C# would keep it. Fisher 2.0 to 2.3 answered as C# does
+///     (fisher#608). The oracle is a three-valued evaluation of the predicate over the stored JSON, so a member
+///     absent from the JSON is SQL's NULL even where the serializer would read it as 0.
 /// </summary>
 public class nullable_negation_semantics : IAsyncLifetime
 {
@@ -233,8 +234,116 @@ public class nullable_negation_semantics : IAsyncLifetime
         return [.. found.Select(x => x.Name).Order()];
     }
 
-    private static async Task<string[]> OracleAsync(DocumentStore store, Expression<Func<Logbook, bool>> predicate)
-        => [.. (await AllAsync(store)).Where(predicate.Compile()).Select(x => x.Name).Order()];
+    /// <summary>
+    ///     The rows SQL's three-valued logic returns for <paramref name="predicate" />: a member null or absent in the
+    ///     stored JSON is NULL, a comparison or arithmetic with NULL is NULL, <c>not</c> NULL is NULL, and <c>and</c> /
+    ///     <c>or</c> are Kleene's. Only a comparison against a null literal (<c>x.N == null</c>) asks whether it is
+    ///     null. A row is returned when the predicate is true, not when it is unknown.
+    /// </summary>
+    private async Task<string[]> OracleAsync(DocumentStore store, Expression<Func<Logbook, bool>> predicate)
+    {
+        await using var session = store.QuerySession();
+        var nulls = new Dictionary<string, HashSet<string>>();
+        foreach (var json in await session.AdvancedSql.QueryAsync<string>(
+                     $"select data from {TableName(store == _stringEnums ? "strings" : "main")}", Token))
+        {
+            using var document = System.Text.Json.JsonDocument.Parse(json);
+            var present = document.RootElement.EnumerateObject()
+                .Where(x => x.Value.ValueKind != System.Text.Json.JsonValueKind.Null).Select(x => x.Name).ToHashSet();
+            nulls[document.RootElement.GetProperty("name").GetString()!] =
+                typeof(Logbook).GetProperties().Select(x => Camel(x.Name)).Where(x => !present.Contains(x)).ToHashSet();
+        }
+
+        var parameter = predicate.Parameters[0];
+        return [.. (await AllAsync(store))
+            .Where(row => SqlEvaluate(predicate.Body, parameter, row, nulls[row.Name]) is true)
+            .Select(x => x.Name).Order()];
+    }
+
+    private static string Camel(string name) => char.ToLowerInvariant(name[0]) + name[1..];
+
+    private static object? SqlEvaluate(Expression node, ParameterExpression parameter, Logbook row,
+        ISet<string> nulls)
+    {
+        switch (node)
+        {
+            case MemberExpression { Expression: ParameterExpression } member when member.Expression == parameter:
+                return nulls.Contains(Camel(member.Member.Name))
+                    ? null
+                    : ((System.Reflection.PropertyInfo)member.Member).GetValue(row);
+
+            case UnaryExpression { NodeType: ExpressionType.Not } not:
+                return SqlEvaluate(not.Operand, parameter, row, nulls) is bool b ? !b : null;
+
+            case UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked } convert:
+                var operand = SqlEvaluate(convert.Operand, parameter, row, nulls);
+                return operand is null
+                    ? null
+                    : Expression.Lambda(Expression.Convert(Expression.Constant(operand, convert.Operand.Type),
+                        convert.Type)).Compile().DynamicInvoke();
+
+            case BinaryExpression { NodeType: ExpressionType.AndAlso } and:
+            {
+                var left = SqlEvaluate(and.Left, parameter, row, nulls) as bool?;
+                var right = SqlEvaluate(and.Right, parameter, row, nulls) as bool?;
+                return left == false || right == false ? false : left is null || right is null ? null : true;
+            }
+
+            case BinaryExpression { NodeType: ExpressionType.OrElse } or:
+            {
+                var left = SqlEvaluate(or.Left, parameter, row, nulls) as bool?;
+                var right = SqlEvaluate(or.Right, parameter, row, nulls) as bool?;
+                return left == true || right == true ? true : left is null || right is null ? null : false;
+            }
+
+            case BinaryExpression binary:
+            {
+                var leftIsNull = IsNullLiteral(binary.Left);
+                var rightIsNull = IsNullLiteral(binary.Right);
+                if (leftIsNull || rightIsNull)
+                {
+                    var other = SqlEvaluate(leftIsNull ? binary.Right : binary.Left, parameter, row, nulls);
+                    return binary.NodeType == ExpressionType.Equal ? other is null : other is not null;
+                }
+
+                var left = SqlEvaluate(binary.Left, parameter, row, nulls);
+                var right = SqlEvaluate(binary.Right, parameter, row, nulls);
+                if (left is null || right is null) return null;
+
+                return Expression.Lambda(Expression.MakeBinary(binary.NodeType,
+                    Expression.Constant(left, binary.Left.Type), Expression.Constant(right, binary.Right.Type),
+                    binary.IsLiftedToNull, binary.Method)).Compile().DynamicInvoke();
+            }
+
+            // IsOneOf / Contains: a null member is unknown, and a null in the set matches nothing
+            case MethodCallExpression { Method.Name: "IsOneOf" or "Contains" } call:
+            {
+                var (memberNode, setNode) = call.Method.Name == "IsOneOf"
+                    ? (call.Arguments[0], call.Arguments[1])
+                    : (call.Arguments[^1], call.Object ?? call.Arguments[0]);
+                var value = SqlEvaluate(memberNode, parameter, row, nulls);
+                if (value is null) return null;
+                // C# 14 binds an array's Contains to MemoryExtensions through an implicit span conversion
+                while (setNode is MethodCallExpression { Method.Name: "op_Implicit" } implicitConversion)
+                {
+                    setNode = implicitConversion.Arguments[0];
+                }
+
+                var set = (System.Collections.IEnumerable)SqlEvaluate(setNode, parameter, row, nulls)!;
+                return set.Cast<object?>().Where(x => x is not null).Any(x => Equals(x, value));
+            }
+
+            default:
+                // A captured value or a constant
+                return Expression.Lambda(Expression.Convert(node, typeof(object))).Compile().DynamicInvoke();
+        }
+    }
+
+    private static bool IsNullLiteral(Expression node)
+    {
+        while (node is UnaryExpression { NodeType: ExpressionType.Convert } convert) node = convert.Operand;
+        return node is ConstantExpression { Value: null };
+    }
 
     [Fact]
     public async Task the_seed_holds_null_and_absent_members()
@@ -261,7 +370,7 @@ public class nullable_negation_semantics : IAsyncLifetime
 
     [Theory]
     [MemberData(nameof(ShapeNames))]
-    public async Task every_shape_agrees_with_linq_to_objects(string shape)
+    public async Task every_shape_answers_with_sql_null_semantics(string shape)
     {
         var predicate = Shapes[shape];
         (await NamesAsync(_store, predicate)).ShouldBe(await OracleAsync(_store, predicate), shape);
@@ -271,7 +380,7 @@ public class nullable_negation_semantics : IAsyncLifetime
     [InlineData("not_equal")]
     [InlineData("negated_equal")]
     [InlineData("negated_is_one_of")]
-    public async Task a_string_stored_enum_keeps_its_null_rows(string shape)
+    public async Task a_string_stored_enum_leaves_its_null_rows_out(string shape)
     {
         var sky = Weather.Breezy;
         Expression<Func<Logbook, bool>> predicate = shape switch
@@ -286,19 +395,25 @@ public class nullable_negation_semantics : IAsyncLifetime
     }
 
     [Fact]
-    public async Task an_event_body_keeps_its_null_rows()
+    public async Task an_event_body_leaves_its_null_rows_out()
     {
         await using var session = _store.QuerySession();
 
+        // fisher#803: c's Knots is null, so it is unknown to both and left out
         var notEqual = await session.Events.QueryEventDataAsync<LogbookEntered>(x => x.Knots != 3, Token);
-        notEqual.Select(x => x.Name).Order().ShouldBe(["b", "c"]);
+        notEqual.Select(x => x.Name).Order().ShouldBe(["b"]);
 
         var negated = await session.Events.QueryEventDataAsync<LogbookEntered>(x => !(x.Knots > 3), Token);
-        negated.Select(x => x.Name).Order().ShouldBe(["a", "c"]);
+        negated.Select(x => x.Name).Order().ShouldBe(["a"]);
+
+        // The C# answer, written out
+        var orNull = await session.Events.QueryEventDataAsync<LogbookEntered>(x => x.Knots == null || x.Knots != 3,
+            Token);
+        orNull.Select(x => x.Name).Order().ShouldBe(["b", "c"]);
     }
 
     [Fact]
-    public async Task event_metadata_keeps_its_null_rows()
+    public async Task event_metadata_leaves_its_null_rows_out()
     {
         using var database = TemporaryDatabase.Create("nullable-negation-events");
         await using var store = DocumentStore.For(options =>
@@ -324,11 +439,16 @@ public class nullable_negation_semantics : IAsyncLifetime
         }
 
         await using var query = store.QuerySession();
+        // fisher#803: b's correlation id is null, so it is unknown and left out
         var found = await query.Events.QueryEventsAsync(e => e.CorrelationId != "c1", Token);
-        found.Select(x => ((LogbookEntered)x.Data).Name).ShouldBe(["b"]);
+        found.ShouldBeEmpty();
 
         var negated = await query.Events.QueryEventsAsync(e => !(e.CorrelationId == "c1"), Token);
-        negated.Select(x => ((LogbookEntered)x.Data).Name).ShouldBe(["b"]);
+        negated.ShouldBeEmpty();
+
+        var orNull = await query.Events.QueryEventsAsync(e => e.CorrelationId == null || e.CorrelationId != "c1",
+            Token);
+        orNull.Select(x => ((LogbookEntered)x.Data).Name).ShouldBe(["b"]);
     }
 
     [Fact]
@@ -341,8 +461,9 @@ public class nullable_negation_semantics : IAsyncLifetime
         session.ToSql(session.Query<Logbook>().Where(x => x.Count > 3))
             .ShouldContain("json_extract(data, '$.count') > ");
 
+        // fisher#803: a plain != now, SQL's semantics
         session.ToSql(session.Query<Logbook>().Where(x => x.Count != 3))
-            .ShouldContain("json_extract(data, '$.count') is not ");
+            .ShouldContain("json_extract(data, '$.count') != ");
     }
 
     /// <summary>

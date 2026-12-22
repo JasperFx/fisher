@@ -429,21 +429,23 @@ public class document_diagnostics_criteria : IAsyncLifetime
     }
 
     /// <summary>
-    ///     What JasperFx's <c>SqlNullSemantics()</c> used to refuse, and fisher#608 taught the provider to
-    ///     answer as C# does: <c>&lt;&gt;</c>, or <c>not</c> over a comparison, on a member that can be null.
-    ///     fisher#612 dropped the refusal; each now runs and keeps the rows where the member is null.
+    ///     What JasperFx's <c>SqlNullSemantics()</c> used to refuse: <c>&lt;&gt;</c>, or <c>not</c> over a comparison,
+    ///     on a member that can be null. fisher#612 dropped the refusal, and since fisher#803 each answers with SQL's
+    ///     three-valued logic, as Marten and Polecat do: a row whose member is null is unknown and left out.
     /// </summary>
     private static readonly Dictionary<string, Func<CriteriaOrder, bool>> NullableInequalities = new()
     {
-        ["Note <> \"fragile\""] = x => x.Note != "fragile",
-        ["not (Note = \"fragile\")"] = x => !(x.Note == "fragile"),
-        ["Discount <> 5"] = x => x.Discount != 5,
-        ["not (Discount > 2)"] = x => !(x.Discount > 2),
-        ["ShipTo.City <> \"Austin\""] = x => x.ShipTo?.City != "Austin",
+        ["Note <> \"fragile\""] = x => x.Note != null && x.Note != "fragile",
+        ["not (Note = \"fragile\")"] = x => x.Note != null && x.Note != "fragile",
+        ["Discount <> 5"] = x => x.Discount != null && x.Discount != 5,
+        ["not (Discount > 2)"] = x => x.Discount != null && !(x.Discount > 2),
+        ["ShipTo.City <> \"Austin\""] = x => x.ShipTo?.City != null && x.ShipTo.City != "Austin",
+        // With no ShipTo both arms are unknown (Region is null too), so only a known City other than Austin passes
         ["ShipTo.City <> \"Austin\" or ShipTo = null and ShipTo.Region <> \"TX\""] =
-            x => x.ShipTo?.City != "Austin" || (x.ShipTo == null && x.ShipTo?.Region != "TX"),
+            x => x.ShipTo?.City != null && x.ShipTo.City != "Austin",
         ["Items.Any(Sku <> \"A1\") and ShipTo.Region <> \"TX\""] =
-            x => x.Items.Any(i => i.Sku != "A1") && x.ShipTo?.Region != "TX"
+            x => x.Items.Any(i => i.Sku != null && i.Sku != "A1") && x.ShipTo?.Region != null
+                                                                  && x.ShipTo.Region != "TX"
     };
 
     [Theory]
@@ -454,7 +456,7 @@ public class document_diagnostics_criteria : IAsyncLifetime
     [InlineData("ShipTo.City <> \"Austin\"")]
     [InlineData("ShipTo.City <> \"Austin\" or ShipTo = null and ShipTo.Region <> \"TX\"")]
     [InlineData("Items.Any(Sku <> \"A1\") and ShipTo.Region <> \"TX\"")]
-    public async Task an_inequality_on_a_member_that_can_be_null_answers_as_csharp(string where)
+    public async Task an_inequality_on_a_member_that_can_be_null_answers_with_sql_null_semantics(string where)
     {
         var expected = _orders.Where(NullableInequalities[where]).Select(x => x.Id).Order().ToList();
 

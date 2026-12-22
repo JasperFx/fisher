@@ -46,6 +46,22 @@ The tables below list what Fisher translates to SQL. Each row links to an exampl
 part of a query in memory to make up for a shape it cannot translate: it throws, and the
 [last table](#not-supported) says which exception you get and what to do instead.
 
+### Null semantics <Badge type="tip" text="New in 2.4" /> {#null-semantics}
+
+Fisher's LINQ follows **SQL's null semantics**, as Marten and Polecat do: a comparison with a null (or absent) member
+is unknown, and the row is not returned. So `x.Name != "a"` and `!(x.Count > 3)` leave out the documents whose `Name`
+or `Count` is null, `x.A == x.B` is not true when both are null, `!set.Contains(x.N)` leaves out a null `N`, and a
+null in a `Contains` / `IsOneOf` set matches nothing. A comparison against a null literal (`x.Name == null`,
+`x.Name != null`) still asks whether the member is null.
+
+Fisher 2.0 to 2.3 answered as C# does, keeping those rows
+([fisher#803](https://github.com/JasperFx/fisher/issues/803)). To keep that answer, say so:
+
+```cs
+.Where(x => x.Name == null || x.Name != "a")
+.Where(x => x.Count == null || !(x.Count > 3))
+```
+
 ### Filtering with Where() {#supported-filtering}
 
 | Shape | Example |

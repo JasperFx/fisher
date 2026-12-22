@@ -45,9 +45,9 @@ internal class WhereInFilter : ISqlFragment, INegatableFragment
         _locator = locator;
         _nullLocator = nullLocator ?? locator;
 
-        // fisher#608: SQL's `in` never matches NULL, where C#'s Contains(null) does, so a null in the set
-        // becomes an `is null` arm rather than a parameter.
-        _matchesNull = values.Any(x => x is null);
+        // fisher#803: SQL's semantics, so a null in the set matches nothing, and is left out rather than bound: an
+        // `x not in (…, NULL)` would be unknown for every row.
+        _matchesNull = false;
         _values = [.. values.Where(x => x is not null).Select(SqliteParameterValue.NormalizeComparisonValue)];
     }
 
@@ -61,8 +61,8 @@ internal class WhereInFilter : ISqlFragment, INegatableFragment
     }
 
     /// <summary>
-    ///     <c>!set.Contains(x.N)</c> is true in C# when <c>x.N</c> is null and the set holds no null, and
-    ///     <c>not (NULL in (…))</c> is NULL, so the negation is <c>not coalesce(…, 0)</c> (fisher#608).
+    ///     <c>not (x in (…))</c>, which is unknown for a null member and leaves its row out, as SQL and Marten do
+    ///     (fisher#803; it was C#'s answer, true, from fisher#608 to 2.3).
     /// </summary>
     public ISqlFragment Negate() => new WhereInFilter(this, !_negated);
 
@@ -76,7 +76,7 @@ internal class WhereInFilter : ISqlFragment, INegatableFragment
 
         if (_negated)
         {
-            builder.Append("not coalesce(");
+            builder.Append("not (");
         }
 
         if (_matchesNull)
@@ -94,7 +94,7 @@ internal class WhereInFilter : ISqlFragment, INegatableFragment
 
         if (_negated)
         {
-            builder.Append(", 0)");
+            builder.Append(')');
         }
     }
 

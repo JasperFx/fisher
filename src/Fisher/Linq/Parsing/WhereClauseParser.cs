@@ -356,11 +356,9 @@ internal class WhereClauseParser
     ///         replaced.
     ///     </para>
     ///     <para>
-    ///         ⚠️ <b>Equality is <c>is</c> / <c>is not</c>, never <c>=</c> / <c>!=</c>.</b> C#'s
-    ///         <c>x.A == x.B</c> is true when both are null, and SQL's <c>=</c> is NULL there, so the
-    ///         row would be dropped. A range comparison is wrapped in <c>coalesce(…, 0)</c> for the
-    ///         other direction: C# says <c>!(x.A &lt; x.B)</c> is true when either is null, and
-    ///         <c>not (NULL)</c> is NULL.
+    ///         <b>SQL's null semantics</b> (fisher#803, as Marten and Polecat): a null on either side makes the
+    ///         comparison unknown and drops the row, <c>x.A == x.B</c> included when both are null. Fisher 2.0 to
+    ///         2.3 rendered <c>is</c> / <c>is not</c> and <c>coalesce(…, 0)</c> for C#'s answer (fisher#608).
     ///     </para>
     ///     <para>
     ///         Refused rather than guessed: sides of different kinds (SQLite would compare them by its
@@ -405,10 +403,11 @@ internal class WhereClauseParser
                 }
             }
 
-            return new WhereFragment($"coalesce({left.Sql} {op} {right.Sql}, 0)");
+            return new WhereFragment($"{left.Sql} {op} {right.Sql}");
         }
 
-        return new WhereFragment($"{left.Sql} {(op == "=" ? "is" : "is not")} {right.Sql}");
+        // fisher#803: SQL's semantics, so two null members are not equal, and a null on either side is unknown
+        return new WhereFragment($"{left.Sql} {op} {right.Sql}");
     }
 
     /// <summary>
