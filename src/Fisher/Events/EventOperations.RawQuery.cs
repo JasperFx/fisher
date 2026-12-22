@@ -120,13 +120,9 @@ public partial class EventOperations
         await using var reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false);
         while (await reader.ReadAsync(token).ConfigureAwait(false))
         {
-            var @event = await FisherEventsRowReader.ReadEventAcrossStreams(reader, ctx, slots, isGuid, token)
-                    .ConfigureAwait(false);
-
-            if (@event is not null)
-            {
-                results.Add(@event);
-            }
+            // fisher#795: an event whose type resolves to nothing throws, as the stream reads do
+            results.Add(await FisherEventsRowReader.ReadKnownEventAcrossStreams(reader, ctx, slots, isGuid, token)
+                    .ConfigureAwait(false));
         }
 
         return results;
@@ -226,13 +222,9 @@ public partial class EventOperations
         {
             while (await reader.ReadAsync(token).ConfigureAwait(false))
             {
-                var @event = await FisherEventsRowReader.ReadEventAcrossStreams(reader, ctx, slots, isGuid, token)
-                    .ConfigureAwait(false);
-
-                if (@event is not null)
-                {
-                    events.Add(@event);
-                }
+                // fisher#795: an event whose type resolves to nothing throws, as the stream reads do
+                events.Add(await FisherEventsRowReader.ReadKnownEventAcrossStreams(reader, ctx, slots, isGuid, token)
+                    .ConfigureAwait(false));
             }
         }
 

@@ -273,6 +273,12 @@ through incremental blob I/O, opening a blob handle per call. That is the same r
 that does not hold a Guid is corruption, and an exception names it where `TryParse` would hand back `Guid.Empty`.
 Revisit only if the provider gains a span read over `sqlite3_column_text`.
 
+**A row's type is resolved by its stored `type` name first** (fisher#795, `EventGraph.ResolveStoredEventType`): the
+registered type stored under that name wins, as in Marten and Polecat, and `dotnet_type` answers first only when it
+names that same registered type, or when no registration knows the name. So an event type moved to another namespace
+reads back as the new type while the old one is still loaded. Every hydration path asks it after the upcasters, never
+`ResolveEventType` directly. A test that wants a row unknown has to overwrite both `type` and `dotnet_type`.
+
 ### Table naming
 
 `main` → `fi_events`; any other `DatabaseSchemaName` → `compliance_fi_events`. Every `DbObjectName`
@@ -948,10 +954,10 @@ Six things that are decisions rather than mechanics:
   collected rather than merged, and each flushes its own operations into the shared transaction,
   because an operation is configured against a session as its storage context and that is what
   carries tenancy.
-- **The loader diverges from the stream reads on purpose.** Fisher's stream reads skip an
-  unresolvable `dotnet_type` unconditionally so a deployment can still read events it does not know
-  about; the daemon must not, because silently skipping one leaves the projection permanently wrong.
-  It honours `SkipUnknownEvents` and otherwise throws `UnknownEventTypeException`, which implements
+- **The loader keeps its own policy.** Since fisher#795 every other read (stream reads, `LoadAsync`, raw event
+  queries, DCB tag reads; `FisherEventsRowReader.ReadKnownEventAcrossStreams` and the stream readers) throws
+  `UnknownEventTypeException` for a row no name resolves, as Marten and Polecat do; they used to skip it. The
+  daemon honours `SkipUnknownEvents` and otherwise throws `UnknownEventTypeException`, which implements
   JasperFx's `IEventFailureContext` so the shard failure can be classified without knowing Fisher's
   exception types.
   ⚠️ **The serialization half of that was missing entirely, and the flag governing it defaulted to
@@ -3424,9 +3430,8 @@ mapping, the column, and the sub-class storage.
   spelled differently would put two conventions in one column.
 - **An unknown alias throws rather than falling back to the base.** A row written by a deployment that
   knew a sub-class this one does not is a real configuration gap; deserializing it as the base hands
-  back an object quietly missing whatever the sub-class added. Deliberately the opposite of the event
-  reads' policy, which skip an unresolvable `dotnet_type` — an event store must stay readable by a
-  deployment that does not know every event, where a document load has one right answer.
+  back an object quietly missing whatever the sub-class added. The event reads throw too since
+  fisher#795.
 - **An abstract or interface base is a hierarchy with nothing registered**, so its table carries the
   column from the first migration. Adding it later would leave the rows already written with no
   discriminator to read.

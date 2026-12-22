@@ -91,8 +91,8 @@ var stream = await session.Events.FetchForWriting<Order>(orderId);
 A stored snapshot if there is one, live aggregation otherwise — so your command handlers do not
 change when the lifecycle does.
 
-## Unknown event types are skipped
+## Unknown event types fail the read <Badge type="tip" text="New in 2.4" />
 
-A stream read skips an event whose `dotnet_type` this deployment cannot resolve, so an application can
-still read streams containing events it does not know about. The
-[async daemon does not](/events/projections/async-daemon), for the opposite and equally good reason.
+A stream read throws `JasperFx.Events.UnknownEventTypeException` for an event whose type this deployment cannot
+resolve, by its stored type name or its `dotnet_type`, as Marten and Polecat do. Before 2.4 it skipped the event, so
+a live aggregation folded without it ([fisher#795](https://github.com/JasperFx/fisher/issues/795)).

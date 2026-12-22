@@ -30,14 +30,18 @@ See [Live Aggregations](/events/projections/live-aggregates).
 
 ## Unknown event types
 
-::: tip
-**Stream reads skip an unresolvable `dotnet_type` unconditionally**, so a deployment can still read
-events it does not know about.
+<Badge type="tip" text="New in 2.4" /> A stored event reads back as the event type **registered under its stored
+type name** first, and only falls back to its `dotnet_type` when no registered type has that name, as in Marten
+and Polecat. So an event type moved to another namespace, keeping its class name, reads back as the new type even
+while the old one is still loaded. Register the type up front (`Events.AddEventType<T>()`) when the reading side may
+not have appended it yet.
 
-The [async daemon](/events/projections/async-daemon) must **not** do that — silently skipping one
-would leave the projection permanently wrong — so it honours `SkipUnknownEvents` and otherwise throws.
-Two different policies, each right for its caller.
-:::
+<Badge type="tip" text="New in 2.4" /> **An event whose type resolves to nothing fails the read** with
+`JasperFx.Events.UnknownEventTypeException`, naming its `dotnet_type` and sequence: a stream read, `LoadAsync` of
+one event, a raw event query (`QueryEventsAsync`, `QueryRawEvents()`) and a DCB tag read. Before 2.4 those reads
+left the event out, so an aggregate folded without it
+([fisher#795](https://github.com/JasperFx/fisher/issues/795)). The
+[async daemon](/events/projections/async-daemon) is unchanged: it honours `SkipUnknownEvents` and otherwise throws.
 
 A body that *will not parse* is a different matter and is never skipped by a stream read: it surfaces
 as `JasperFx.Events.EventDeserializationFailureException`, carrying the sequence, the stored event

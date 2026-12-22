@@ -951,20 +951,8 @@ public class event_append_compliance
 public class stream_identity_guard_compliance
     : StreamIdentityGuardCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>;
 
-public class event_type_mapping_compliance : EventTypeMappingCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>
-{
-    public override async ValueTask InitializeAsync()
-    {
-        await base.InitializeAsync();
-        FisherComplianceKnownGaps.SkipIfKnownGap(Gaps);
-    }
-
-    private static readonly Dictionary<string, string> Gaps = new()
-    {
-        [nameof(an_event_type_moved_to_another_namespace_reads_back_as_the_type_registered_under_its_name)] =
-            "a stored event resolves by its .NET type name before its event type name, so a type moved to another namespace reads back as the old type while it is still loaded"
-    };
-}
+public class event_type_mapping_compliance
+    : EventTypeMappingCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>;
 
 public class aggregation_convention_compliance
     : AggregationConventionCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>;
@@ -997,20 +985,8 @@ public class dcb_conjoined_tenancy_compliance
     : DcbConjoinedTenancyCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>;
 
 // jasperfx#1469: the failure categories ComplianceExceptionKind declared and no running fact asserted
-public class event_failure_category_compliance : EventFailureCategoryCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>
-{
-    public override async ValueTask InitializeAsync()
-    {
-        await base.InitializeAsync();
-        FisherComplianceKnownGaps.SkipIfKnownGap(Gaps);
-    }
-
-    private static readonly Dictionary<string, string> Gaps = new()
-    {
-        [nameof(reading_a_stream_with_an_event_of_an_unknown_type_fails_as_an_unknown_event_type)] =
-            "reading a stream skips an event whose type it cannot resolve instead of throwing UnknownEventTypeException"
-    };
-}
+public class event_failure_category_compliance
+    : EventFailureCategoryCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>;
 
 // jasperfx#1470 / #1482 / #1493: the daemon contract
 public class extended_progression_compliance

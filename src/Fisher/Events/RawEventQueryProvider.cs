@@ -63,7 +63,8 @@ internal sealed class RawEventQueryProvider : EventTableQueryProvider<IEvent>
         var ctx = new EventHydrationContext(Graph, session.FisherSerializer, string.Empty, TenantId);
         var slots = MetadataSlots.For(Graph.EventOptions);
 
-        return await FisherEventsRowReader.ReadEventAcrossStreams(reader, ctx, slots,
+        // fisher#795: an event whose type resolves to nothing throws rather than being left out
+        return await FisherEventsRowReader.ReadKnownEventAcrossStreams(reader, ctx, slots,
             Graph.StreamIdentity == StreamIdentity.AsGuid, token).ConfigureAwait(false);
     }
 

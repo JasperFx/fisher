@@ -121,7 +121,7 @@ internal static class FisherEventsRowReader
 
         try
         {
-            data = ReadBodyAsJson(reader, ctx, slots, dotNetTypeName);
+            data = ReadBodyAsJson(reader, ctx, slots, typeName, dotNetTypeName);
         }
         catch (Exception e) when (IsBodyFailure(e))
         {
@@ -142,7 +142,7 @@ internal static class FisherEventsRowReader
     }
 
     private static JsonElement ReadBodyAsJson(DbDataReader reader, in EventHydrationContext ctx,
-        in MetadataSlots slots, string? dotNetTypeName)
+        in MetadataSlots slots, string typeName, string? dotNetTypeName)
     {
         // Per row, not per type — same rule as ReadEventCore. data_binary being null is what decides
         // which column holds this row's body, so rows written before a type was marked [BinaryEvent]
@@ -152,7 +152,8 @@ internal static class FisherEventsRowReader
             return JsonDocument.Parse(reader.GetString(4)).RootElement.Clone();
         }
 
-        var resolvedType = ctx.EventGraph.ResolveEventType(dotNetTypeName);
+        // fisher#795: by the stored event type name first, as every other hydration path
+        var resolvedType = ctx.EventGraph.ResolveStoredEventType(typeName, dotNetTypeName);
 
         if (resolvedType is null)
         {
@@ -171,18 +172,16 @@ internal static class FisherEventsRowReader
 
     /// <summary>
     ///     Read the current row as a hydrated <see cref="IEvent" /> for a Guid-identified stream.
-    ///     Returns null when <c>dotnet_type</c> does not resolve to a type this process knows, so
-    ///     callers can skip with a single <c>continue</c>.
     /// </summary>
-    internal static async ValueTask<IEvent?> ReadEventAsGuid(DbDataReader reader, EventHydrationContext ctx,
+    /// <exception cref="UnknownEventTypeException">
+    ///     fisher#795: the row's type resolves to nothing in this process. It used to be skipped, so an aggregate
+    ///     folded without it; Marten and Polecat throw.
+    /// </exception>
+    internal static async ValueTask<IEvent> ReadEventAsGuid(DbDataReader reader, EventHydrationContext ctx,
         MetadataSlots slots, CancellationToken token)
     {
-        var @event = await ReadEventCore(reader, ctx, slots, token).ConfigureAwait(false);
-
-        if (@event is null)
-        {
-            return null;
-        }
+        var @event = await ReadEventCore(reader, ctx, slots, token).ConfigureAwait(false)
+                     ?? throw UnknownEventType(reader);
 
         @event.StreamId = ctx.StreamId is Guid g ? g : Guid.Empty;
         return @event;
@@ -191,15 +190,12 @@ internal static class FisherEventsRowReader
     /// <summary>
     ///     Read the current row as a hydrated <see cref="IEvent" /> for a string-identified stream.
     /// </summary>
-    internal static async ValueTask<IEvent?> ReadEventAsString(DbDataReader reader, EventHydrationContext ctx,
+    /// <exception cref="UnknownEventTypeException">As <see cref="ReadEventAsGuid" /> (fisher#795).</exception>
+    internal static async ValueTask<IEvent> ReadEventAsString(DbDataReader reader, EventHydrationContext ctx,
         MetadataSlots slots, CancellationToken token)
     {
-        var @event = await ReadEventCore(reader, ctx, slots, token).ConfigureAwait(false);
-
-        if (@event is null)
-        {
-            return null;
-        }
+        var @event = await ReadEventCore(reader, ctx, slots, token).ConfigureAwait(false)
+                     ?? throw UnknownEventType(reader);
 
         @event.StreamKey = ctx.StreamId.ToString();
         return @event;
@@ -237,6 +233,28 @@ internal static class FisherEventsRowReader
         }
 
         return @event;
+    }
+
+    /// <summary>
+    ///     <see cref="ReadEventAcrossStreams" /> for a read that cannot leave an event out (fisher#795): a stream read,
+    ///     a raw event query or a DCB tag read throws <see cref="UnknownEventTypeException" /> for a row whose type
+    ///     resolves to nothing, as Marten and Polecat do, where they used to skip it. The async daemon and the stored
+    ///     event rewriter keep <see cref="ReadEventAcrossStreams" />, which returns null: the daemon applies its own
+    ///     <c>SkipUnknownEvents</c> policy, and the rewriter leaves an unreadable row as it is.
+    /// </summary>
+    internal static async ValueTask<IEvent> ReadKnownEventAcrossStreams(DbDataReader reader,
+        EventHydrationContext ctx, MetadataSlots slots, bool isGuidIdentity, CancellationToken token)
+        => await ReadEventAcrossStreams(reader, ctx, slots, isGuidIdentity, token).ConfigureAwait(false)
+           ?? throw UnknownEventType(reader);
+
+    /// <summary>
+    ///     The refusal for a row whose type resolves to nothing, naming its <c>dotnet_type</c> (or its stored event
+    ///     type name when it has none) and its sequence.
+    /// </summary>
+    internal static UnknownEventTypeException UnknownEventType(DbDataReader reader)
+    {
+        var (sequence, dotNetTypeName) = ReadUnresolvedIdentity(reader);
+        return new UnknownEventTypeException(dotNetTypeName ?? reader.GetString(5), sequence);
     }
 
     /// <summary>
@@ -416,7 +434,9 @@ internal static class FisherEventsRowReader
             throw DeserializationFailure(ctx, seqId, typeName, reader.GetString(2), tenantId, e);
         }
 
-        var resolvedType = upcast?.GetType() ?? ctx.EventGraph.ResolveEventType(dotNetTypeName);
+        // fisher#795: by the stored event type name first (EventGraph.ResolveStoredEventType), so an event type moved
+        // to another namespace reads back as the registered type rather than the old one while that is still loaded
+        var resolvedType = upcast?.GetType() ?? ctx.EventGraph.ResolveStoredEventType(typeName, dotNetTypeName);
 
         if (resolvedType is null)
         {

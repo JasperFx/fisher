@@ -281,7 +281,9 @@ public class daemon_event_loading : IAsyncLifetime
         {
             await using var command = connection.CreateCommand();
             command.CommandText =
-                "update fi_events set dotnet_type = 'No.Such.Type, NoSuchAssembly' where seq_id = 2";
+                // Both names go: since fisher#795 a row reads back as the registered type stored under its type name
+                // first, so overwriting dotnet_type alone no longer makes it unknown
+                "update fi_events set type = 'no_such_type', dotnet_type = 'No.Such.Type, NoSuchAssembly' where seq_id = 2";
             (await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken)).ShouldBe(1);
         }
 
@@ -297,6 +299,33 @@ public class daemon_event_loading : IAsyncLifetime
         page.Count.ShouldBe(1);
         page.Single().Data.ShouldBeOfType<QuestStarted>();
         page.Ceiling.ShouldBe(2);
+    }
+
+    /// <summary>
+    ///     fisher#795, Fisher's side of polecat#1268: a row written before its event type moved to another namespace
+    ///     names a <c>dotnet_type</c> that no longer resolves, but keeps the stored type name the moved type is
+    ///     registered under. The filtered daemon pages by that name (<c>and type in (...)</c>), so the row is loaded,
+    ///     and hydrated as the registered type rather than refused as unknown.
+    /// </summary>
+    [Fact]
+    public async Task a_row_written_under_a_type_since_moved_to_another_namespace_loads_through_the_filter()
+    {
+        await AppendAsync(new QuestStarted("moved"));
+
+        await using (var connection =
+                     await _store.Database.OpenConnectionAsync(TestContext.Current.CancellationToken))
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText =
+                "update fi_events set dotnet_type = 'Old.Namespace.QuestStarted, OldAssembly' where seq_id = 1";
+            (await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken)).ShouldBe(1);
+        }
+
+        var page = await FilteredLoader().LoadAsync(Request(0, 1), TestContext.Current.CancellationToken);
+        page.Single().Data.ShouldBeOfType<QuestStarted>().Name.ShouldBe("moved");
+
+        (await TheLoader.LoadAsync(Request(0, 1), TestContext.Current.CancellationToken))
+            .Single().Data.ShouldBeOfType<QuestStarted>();
     }
 
     /// <summary>
@@ -395,7 +424,8 @@ public class daemon_event_loading : IAsyncLifetime
         {
             await using var command = connection.CreateCommand();
             command.CommandText =
-                "update fi_events set dotnet_type = 'No.Such.Type, NoSuchAssembly' where seq_id = 1";
+                // Both names go (fisher#795)
+                "update fi_events set type = 'no_such_type', dotnet_type = 'No.Such.Type, NoSuchAssembly' where seq_id = 1";
             (await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken)).ShouldBe(1);
         }
 

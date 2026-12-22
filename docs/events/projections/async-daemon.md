@@ -98,9 +98,13 @@ what carries tenancy.
 
 ## Unknown event types
 
-The daemon **does not** skip an event whose type it cannot resolve, where a
-[stream read does](/events/querying#unknown-event-types). Silently skipping one would leave the
+The daemon **does not** skip an event whose type it cannot resolve, and since 2.4 neither does a
+[stream read](/events/querying#unknown-event-types). Silently skipping one would leave the
 projection permanently wrong.
+
+A projection or subscription that names its event types filters the daemon's page by the stored event type name,
+not the `dotnet_type`, so an event written before its type moved to another namespace is still loaded, and since
+2.4 it reads back as the registered type ([fisher#795](https://github.com/JasperFx/fisher/issues/795)).
 
 ```cs
 opts.Projections.Errors.SkipUnknownEvents = true;   // if you really want that
