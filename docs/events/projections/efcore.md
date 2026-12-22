@@ -46,6 +46,25 @@ Two exceptions, each for a real reason:
   through `ProjectToEfCore`, including during live aggregation:
 
 <!-- snippet: sample_fisher_ef_core_aggregation_side_effect -->
+<a id='snippet-sample_fisher_ef_core_aggregation_side_effect'></a>
+```cs
+public class ComplianceOrderProjection(Func<ComplianceEfDbContext> contextFactory)
+    : SingleStreamProjection<ComplianceEfOrder, Guid>
+{
+    public override ValueTask<ComplianceEfOrder?> EvolveAsync(ComplianceEfOrder? snapshot, Guid id,
+        IQuerySession session, IEvent e, CancellationToken cancellation)
+    {
+        if (session.EfCoreContext<ComplianceEfOrder, ComplianceEfDbContext>() is { } context)
+        {
+            return new ValueTask<ComplianceEfOrder?>(ComplianceEfProjections.ApplyOrder(snapshot, e, context));
+        }
+
+        using var scratch = contextFactory();
+        return new ValueTask<ComplianceEfOrder?>(ComplianceEfProjections.ApplyOrder(snapshot, e, scratch));
+    }
+}
+```
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.EntityFrameworkCore.Tests/Compliance/ef_core_projection_compliance.cs#L21-L37' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_fisher_ef_core_aggregation_side_effect' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 - **`EfCoreContext<TDoc, TId, TContext>()`** on the identity setter JasperFx hands `DetermineActionAsync` reaches the
