@@ -3,6 +3,9 @@
 SQLite is a file, so Aspire has nothing to start for Fisher: the AppHost's job is to say *which
 file* and hand that to the service. Two routes.
 
+For a whole system on Aspire, see the tutorial [The Critter Stack on .NET Aspire](https://jasperfx.net/tutorials/aspire/)
+on jasperfx.net. Its sample uses Marten and PostgreSQL, and the service defaults, startup and dashboard pages apply to Fisher as well.
+
 ## `Fisher.Aspire.Hosting`
 
 ```shell
