@@ -1917,14 +1917,6 @@ internal partial class FisherSession : IDocumentSession, ITenantOperations, ISto
     ///     session as their storage context, and the executor's exception transforms are what turn a
     ///     SQLite constraint code into Fisher's own exception types.
     /// </remarks>
-    internal Task ExecuteOperationsAsync(SqliteConnection connection, SqliteTransaction transaction,
-        IReadOnlyList<Weasel.Storage.IStorageOperation> operations, CancellationToken token)
-        => operations.Count == 0
-            ? Task.CompletedTask
-            : ExecuteBatchAsync(connection, transaction, operations, token);
-
-    /// <summary>
-    ///     How many commands the last batch actually prepared, against how many operations it ran.
     private DateTimeOffset? _saveTimestamp;
 
     /// <summary>
@@ -1935,6 +1927,14 @@ internal partial class FisherSession : IDocumentSession, ITenantOperations, ISto
     /// </summary>
     internal DateTimeOffset SaveTimestamp => _saveTimestamp ??= Storage.SqliteTimestamp.NowToTheMillisecond();
 
+    internal Task ExecuteOperationsAsync(SqliteConnection connection, SqliteTransaction transaction,
+        IReadOnlyList<Weasel.Storage.IStorageOperation> operations, CancellationToken token)
+        => operations.Count == 0
+            ? Task.CompletedTask
+            : ExecuteBatchAsync(connection, transaction, operations, token);
+
+    /// <summary>
+    ///     How many commands the last batch actually prepared, against how many operations it ran.
     ///     Read by the tests that pin the statement coalescing; nothing in production branches on it.
     /// </summary>
     internal int LastBatchCommandCount { get; private set; }
