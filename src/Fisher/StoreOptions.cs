@@ -886,15 +886,17 @@ public class StoreOptions
     /// <summary>
     ///     Port of marten#6351: once the configuration is final, wrap the serializer's resolver so
     ///     <see cref="JasperFx.IBinaryDocument.BinaryData" /> stays out of the JSON, whatever replaced it since the
-    ///     serializer was built (<see cref="ConfigureSerialization" />'s configure action, <c>NonPublicMembersStorage</c>,
-    ///     or the serializer's <c>Configure()</c>). A custom <see cref="Serialization.ISerializer" />
-    ///     is its own business, and the docs say so.
+    ///     serializer was built. Weasel's <c>SystemTextJsonSerializer</c> keeps it out in its constructors and its
+    ///     <c>Configure()</c> (weasel#956); this catches what those cannot see, a resolver replaced straight on
+    ///     <c>serializer.Options</c> (<see cref="ConfigureSerialization" />'s configure action, or
+    ///     <c>NonPublicMembersStorage</c>). <c>ExcludeFrom</c> is idempotent. A custom
+    ///     <see cref="Serialization.ISerializer" /> is its own business, and the docs say so.
     /// </summary>
     internal void ExcludeBinaryDataFromJson()
     {
         if (Serializer is Weasel.Core.SystemTextJsonSerializer stj)
         {
-            Serialization.BinaryDocumentTypeInfoResolver.ExcludeFrom(stj.Options);
+            Weasel.Core.BinaryDocumentTypeInfoResolver.ExcludeFrom(stj.Options);
         }
     }
 

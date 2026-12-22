@@ -57,13 +57,12 @@ public class Serializer : SystemTextJsonSerializer, ISerializer, Weasel.Storage.
     {
         Options.AllowOutOfOrderMetadataProperties = true;
 
-        // Port of marten#6351: IBinaryDocument.BinaryData is stored in the binary_data column, never in the JSON
-        BinaryDocumentTypeInfoResolver.ExcludeFrom(Options);
+        // IBinaryDocument.BinaryData is stored in the binary_data column, never in the JSON (port of marten#6351).
+        // Weasel's SystemTextJsonSerializer keeps it out in its constructors and its Configure() since weasel#956.
     }
 
     /// <summary>Construct over caller-supplied options.</summary>
     public Serializer(JsonSerializerOptions options) : base(options)
     {
-        BinaryDocumentTypeInfoResolver.ExcludeFrom(Options);
     }
 }

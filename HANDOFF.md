@@ -77,6 +77,12 @@ check); `SupportsExternalTableForeignKeys`; and the LINQ claims `SupportsWhereAf
 projection), matched through the suites' "Fisher file.cs::method" provenance comments and only where every covering
 fact passes on Fisher. Theories and documentation samples stayed.
 
+**Weasel 10.4.0** ships the binary-document types Fisher kept copies of for `IBinaryDocument` (weasel#956):
+`Weasel.Storage.DocumentBinaryDataBinder<TDoc>`, a `ChangeTracker<T>` that compares the payload itself, and
+`Weasel.Core.BinaryDocumentTypeInfoResolver`, which Weasel's `SystemTextJsonSerializer` applies in its constructors and
+`Configure()`. Fisher's three copies are deleted; `StoreOptions.ExcludeBinaryDataFromJson()` keeps one `ExcludeFrom`, now
+Weasel's, for a resolver replaced straight on `serializer.Options`.
+
 **`LinqJoinCompliance` has two facts only .NET 11 compiles** (the tuple overloads of `Join`), so the compliance counts
 below differ by framework and are written "N (M on net11.0)"; `scripts/check_scoreboard.py` reads both forms.
 
