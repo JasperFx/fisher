@@ -743,7 +743,13 @@ public class document_metadata_compliance : DocumentMetadataCompliance<FisherDoc
         [nameof(created_before_finds_the_documents_created_before_the_instant)] =
             "Fisher has no CreatedBefore operator (only ModifiedSince / ModifiedBefore)",
         [nameof(modified_since_finds_the_documents_written_after_the_instant)] =
-            "divergence: ModifiedSince is on or after the instant (>=), the shared fact and Marten mean strictly after (>)"
+            "divergence: ModifiedSince is on or after the instant (>=), the shared fact and Marten mean strictly after (>)",
+        // Timing-dependent, so it fails some runs and passes others: last_modified is SQLite's per-statement
+        // strftime('now') at millisecond resolution, so of two documents written in one save the first can be
+        // stamped a millisecond before the second, whose stamp is the fact's instant
+        [nameof(modified_before_finds_the_documents_last_written_before_the_instant)] =
+            "divergence: last_modified is stamped per statement, so a document written earlier in the same save can "
+            + "read as modified before another one's stamp"
     };
 }
 

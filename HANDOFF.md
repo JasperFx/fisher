@@ -62,7 +62,8 @@ check); `SupportsExternalTableForeignKeys`; and the LINQ claims `SupportsWhereAf
 - `DocumentForeignKeyCompliance`: a save does not order its writes by foreign key dependency (three facts); the identity
   cannot be the foreign key.
 - `DocumentMetadataCompliance`: no `CreatedSince` / `CreatedBefore` operators; `ModifiedSince` is `>=` where the fact
-  means `>` (a divergence).
+  means `>` (a divergence); and `last_modified` is stamped per statement at millisecond resolution, so
+  `modified_before_finds_the_documents_last_written_before_the_instant` fails some runs (timing-dependent).
 - `PatchingCompliance`: `Increment` on a dictionary entry is refused (seven facts); `Remove(member, predicate)` honours
   its `RemoveFirst` default where Marten removes every match (a divergence).
 - LINQ: a projected collection `Count` reads back 0; a negative collection index and a join of a join are translated
