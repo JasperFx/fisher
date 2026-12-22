@@ -1056,20 +1056,8 @@ public class daemon_error_handling_compliance
     : DaemonErrorHandlingCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>;
 
 // jasperfx#1488 part 3: database-per-tenant tenancy. A tenant is a file on Fisher.
-public class multi_database_tenancy_compliance : MultiDatabaseTenancyCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>
-{
-    public override async ValueTask InitializeAsync()
-    {
-        await base.InitializeAsync();
-        FisherComplianceKnownGaps.SkipIfKnownGap(Gaps);
-    }
-
-    private static readonly Dictionary<string, string> Gaps = new()
-    {
-        [nameof(a_session_that_names_no_tenant_is_refused)] =
-            "a session that names no tenant under database-per-tenant fails with Fisher's UnknownTenantException for *DEFAULT*, not DefaultTenantUsageDisabledException"
-    };
-}
+public class multi_database_tenancy_compliance
+    : MultiDatabaseTenancyCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>;
 
 // jasperfx#1468: skips on SupportsTenantPartitionedEvents
 public class tenant_partitioned_events_compliance
