@@ -86,7 +86,9 @@ Fisher 1.x had its own `Fisher.Patching.IPatchExpression<T>`. Adopting the share
 defaults, each to Marten's meaning:
 
 - `Insert` with no index **appends**; 1.x inserted at the front. Pass `0` for the old behaviour.
-- `Remove` takes the **first** match; 1.x removed every match. Pass `RemoveAction.RemoveAll`.
+- `Remove` takes the **first** match; 1.x removed every match. Pass `RemoveAction.RemoveAll`. The predicate form,
+  `Remove(x => x.Spots, s => ...)`, honours `RemoveFirst` and `RemoveAll` exactly as the value form does, with the same
+  default: the Critter Stack's ruled contract (marten#6406), which Marten and Polecat follow too.
 - `Duplicate` copies the source member's **stored** value and takes no value of its own. 1.x's
   `Duplicate(source, value, destinations)` is now `Set(source, value).Duplicate(source, destinations)`.
 

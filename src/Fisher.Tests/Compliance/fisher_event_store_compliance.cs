@@ -997,7 +997,7 @@ public class patching_compliance : PatchingCompliance<FisherDocumentComplianceFi
     private static readonly Dictionary<string, string> Gaps = new()
     {
         [nameof(remove_complex_elements_by_predicate)] =
-            "divergence: Remove(member, predicate) honours its RemoveAction.RemoveFirst default and removes the first match only, where the shared fact (and Marten) remove every match"
+            "the shared fact predates marten#6406: Remove(member, predicate) honours RemoveFirst (the default) and RemoveAll exactly as the value form does, which is the ruled contract; the fact expects every match under the default and is being changed upstream"
     };
 }
 

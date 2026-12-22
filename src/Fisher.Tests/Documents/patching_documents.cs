@@ -205,6 +205,10 @@ public class patching_documents : IAsyncLifetime
         (await Reload(_frodo)).Flies.ShouldBe(["olive", "dun"]);
     }
 
+    /// <summary>
+    ///     marten#6406's ruling, which Fisher already followed: the predicate form honours <c>RemoveFirst</c> (the
+    ///     default, as for the value form) and <c>RemoveAll</c> exactly as the value form does.
+    /// </summary>
     [Fact]
     public async Task remove_by_predicate()
     {
