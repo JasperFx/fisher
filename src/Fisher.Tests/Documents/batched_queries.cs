@@ -169,7 +169,12 @@ public class batched_queries : IAsyncLifetime
 
         // No tag type is registered, so both reads throw
         var exists = batch.EventsExist(new EventTagQuery().Or<string>("nope"));
+        // Angler has nothing to fold events with, which JFXEVT007 (JasperFx 3.34+) rejects at a
+        // FetchForWritingByTags call. This read is meant to fail before any fold, so the boundary
+        // model is never used: the diagnostic is silenced for this one call.
+#pragma warning disable JFXEVT007
         var boundary = batch.FetchForWritingByTags<Angler>(new EventTagQuery().Or<string>("nope"));
+#pragma warning restore JFXEVT007
         var declaredAfterTheFailures = batch.Load<Angler>(_frodo);
 
         await Should.ThrowAsync<AggregateException>(() => batch.Execute(Token));
