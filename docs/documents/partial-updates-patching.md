@@ -53,6 +53,7 @@ too, so patch code reads the same against all three stores.
 .Increment(x => x.Count)                  // int, long, double, float, decimal
 .Increment(x => x.Total, 5m)
 .Increment(x => x.MaybeCount)             // the nullable overloads, from Fisher.Patching
+.Increment(x => x.CountsByKey["key"])     // one dictionary entry, New in 2.4
 
 .Append(x => x.Tags, "urgent")
 .AppendIfNotExists(x => x.Tags, "urgent")
@@ -95,6 +96,11 @@ interface does not declare them.
 
 Element predicates go through the same parser a LINQ `Any(...)` over the member does, so they support
 and refuse exactly what that does.
+
+<Badge type="tip" text="New in 2.4" /> `Increment` takes one entry of a dictionary member, `x => x.Counts[key]`, as
+Marten and Polecat do; before 2.4 it was refused ([fisher#799](https://github.com/JasperFx/fisher/issues/799)). The key
+is evaluated when the patch is built and addressed as the serializer writes it (its invariant string form: a `Guid`
+lowercase, an enum by name), and an absent entry starts from zero.
 
 ### The by-name overloads take the *stored* key
 

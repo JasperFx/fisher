@@ -996,20 +996,6 @@ public class patching_compliance : PatchingCompliance<FisherDocumentComplianceFi
 
     private static readonly Dictionary<string, string> Gaps = new()
     {
-        [nameof(increment_for_int_from_dictionary)] =
-            "a patch target must be a document member, so Increment on a dictionary entry (x => x.Dict[\"key\"]) is refused",
-        [nameof(increment_for_int_with_explicit_increment_from_dictionary)] =
-            "a patch target must be a document member, so Increment on a dictionary entry (x => x.Dict[\"key\"]) is refused",
-        [nameof(increment_for_int_from_dictionary_with_guid_key)] =
-            "a patch target must be a document member, so Increment on a dictionary entry (x => x.Dict[\"key\"]) is refused",
-        [nameof(increment_for_long_from_dictionary)] =
-            "a patch target must be a document member, so Increment on a dictionary entry (x => x.Dict[\"key\"]) is refused",
-        [nameof(increment_for_double_from_dictionary)] =
-            "a patch target must be a document member, so Increment on a dictionary entry (x => x.Dict[\"key\"]) is refused",
-        [nameof(increment_for_float_from_dictionary)] =
-            "a patch target must be a document member, so Increment on a dictionary entry (x => x.Dict[\"key\"]) is refused",
-        [nameof(increment_for_decimal_from_dictionary)] =
-            "a patch target must be a document member, so Increment on a dictionary entry (x => x.Dict[\"key\"]) is refused",
         [nameof(remove_complex_elements_by_predicate)] =
             "divergence: Remove(member, predicate) honours its RemoveAction.RemoveFirst default and removes the first match only, where the shared fact (and Marten) remove every match"
     };

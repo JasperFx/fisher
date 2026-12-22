@@ -267,6 +267,35 @@ public class patching_documents : IAsyncLifetime
         (await Reload(_frodo)).Flies.ShouldBe(["first", "dun", "olive", "last"]);
     }
 
+    /// <summary>
+    ///     fisher#799: <c>Increment</c> on one entry of a dictionary member, by a constant key, a captured key and a
+    ///     Guid key, and an absent entry starts from zero. It used to be refused: a patch target had to be a member.
+    /// </summary>
+    [Fact]
+    public async Task increment_a_dictionary_entry()
+    {
+        var spot = Guid.NewGuid();
+        await using (var session = _store.LightweightSession())
+        {
+            session.Patch<Angler>(_frodo).Append(x => x.Licences, "shire", 1);
+            await session.SaveChangesAsync(Token);
+        }
+
+        var key = "bree.land";
+        await using (var session = _store.LightweightSession())
+        {
+            session.Patch<Angler>(_frodo)
+                .Increment(x => x.Licences["shire"])
+                .Increment(x => x.Licences[key], 5)
+                .Increment(x => x.CatchesBySpot[spot], 2);
+            await session.SaveChangesAsync(Token);
+        }
+
+        var angler = await Reload(_frodo);
+        angler.Licences.ShouldBe(new Dictionary<string, int> { ["shire"] = 2, ["bree.land"] = 5 });
+        angler.CatchesBySpot[spot].ShouldBe(2);
+    }
+
     [Fact]
     public async Task dictionary_append_and_remove()
     {
@@ -744,6 +773,8 @@ public class patching_documents : IAsyncLifetime
         public List<Spot> Spots { get; set; } = [];
 
         public Dictionary<string, int> Licences { get; set; } = [];
+
+        public Dictionary<Guid, int> CatchesBySpot { get; set; } = [];
 
         public float Weight { get; set; }
     }
