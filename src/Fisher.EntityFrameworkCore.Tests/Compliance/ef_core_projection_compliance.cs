@@ -13,19 +13,28 @@ namespace Fisher.EntityFrameworkCore.Tests.Compliance;
 
 /// <summary>
 ///     Fisher reaches EF from an aggregation projection by swapping its document storage
-///     (<c>ProjectToEfCore</c>), so the projection itself is an ordinary single stream projection. Its apply gets no
-///     DbContext of its own: the shared logic's side effect goes to a context that is disposed unsaved, and the fact
-///     that checks it is skipped by name below.
+///     (<c>ProjectToEfCore</c>), so the projection itself is an ordinary single stream projection. fisher#801: its
+///     apply reaches the storage's own DbContext through <c>session.EfCoreContext&lt;TDoc, TContext&gt;()</c>, so the
+///     shared logic's side effect is saved with the aggregate. Live aggregation has no storage, so it folds against a
+///     scratch context that is never saved.
 /// </summary>
+#region sample_fisher_ef_core_aggregation_side_effect
 public class ComplianceOrderProjection(Func<ComplianceEfDbContext> contextFactory)
     : SingleStreamProjection<ComplianceEfOrder, Guid>
 {
-    public override ComplianceEfOrder? Evolve(ComplianceEfOrder? snapshot, Guid id, IEvent e)
+    public override ValueTask<ComplianceEfOrder?> EvolveAsync(ComplianceEfOrder? snapshot, Guid id,
+        IQuerySession session, IEvent e, CancellationToken cancellation)
     {
+        if (session.EfCoreContext<ComplianceEfOrder, ComplianceEfDbContext>() is { } context)
+        {
+            return new ValueTask<ComplianceEfOrder?>(ComplianceEfProjections.ApplyOrder(snapshot, e, context));
+        }
+
         using var scratch = contextFactory();
-        return ComplianceEfProjections.ApplyOrder(snapshot, e, scratch);
+        return new ValueTask<ComplianceEfOrder?>(ComplianceEfProjections.ApplyOrder(snapshot, e, scratch));
     }
 }
+#endregion
 
 public class ComplianceCustomerHistoryProjection : MultiStreamProjection<ComplianceEfCustomerHistory, string>
 {
@@ -180,43 +189,8 @@ public class FisherEfCoreProjectionFixture : EfCoreProjectionComplianceFixture
     }
 }
 
-/// <summary>
-///     fisher#790: the one fact Fisher cannot pass, skipped by name after the suite is initialized (the shape of
-///     Fisher.Tests' <c>FisherComplianceKnownGaps</c>). Fisher's EF-backed aggregation swaps the projection's document
-///     storage (<c>ProjectToEfCore</c>), so the projection's apply gets no DbContext of its own to write a side effect
-///     through; the shared logic's side effect goes to a context that is never saved.
-/// </summary>
-internal static class EfCoreComplianceKnownGaps
-{
-    private const string SideEffect =
-        "an EF-backed aggregation projection's apply gets no DbContext of its own, so a side effect written through one "
-        + "is not saved with the aggregate";
+public class inline_ef_core_projection_compliance : InlineEfCoreProjectionCompliance<FisherEfCoreProjectionFixture>;
 
-    public static void SkipIfKnownGap()
-    {
-        if (TestContext.Current.TestMethod?.MethodName == "a_side_effect_written_through_the_dbcontext_lands_with_the_aggregate")
-        {
-            Assert.Skip($"Known Fisher gap, {SideEffect}: skipped until it is fixed.");
-        }
-    }
-}
-
-public class inline_ef_core_projection_compliance : InlineEfCoreProjectionCompliance<FisherEfCoreProjectionFixture>
-{
-    public override async ValueTask InitializeAsync()
-    {
-        await base.InitializeAsync();
-        EfCoreComplianceKnownGaps.SkipIfKnownGap();
-    }
-}
-
-public class async_ef_core_projection_compliance : AsyncEfCoreProjectionCompliance<FisherEfCoreProjectionFixture>
-{
-    public override async ValueTask InitializeAsync()
-    {
-        await base.InitializeAsync();
-        EfCoreComplianceKnownGaps.SkipIfKnownGap();
-    }
-}
+public class async_ef_core_projection_compliance : AsyncEfCoreProjectionCompliance<FisherEfCoreProjectionFixture>;
 
 public class live_ef_core_aggregation_compliance : LiveEfCoreAggregationCompliance<FisherEfCoreProjectionFixture>;

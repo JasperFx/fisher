@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using JasperFx.Events.Aggregation;
 using Microsoft.EntityFrameworkCore;
 
@@ -68,8 +69,50 @@ public static class EfCoreProjectionExtensions
             session.AddTransactionParticipant(
                 DbContextTransactionParticipant<TContext>.MovingOntoFishersConnection(context));
 
+            // fisher#801: so the projection's apply can reach the same context (EfCoreContext<TDoc, TContext> below)
+            lock (BatchContexts)
+            {
+                BatchContexts.GetOrCreateValue(session)[typeof(TDoc)] = context;
+            }
+
             return new EfCoreProjectionStorage<TDoc, TId, TContext>(context, tenantId);
         });
+    }
+
+    // fisher#801: the context each EF-backed document type's storage was built with, per session. Weak, so a session
+    // and its contexts go when the batch does.
+    private static readonly ConditionalWeakTable<object, Dictionary<Type, DbContext>> BatchContexts = new();
+
+    /// <summary>
+    ///     fisher#801: the <c>DbContext</c> this session's projection storage for <typeparamref name="TDoc" /> writes
+    ///     through, for an aggregation projection whose apply writes a side effect, an entity other than its
+    ///     aggregate, to EF.
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         Call it from the session-taking overloads JasperFx hands an aggregation projection, typically
+    ///         <c>EvolveAsync(snapshot, id, session, e, token)</c>. Whatever the apply adds to the context is saved with
+    ///         the aggregate, in the same transaction, as with Marten's and Polecat's <c>EfCore*Projection</c> bases;
+    ///         a context the apply made for itself is never saved.
+    ///     </para>
+    ///     <para>
+    ///         Null when <typeparamref name="TDoc" /> is not stored through <c>ProjectToEfCore</c> on this session,
+    ///         which includes live aggregation: it folds in memory and has no storage at all.
+    ///     </para>
+    /// </remarks>
+    public static TContext? EfCoreContext<TDoc, TContext>(this IQuerySession session)
+        where TDoc : class
+        where TContext : DbContext
+    {
+        ArgumentNullException.ThrowIfNull(session);
+
+        lock (BatchContexts)
+        {
+            return BatchContexts.TryGetValue(session, out var contexts)
+                   && contexts.TryGetValue(typeof(TDoc), out var context)
+                ? context as TContext
+                : null;
+        }
     }
 
     /// <summary>
