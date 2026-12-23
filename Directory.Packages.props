@@ -425,19 +425,22 @@
              (fisher#788) and the daemon seams of jasperfx#1493. -->
         <!-- JasperFx 3.36.2 (from 3.36.1), Fisher 2.4 batch: the shared tenant OR-predicate fact and F# codegen
              disposal fixes. No compile break. -->
-        <PackageVersion Include="JasperFx" Version="3.36.2" />
-        <PackageVersion Include="JasperFx.Events" Version="3.36.2" />
+        <!-- JasperFx 3.38.1 (from 3.36.2, spanning 3.37.0 and 3.38.0), for the joint release with Marten 10.7.0 and
+             Polecat 6.5.0. 3.38.1 carries jasperfx#1506: a composite rebuild under per-tenant partitioning recorded
+             each tenant's progress at the highest seq_id of all tenants. -->
+        <PackageVersion Include="JasperFx" Version="3.38.1" />
+        <PackageVersion Include="JasperFx.Events" Version="3.38.1" />
         <!-- The shared cross-store event sourcing compliance suites. Source-only package: the
              suites compile inside Fisher.Tests so JasperFx's aggregate source generator binds
              Fisher's own session types. See src/Fisher.Tests/Compliance. -->
-        <PackageVersion Include="JasperFx.Events.ComplianceTests" Version="3.36.2" />
+        <PackageVersion Include="JasperFx.Events.ComplianceTests" Version="3.38.1" />
         <!-- jasperfx#1475 (fisher#790): the shared suites for the .NET integrations (ASP.NET Core streaming results,
              EF Core projections, the vector projection). Source-only like the package above. -->
-        <PackageVersion Include="JasperFx.Events.ComplianceTests.DotNet" Version="3.36.2" />
-        <PackageVersion Include="JasperFx.Events.SourceGenerator" Version="3.36.2" />
+        <PackageVersion Include="JasperFx.Events.ComplianceTests.DotNet" Version="3.38.1" />
+        <PackageVersion Include="JasperFx.Events.SourceGenerator" Version="3.38.1" />
         <!-- Fisher.Tests only: the Microsoft.Extensions.AI adapter to IEmbeddingProvider, so the
              vector projection page's provider-wiring sample compiles. Fisher itself never takes it. -->
-        <PackageVersion Include="JasperFx.Events.MicrosoftExtensionsAI" Version="3.36.2" />
+        <PackageVersion Include="JasperFx.Events.MicrosoftExtensionsAI" Version="3.38.1" />
 
         <!-- Weasel 9.46.0 (from 9.42.0, spanning 9.43.0, 9.44.0, 9.45.0 and 9.45.1). JasperFx floor
              2.90.2, which Fisher already pins. Reaching Fisher:

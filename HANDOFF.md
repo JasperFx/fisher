@@ -12,12 +12,22 @@ equivalent for and never will.
 [CLAUDE.md](CLAUDE.md) has the architecture and the SQLite traps. This document is the compliance
 scoreboard and the things that are true right now but not obvious from either.
 
-**6095 tests green on net10.0 and 6130 on net11.0** — 5948 (net10.0) / 5983 (net11.0) in `Fisher.Tests`, 91 in
-`Fisher.AspNetCore.Tests` and 56 in `Fisher.EntityFrameworkCore.Tests`. 2457 (2459 on net11.0) of
-them are shared cross-store compliance tests — 1477 event sourcing and 980 (982 on net11.0) document.
+**6103 tests green on net10.0 and 6138 on net11.0** — 5956 (net10.0) / 5991 (net11.0) in `Fisher.Tests`, 91 in
+`Fisher.AspNetCore.Tests` and 56 in `Fisher.EntityFrameworkCore.Tests`. 2465 (2467 on net11.0) of
+them are shared cross-store compliance tests — 1477 event sourcing and 988 (990 on net11.0) document.
 The 30 tests only net11.0 runs are `Fisher.Tests.Unions` and the union-typed events docs sample
 (`union_event_samples`): C# 15 union types compile there alone.
-On JasperFx **3.36.2** / Weasel **10.4.1**, and the .NET 11 GA (11.0.0) Microsoft packages on net11.0.
+On JasperFx **3.38.1** / Weasel **10.4.1**, and the .NET 11 GA (11.0.0) Microsoft packages on net11.0.
+
+## JasperFx 3.38.1
+
+JasperFx 3.38.1 (from 3.36.2, spanning 3.37.0 and 3.38.0), for the joint release with Marten 10.7.0 and Polecat 6.5.0.
+No compile break. 3.37.0 adds eight `PatchingCompliance` facts behind two opt-in flags, and Fisher opts in to both:
+a patch `Remove` from an absent member leaves it absent (jasperfx#1498, fixed here by #802), and the predicate form of
+`Remove` honours `RemoveFirst`/`RemoveAll` (marten#6406, which Fisher already followed). 3.38.0 makes the parked
+identity facts wait for the daemon's shards as well as the store's progression (jasperfx#1499), and 3.38.1 is
+jasperfx#1506: a composite rebuild under per-tenant partitioning recorded each tenant's progress at the highest
+seq_id of all tenants.
 
 ## The 2.4 batch: fisher#792-#801, JasperFx 3.36.2 and Weasel 10.4.1
 
@@ -1833,9 +1843,9 @@ Three of the seven turned up a real defect or a wrong premise, which is the usef
 
 ## Where we are against the compliance suites
 
-`JasperFx.Events.ComplianceTests` 3.36.2 ships 132 suites; Fisher enrolls **132 of them, 2457 (2459 on net11.0) tests**, counting
+`JasperFx.Events.ComplianceTests` 3.38.1 ships 132 suites; Fisher enrolls **132 of them, 2465 (2467 on net11.0) tests**, counting
 the vector projection suite from `JasperFx.Events.ComplianceTests.DotNet` in place of the one excused (`BackfillCompliance`).
-Fisher passes **2457 (2459 on net11.0) of them, across all
+Fisher passes **2465 (2467 on net11.0) of them, across all
 132 suites**. Every suite compiles; every one is also subclassed and running. The five that did not
 pass on the 2.65.0 pin were the upstream ones described at the top of this file, and 2.66.0 closed
 all five.
@@ -2005,7 +2015,7 @@ naming.
 **Green on all one hundred thirty-two is not the same as feature-complete.** The suites cover what is portable
 across stores; "Deliberate gaps" below is still the honest list of what Fisher does not do.
 
-### Green — 132 suites, 2457 (2459 on net11.0) tests
+### Green — 132 suites, 2465 (2467 on net11.0) tests
 
 Event sourcing — 100 suites, 1477 tests:
 
@@ -2112,7 +2122,7 @@ Event sourcing — 100 suites, 1477 tests:
 | `TransientBatchBuildCompliance` | 9 |
 | `VectorProjectionCompliance` | 10 |
 
-Documents — 32 suites, 980 (982 on net11.0) tests, through `FisherDocumentComplianceFixture`:
+Documents — 32 suites, 988 (990 on net11.0) tests, through `FisherDocumentComplianceFixture`:
 
 | Suite | Tests |
 |---|---|
@@ -2146,7 +2156,7 @@ Documents — 32 suites, 980 (982 on net11.0) tests, through `FisherDocumentComp
 | `LinqSelectCompliance` | 107 |
 | `LinqStringCompliance` | 19 |
 | `LinqWhereCompliance` | 174 |
-| `PatchingCompliance` | 69 |
+| `PatchingCompliance` | 77 |
 | `StrongTypedDocumentIdCompliance` | 18 |
 
 ### Nothing in the fixture throws any more

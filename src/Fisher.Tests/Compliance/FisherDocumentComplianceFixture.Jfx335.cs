@@ -24,6 +24,18 @@ public partial class FisherDocumentComplianceFixture
 
     public override bool SupportsPatchingByElementPredicate => true;
 
+    /// <summary>
+    ///     JasperFx 3.37.0 (jasperfx#1498): a patch <c>Remove</c> from an absent member leaves it absent, since
+    ///     fisher#802 stopped the rebuilt array falling back to <c>json_array()</c>.
+    /// </summary>
+    public override bool PatchRemoveLeavesAnAbsentMemberAbsent => true;
+
+    /// <summary>
+    ///     JasperFx 3.37.0 (marten#6406): the predicate form of <c>Remove</c> honours <c>RemoveFirst</c> and
+    ///     <c>RemoveAll</c> like the value form, which Fisher's already did.
+    /// </summary>
+    public override bool PatchRemoveByPredicateHonoursRemoveAction => true;
+
     public override IPatchExpression<T> Patch<T>(IDocumentSessionOperations session, object id)
     {
         var operations = (IDocumentSession)session;
