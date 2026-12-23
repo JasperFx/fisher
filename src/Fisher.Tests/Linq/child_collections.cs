@@ -202,9 +202,8 @@ public class child_collections : IAsyncLifetime
     /// <summary>
     ///     SQL three-valued logic must not let an element slip past <c>All</c>: an element for which
     ///     the predicate is NULL has not <em>satisfied</em> it, and a naive <c>not exists (… not (p))</c>
-    ///     would read it as passing. Since fisher#608 a comparison decides a null the way C# does, so only
-    ///     a predicate whose C# call would throw on the null reaches this, a string method here: Beagle's
-    ///     null-Port stop is undecided and fails.
+    ///     would read it as passing. A string method on the null member is undecided too, so Beagle's
+    ///     null-Port stop fails.
     /// </summary>
     [Fact]
     public async Task an_element_the_predicate_cannot_decide_fails_all()
@@ -213,13 +212,16 @@ public class child_collections : IAsyncLifetime
     }
 
     /// <summary>
-    ///     fisher#608: <c>null != "Oslo"</c> is true in C#, so Beagle's null-Port stop passes. SQL's
-    ///     <c>NULL != 'Oslo'</c> used to fail it, and this test used to pin that.
+    ///     fisher#803: SQL's <c>NULL != 'Oslo'</c> is unknown, so Beagle's null-Port stop has not satisfied the
+    ///     predicate and Beagle fails <c>All</c>, as on Marten and Polecat. From fisher#608 to 2.3 it passed, as
+    ///     C#'s <c>null != "Oslo"</c> is true; <c>s.Port == null || s.Port != "Oslo"</c> keeps that answer.
     /// </summary>
     [Fact]
-    public async Task a_null_element_member_is_compared_as_csharp_compares_it()
+    public async Task a_null_element_member_is_compared_with_sql_null_semantics()
     {
-        (await NamesMatchingAsync(x => x.Stops.All(s => s.Port != "Oslo"))).ShouldBe(["Beagle", "Fram"]);
+        (await NamesMatchingAsync(x => x.Stops.All(s => s.Port != "Oslo"))).ShouldBe(["Fram"]);
+        (await NamesMatchingAsync(x => x.Stops.All(s => s.Port == null || s.Port != "Oslo")))
+            .ShouldBe(["Beagle", "Fram"]);
     }
 
     /// <summary>

@@ -66,6 +66,26 @@ and `pragma_foreign_key_list` reports it.
   only shape that wants one — a tree — has no insert order that satisfies the constraint for its own
   root.
 
+## The identity as the foreign key <Badge type="tip" text="New in 2.4" />
+
+A document keyed by the id of the document it references, `Schema.For<Profile>().ForeignKey<Author>(x => x.Id)`, puts
+the key on the `id` column itself, with no generated column. Before 2.4 that was refused at configuration, because
+declaring a foreign key duplicates its member and `id` is a column Fisher owns
+([fisher#797](https://github.com/JasperFx/fisher/issues/797)).
+
+## A save is ordered by foreign key <Badge type="tip" text="New in 2.4" />
+
+`SaveChangesAsync()` sends its document writes so a foreign key between two document tables is never violated
+inside one save, as Marten does: a referenced document is written before what references it, whatever order you
+called `Store` in, and deleted after what references it. Before 2.4 the writes went in the order they were queued,
+so storing the child first was refused by the key ([fisher#797](https://github.com/JasperFx/fisher/issues/797)).
+
+- Only a run of single-document writes and deletes is reordered. A patch or a `DeleteWhere` is a fence nothing is
+  moved across, because it may read what an earlier write left.
+- Within one table, and between tables with no foreign key either way, the order you queued stands.
+- A run is left as queued when one table is both written and deleted in it, or when the keys form a cycle, which
+  no order satisfies.
+
 ## Ordering matters when deleting
 
 `DeleteAllDocumentsAsync` orders by foreign key, **referencing tables first**. The order comes from

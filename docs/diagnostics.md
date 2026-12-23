@@ -330,8 +330,9 @@ the container for the main store and for each ancillary store. What the contract
   Native AOT criteria are refused, since they need runtime code generation. The dialect itself, what it
   locks down and its shape rules are described in JasperFx's
   [Dynamic LINQ Queries](https://shared-libs.jasperfx.net/linq/dynamic-query).
-- **`<>`, and `not` over a comparison, answer as C# does on a member that can be null**: `Note <> "x"`
-  keeps the documents with no note. Reading a part of a date or time that Fisher cannot translate
+- **`<>`, and `not` over a comparison, follow SQL null semantics on a member that can be null**
+  <Badge type="tip" text="New in 2.4" />: `Note <> "x"` leaves out the documents with no note, as Marten and Polecat
+  do (it kept them before 2.4, [fisher#803](https://github.com/JasperFx/fisher/issues/803)). Reading a part of a date or time that Fisher cannot translate
   (`DueDate.Date`, `Window.TotalHours`) is refused; compare the whole value against a range instead.
 - **One shape is refused because Fisher would answer it wrongly**, not because it fails to parse: `not`
   over a string method (`Contains`, `StartsWith`, `EndsWith`, `Equals`) on a member that can be null. A

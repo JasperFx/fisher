@@ -213,6 +213,26 @@ public class database_per_tenant : IAsyncLifetime
     }
 
     /// <summary>
+    ///     fisher#796: a session that names no tenant has no database to use, and says so with JasperFx's
+    ///     <see cref="DefaultTenantUsageDisabledException" />, as Marten and Polecat do, rather than as an unknown
+    ///     tenant called <c>*DEFAULT*</c>.
+    /// </summary>
+    [Fact]
+    public async Task a_session_that_names_no_tenant_is_refused_as_default_tenant_usage()
+    {
+        await using var store = StoreFor();
+        await store.ApplyAllConfiguredChangesToDatabaseAsync(Token);
+
+        Should.Throw<DefaultTenantUsageDisabledException>(() => store.LightweightSession());
+        Should.Throw<DefaultTenantUsageDisabledException>(() => store.QuerySession());
+
+        // A named tenant is unaffected
+        await using var north = store.LightweightSession("north");
+        north.Store(new Sighting { Id = Guid.NewGuid(), Species = "Basking shark" });
+        await north.SaveChangesAsync(Token);
+    }
+
+    /// <summary>
     ///     The refusal is catchable as the stack's shared type (fisher#309).
     /// </summary>
     /// <remarks>

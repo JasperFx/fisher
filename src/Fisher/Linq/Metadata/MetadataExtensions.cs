@@ -17,12 +17,13 @@ namespace Fisher.Linq.Metadata;
 ///         asymmetry, and the same reason, as <c>DeletedSince</c> / <c>DeletedBefore</c>.
 ///     </para>
 ///     <para>
-///         <b><c>CreatedSince</c> and <c>CreatedBefore</c> are deliberately absent.</b> Polecat has
-///         them; Fisher has no <c>created_at</c> column to answer from, because the upsert writes
-///         <c>last_modified</c> on both branches and nothing records first insertion. Adding the column
-///         is <see href="https://github.com/JasperFx/fisher/issues/29">fisher#29</see>, and these two
-///         operators are a few lines once it lands. Offering them now against
-///         <c>last_modified</c> would answer a different question with a straight face.
+///         <b><c>CreatedSince</c> and <c>CreatedBefore</c></b> (fisher#798) read <c>created_at</c>, the opt-in
+///         column fisher#29 added (<c>Metadata(m =&gt; m.CreatedAt.Enabled = true)</c>), and are refused for a type
+///         that does not record it rather than answered from <c>last_modified</c>.
+///     </para>
+///     <para>
+///         Every document a save writes carries the save's one timestamp (fisher#798), and the <c>Since</c>
+///         operators are strictly after the instant, as in Marten.
 ///     </para>
 /// </remarks>
 [UnconditionalSuppressMessage("Trimming", "IL2060:DynamicallyAccessedMembers",
@@ -37,7 +38,25 @@ public static class MetadataExtensions
     private static readonly MethodInfo ModifiedBeforeMethod =
         typeof(MetadataExtensions).GetMethod(nameof(ModifiedBefore))!;
 
-    /// <summary>Documents written at or after <paramref name="timestamp" />.</summary>
+    private static readonly MethodInfo CreatedSinceMethod =
+        typeof(MetadataExtensions).GetMethod(nameof(CreatedSince))!;
+
+    private static readonly MethodInfo CreatedBeforeMethod =
+        typeof(MetadataExtensions).GetMethod(nameof(CreatedBefore))!;
+
+    /// <summary>Documents first stored after <paramref name="timestamp" /> (fisher#798). Needs <c>created_at</c>.</summary>
+    public static IQueryable<T> CreatedSince<T>(this IQueryable<T> queryable, DateTimeOffset timestamp)
+        => queryable.Provider.CreateQuery<T>(Expression.Call(
+            CreatedSinceMethod.MakeGenericMethod(typeof(T)), queryable.Expression,
+            Expression.Constant(timestamp)));
+
+    /// <summary>Documents first stored before <paramref name="timestamp" /> (fisher#798). Needs <c>created_at</c>.</summary>
+    public static IQueryable<T> CreatedBefore<T>(this IQueryable<T> queryable, DateTimeOffset timestamp)
+        => queryable.Provider.CreateQuery<T>(Expression.Call(
+            CreatedBeforeMethod.MakeGenericMethod(typeof(T)), queryable.Expression,
+            Expression.Constant(timestamp)));
+
+    /// <summary>Documents written after <paramref name="timestamp" /> (strictly, since 2.4; fisher#798).</summary>
     public static IQueryable<T> ModifiedSince<T>(this IQueryable<T> queryable, DateTimeOffset timestamp)
         => queryable.Provider.CreateQuery<T>(Expression.Call(
             ModifiedSinceMethod.MakeGenericMethod(typeof(T)), queryable.Expression,

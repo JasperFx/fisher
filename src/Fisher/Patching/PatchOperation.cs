@@ -88,8 +88,9 @@ internal sealed class PatchOperation : Weasel.Storage.IStorageOperation
         builder.Append(" set data = ");
         AppendWithValues(builder, expression);
 
+        // fisher#798: the save's one timestamp, as every document write in it is stamped
         builder.Append(", last_modified = ");
-        builder.Append(SqliteTimestamp.NowExpression);
+        builder.AppendParameter(SqliteTimestamp.ToDatabaseValue(SaveTimestampBinder<object>.TimestampFor(session)));
 
         if (_mapping.UseOptimisticConcurrency)
         {

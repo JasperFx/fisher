@@ -227,15 +227,9 @@ public partial class EventOperations
         while (await reader.ReadAsync(cancellation).ConfigureAwait(false))
         {
             rowsRead++;
-            var @event = await FisherEventsRowReader
-                .ReadEventAcrossStreams(reader, ctx, slots, isGuid, cancellation).ConfigureAwait(false);
-
-            // Null means dotnet_type named a type this process cannot resolve; skip it, as the
-            // stream reads do.
-            if (@event is not null)
-            {
-                results.Add(@event);
-            }
+            // fisher#795: an event whose type resolves to nothing throws, as the stream reads do
+            results.Add(await FisherEventsRowReader
+                .ReadKnownEventAcrossStreams(reader, ctx, slots, isGuid, cancellation).ConfigureAwait(false));
         }
 
         return (results, rowsRead);

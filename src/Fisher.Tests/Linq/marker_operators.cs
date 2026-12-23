@@ -92,28 +92,118 @@ public class marker_operators : IAsyncLifetime
     ///     normalisation a document's own <see cref="DateTimeOffset" /> member needs.
     /// </summary>
     /// <remarks>
-    ///     <b>The boundary comes from the database's clock, not the test's.</b> An earlier version took
-    ///     <c>DateTimeOffset.UtcNow</c> between the two writes and compared against that; it failed once
-    ///     and then passed on every rerun, which is the worst possible signal. <c>last_modified</c> is
-    ///     written by SQLite's <c>strftime('now')</c>, so a client-sampled bound compares two clocks
-    ///     that are only incidentally the same one. Reading the stored value back removes the question
-    ///     rather than making the window wider and hoping.
+    ///     <para>
+    ///         <b>The boundary is read back from the database, not sampled by the test.</b> An earlier version took
+    ///         <c>DateTimeOffset.UtcNow</c> between the two writes and compared against that; it failed once and then
+    ///         passed on every rerun.
+    ///     </para>
+    ///     <para>
+    ///         fisher#798: <c>ModifiedSince</c> is strictly after the instant, as in Marten, so the document stamped
+    ///         at it is not found by it (it used to be, by <c>&gt;=</c>); and the three documents of the first save
+    ///         share one stamp, so <c>ModifiedSince</c> at the first save's stamp finds only Pippin.
+    ///     </para>
     /// </remarks>
     [Fact]
     public async Task modified_since_and_before()
     {
+        var firstSave = await StoredLastModified("Frodo");
         var lastWrite = await StoredLastModified("Pippin");
+
+        // One timestamp per save
+        (await StoredLastModified("Sam")).ShouldBe(firstSave);
+        (await StoredLastModified("Merry")).ShouldBe(firstSave);
 
         await using var session = Session();
 
-        (await session.Query<Angler>().ModifiedSince(lastWrite).ToListAsync(Token))
+        // Strictly after
+        (await session.Query<Angler>().ModifiedSince(lastWrite).ToListAsync(Token)).ShouldBeEmpty();
+        (await session.Query<Angler>().ModifiedSince(firstSave).ToListAsync(Token))
             .ShouldHaveSingleItem().Name.ShouldBe("Pippin");
 
         (await session.Query<Angler>().ModifiedBefore(lastWrite).ToListAsync(Token))
             .Count.ShouldBe(3);
 
-        (await session.Query<Angler>().ModifiedSince(lastWrite)
+        (await session.Query<Angler>().ModifiedSince(firstSave)
             .Where(x => x.Rank == Rank.Novice).CountAsync(Token)).ShouldBe(1);
+    }
+
+    /// <summary>
+    ///     fisher#798: <c>CreatedSince</c> / <c>CreatedBefore</c> read <c>created_at</c>, which every document of
+    ///     one save shares with its <c>last_modified</c>, and which an update leaves where the insert put it. A type
+    ///     that does not record <c>created_at</c> is refused.
+    /// </summary>
+    [Fact]
+    public async Task created_since_and_before()
+    {
+        await using var store = DocumentStore.For(o =>
+        {
+            o.ConnectionString = _database.ConnectionString;
+            o.AutoCreateSchemaObjects = AutoCreate.All;
+            o.DatabaseSchemaName = "created";
+            o.Schema.For<Angler>().Metadata(m => m.CreatedAt.Enabled = true);
+        });
+
+        await using (var session = store.LightweightSession())
+        {
+            session.Store(new Angler { Name = "Frodo" }, new Angler { Name = "Sam" });
+            await session.SaveChangesAsync(Token);
+        }
+
+        await Task.Delay(50, Token);
+
+        var pippin = new Angler { Name = "Pippin" };
+        await using (var session = store.LightweightSession())
+        {
+            session.Store(pippin);
+            await session.SaveChangesAsync(Token);
+        }
+
+        var frodo = await stamps(store, "Frodo");
+        var sam = await stamps(store, "Sam");
+        frodo.ShouldBe(sam);
+        frodo.Created.ShouldBe(frodo.Modified);
+        var first = frodo.Created;
+        var second = (await stamps(store, "Pippin")).Created;
+
+        await using (var query = store.QuerySession())
+        {
+            (await query.Query<Angler>().CreatedSince(first).ToListAsync(Token))
+                .ShouldHaveSingleItem().Name.ShouldBe("Pippin");
+            (await query.Query<Angler>().CreatedBefore(second).ToListAsync(Token)).Count.ShouldBe(2);
+        }
+
+        // An update moves last_modified, never created_at
+        await Task.Delay(50, Token);
+        await using (var session = store.LightweightSession())
+        {
+            pippin.Rank = Rank.Expert;
+            session.Store(pippin);
+            await session.SaveChangesAsync(Token);
+        }
+
+        var updated = await stamps(store, "Pippin");
+        updated.Created.ShouldBe(second);
+        updated.Modified.ShouldBeGreaterThan(second);
+
+        // A type without created_at is refused rather than answered from last_modified
+        await using var plain = Session();
+        await Should.ThrowAsync<JasperFx.BadLinqExpressionException>(
+            () => plain.Query<Angler>().CreatedSince(first).ToListAsync(Token));
+    }
+
+    private async Task<(DateTimeOffset Created, DateTimeOffset Modified)> stamps(DocumentStore store, string name)
+    {
+        await using var connection = new Microsoft.Data.Sqlite.SqliteConnection(_database.ConnectionString);
+        await connection.OpenAsync(Token);
+        await using var command = connection.CreateCommand();
+        command.CommandText =
+            $"select created_at, last_modified from {store.Options.Schema.MappingFor(typeof(Angler)).TableName.Name} "
+            + "where json_extract(data,'$.name') = $name";
+        command.Parameters.AddWithValue("$name", name);
+        await using var reader = await command.ExecuteReaderAsync(Token);
+        (await reader.ReadAsync(Token)).ShouldBeTrue();
+        return (Storage.SqliteTimestamp.FromDatabaseValue(reader.GetString(0)),
+            Storage.SqliteTimestamp.FromDatabaseValue(reader.GetString(1)));
     }
 
     /// <summary>The <c>last_modified</c> SQLite actually wrote for one document.</summary>

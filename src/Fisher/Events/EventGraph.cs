@@ -23,6 +23,11 @@ namespace Fisher.Events;
 public partial class EventGraph : EventRegistry, IAggregationSourceFactory<IQuerySession>
 {
     private readonly ConcurrentDictionary<Type, FisherEventType> _eventTypes = new();
+
+    // fisher#795: the registered event types by the name they are stored under, the first registration of a name
+    // winning
+    private readonly ConcurrentDictionary<string, FisherEventType> _eventTypesByName = new();
+
     private readonly StoreOptions _options;
 
     /// <summary>
@@ -328,8 +333,33 @@ public partial class EventGraph : EventRegistry, IAggregationSourceFactory<IQuer
         }
 
         var mapping = _eventTypes.GetOrAdd(eventType, type => new FisherEventType(type, FindBinarySerializerFor(type)));
+        _eventTypesByName.TryAdd(mapping.EventTypeName, mapping);
         RegisterDotNetTypeNames(mapping);
         return mapping;
+    }
+
+    /// <summary>
+    ///     fisher#795: the type a stored event reads back as, from its event type name (the <c>type</c> column) and its
+    ///     <c>dotnet_type</c>, or null when neither resolves.
+    /// </summary>
+    /// <remarks>
+    ///     A registered type stored under that name wins, as in Marten and Polecat: an event type moved to another
+    ///     namespace is registered under the same name, and while the old type is still loaded its <c>dotnet_type</c>
+    ///     would otherwise read the row back as the old type. The <c>dotnet_type</c> answers first when it names the
+    ///     registered type for that name, which keeps the common case one cached lookup, and it is still the answer for
+    ///     an event type no registration knows. Every hydration path asks this after the upcasters, never
+    ///     <see cref="EventRegistry.ResolveEventType" /> directly.
+    /// </remarks>
+    internal Type? ResolveStoredEventType(string typeName, string? dotNetTypeName)
+    {
+        var byDotNetName = ResolveEventType(dotNetTypeName);
+        if (byDotNetName != null && _eventTypes.TryGetValue(byDotNetName, out var registered) &&
+            registered.EventTypeName == typeName)
+        {
+            return byDotNetName;
+        }
+
+        return _eventTypesByName.TryGetValue(typeName, out var byName) ? byName.EventType : byDotNetName;
     }
 
     // ---- binary event serialization (fisher#93) ----

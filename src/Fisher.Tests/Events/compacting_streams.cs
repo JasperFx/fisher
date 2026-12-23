@@ -211,7 +211,7 @@ public class compacting_streams : IAsyncLifetime
     ///     is the ordering fisher#6 established reaching compaction through <c>DeleteEvents</c>.
     /// </summary>
     [Fact]
-    public async Task compacting_clears_the_tag_rows_of_the_events_it_removes()
+    public async Task compacting_clears_the_tag_rows_of_the_events_it_removes_and_keeps_the_survivors()
     {
         var streamId = Guid.NewGuid();
 
@@ -234,11 +234,10 @@ public class compacting_streams : IAsyncLifetime
             await session.Events.CompactStreamAsync<Purse>(streamId);
         }
 
-        // Both go: the first event's row is deleted with the event, and the last event's row is
-        // deleted by the replace, because a tag describes the event that was appended and the
-        // replacement is a different event. Leaving that one behind would tag the Compacted<Purse>
-        // snapshot as though it were the CoinsSpent it replaced.
-        (await TagRowCountAsync()).ShouldBe(0);
+        // fisher#792: the first event's row is deleted with the event, and the last event's row stays with the
+        // Compacted<Purse> that replaced it, as in Marten and Polecat, so the stream is still in the tag reads.
+        // It used to be deleted by the replace too, which took the compacted stream out of every tag read.
+        (await TagRowCountAsync()).ShouldBe(1);
     }
 
     // ---- the archiver hook ----

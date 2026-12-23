@@ -1,5 +1,6 @@
 using Fisher.Storage;
 using JasperFx;
+using JasperFx.Events;
 using Microsoft.Data.Sqlite;
 
 namespace Fisher.Tests.Configuration;
@@ -193,11 +194,12 @@ public class tenant_registry_across_processes : IAsyncLifetime
         await first.Source.ForgetTenantAsync(StorageConstants.DefaultTenantId, Token);
         await ((DynamicTenancy)second.Store.Tenancy).RefreshAsync(Token);
 
-        Should.Throw<UnknownTenantException>(() => second.Store.LightweightSession(StorageConstants.DefaultTenantId));
+        // fisher#796: the forgotten tenant is the default one, so a session for it is refused as default tenant usage
+        Should.Throw<DefaultTenantUsageDisabledException>(() => second.Store.LightweightSession(StorageConstants.DefaultTenantId));
 
         await ((DynamicTenancy)second.Store.Tenancy).RefreshAsync(Token);
 
-        Should.Throw<UnknownTenantException>(() => second.Store.LightweightSession(StorageConstants.DefaultTenantId));
+        Should.Throw<DefaultTenantUsageDisabledException>(() => second.Store.LightweightSession(StorageConstants.DefaultTenantId));
     }
 
     /// <summary>The file stays. Fisher deprovisions and never deletes.</summary>

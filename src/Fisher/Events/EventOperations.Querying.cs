@@ -189,13 +189,9 @@ public partial class EventOperations
                 ? await FisherEventsRowReader.ReadEventAsGuid(reader, ctx, slots, token).ConfigureAwait(false)
                 : await FisherEventsRowReader.ReadEventAsString(reader, ctx, slots, token).ConfigureAwait(false);
 
-            // Null means dotnet_type named a type this process cannot resolve. Skipping rather than
-            // throwing matches Marten and Polecat: a deployment that has not been told about an
-            // event type must still be able to read the rest of the stream.
-            if (@event is not null)
-            {
-                results.Add(@event);
-            }
+            // fisher#795: an event whose type resolves to nothing throws UnknownEventTypeException rather than being
+            // left out, as in Marten and Polecat, so an aggregate never folds without it
+            results.Add(@event);
         }
 
         return results;

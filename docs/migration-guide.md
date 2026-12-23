@@ -137,9 +137,10 @@ Still missing against Marten, and refused by name rather than answered wrongly:
   or a `Select`, and `LastAsync` or streaming over it. See the
   [operators page](/documents/querying/linq/operators#selectmany-over-a-collection).
 - **`Select` projecting a child collection.**
-- A string method on a null member (`!x.Name.StartsWith("a")`) follows **SQL null semantics**, since
-  C# would throw: the row matches neither the method nor its negation. A comparison answers as C#
-  does — `x.N != 3` and `!(x.N > 3)` are true when `x.N` is null.
+- A null member follows **SQL null semantics** <Badge type="tip" text="2.4" />: `x.N != 3`, `!(x.N > 3)` and a
+  string method's negation leave out a row whose `x.N` is null, as Marten and Polecat do. Fisher 2.0 to 2.3
+  answered a comparison as C# does; write `x.N == null || x.N != 3` for that
+  ([null semantics](/documents/querying/linq/#null-semantics)).
 
 ::: tip
 The one to check in ported code is the last bullet, because it compiles either way. The rest are
@@ -169,7 +170,6 @@ Unlike the list above, these are settled decisions rather than unbuilt features.
 | **`UseIdentityKey`** | A database-assigned identity would need the write path to read the id back rather than assign it client-side. [`IdStrategy`](/documents/identity#supplying-the-identity-strategy) is the seam for a custom strategy; a database-assigned one is a different write path. |
 | **`DaemonMode.HotCold`** | Leader election across nodes means several processes sharing one file. |
 | **Newtonsoft.Json** | System.Text.Json only. |
-| **`CreatedSince` / `CreatedBefore`** | There is no `created_at` column unless you enable one; answering from `last_modified` would be a different question. |
 | **A binary event serializer** | The [seam exists](/events/storage#binary-event-bodies); choosing an encoding is your decision. |
 
 ## Behaviour that differs
@@ -839,9 +839,9 @@ them changes a table, but a query in this list can return different rows after t
   document member. On a join, an ordering key that is a constant is dropped rather than refused.
 - **Comparing two document members** (`x.A < x.B`) translates. Fisher 1 failed with an internal
   `InvalidOperationException`.
-- **A null member compares the way C# compares it.** `x.N != 3` and `!(x.N > 3)` are true when `x.N` is null. A
-  string method on a null member still follows SQL null semantics, see
-  [child collections](#child-collections-what-ships-and-what-does-not).
+- **A null member follows SQL null semantics** since 2.4 ([fisher#803](https://github.com/JasperFx/fisher/issues/803)):
+  `x.N != 3` and `!(x.N > 3)` leave out a row whose `x.N` is null, as on Marten and Polecat. 2.0 to 2.3 answered as
+  C# does. See [null semantics](/documents/querying/linq/#null-semantics).
 - **Decimals are exact.** Comparisons, ordering, `Distinct`, `GroupBy`, join keys and the aggregates read a
   `decimal` as the text System.Text.Json wrote and compare or compute it as a `decimal`, not as SQLite's REAL.
   Two decimals that differ past the fifteenth digit are two values. An `OrderBy` over a `decimal` sorts by an exact

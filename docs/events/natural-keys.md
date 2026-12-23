@@ -327,6 +327,11 @@ on — the same stream returns it, a new key returns it, a conflicting stream ma
 row" becomes `DuplicateNaturalKeyException`.
 :::
 
+<Badge type="tip" text="New in 2.4" /> The exception names both streams: `ExistingStreamId` is the stream that holds
+the key and `ClaimingStreamId` the one that tried to take it, alone or among other claims in the same save. Before
+2.4 both were null ([fisher#793](https://github.com/JasperFx/fisher/issues/793)). The holder is read in the same
+command, after the refused claim, so it is what the claim's guard saw.
+
 Re-asserting the **same** mapping stays idempotent, which it has to be: every event carrying the key
 rewrites the row.
 

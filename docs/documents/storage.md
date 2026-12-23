@@ -68,9 +68,9 @@ a value.
 
 The `DO UPDATE SET` clause assigns from `excluded.*` for every column rather than repeating each
 binder's expression, so the update branch cannot drift from the insert branch. That is also why
-[storing a soft-deleted document undeletes it](/documents/deletes#undeleting) with nothing arranged,
-and why `created_at` is filled by a column DEFAULT rather than by a write binder — a `created_at` in
-the write list would move forward on every save.
+[storing a soft-deleted document undeletes it](/documents/deletes#undeleting) with nothing arranged.
+`created_at` is the one exception <Badge type="tip" text="New in 2.4" />: it is written by the insert with the save's
+timestamp and left out of the set clause, so an update never moves it.
 
 ## Generated columns
 

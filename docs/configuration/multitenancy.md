@@ -411,6 +411,12 @@ Marten, Polecat and Wolverine all throw for the same condition — so store-agno
 Wolverine `OnException<UnknownTenantIdException>()` policy catch it here too. The message stays
 Fisher's, which names the tenants this store does know.
 
+<Badge type="tip" text="New in 2.4" /> A session that names no tenant has no database to use, and is refused with
+JasperFx's `DefaultTenantUsageDisabledException`, as Marten and Polecat refuse it. Before 2.4 it was an
+`UnknownTenantException` for a tenant called `*DEFAULT*`
+([fisher#796](https://github.com/JasperFx/fisher/issues/796)). A store that does register a tenant with the default
+id still gets that tenant's database.
+
 ### The daemon under database-per-tenant
 
 The [async daemon](/events/projections/async-daemon) runs **one instance per tenant database**:

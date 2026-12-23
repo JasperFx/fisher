@@ -10,7 +10,7 @@ namespace Fisher.Tests.Compliance;
  * these tests cannot drift between the products.
  *
  * Suites were added one at a time as Fisher grew into them, and one hundred thirty-two are enrolled from
- * JasperFx.Events.ComplianceTests 3.36.1 and its JasperFx.Events.ComplianceTests.DotNet companion: 131 of the 132
+ * JasperFx.Events.ComplianceTests 3.36.2 and its JasperFx.Events.ComplianceTests.DotNet companion: 131 of the 132
  * concrete suites the first ships, and the companion's vector projection suite (its ASP.NET Core and EF Core suites
  * are enrolled in Fisher.AspNetCore.Tests and Fisher.EntityFrameworkCore.Tests). The one left out is excused in
  * compliance_suite_inventory: BackfillCompliance (3.7.0) until the backfill half of fisher#643.
@@ -227,21 +227,9 @@ public class composite_keep_unchanged_members_compliance
  * canonical type was lifted from Fisher's, message and all, and the suite catches the shared type.
  */
 
-// fisher#790: one fact JasperFx 3.35/3.36 added fails on a known Fisher gap
-public class natural_key_compliance : NaturalKeyCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>
-{
-    public override async ValueTask InitializeAsync()
-    {
-        await base.InitializeAsync();
-        FisherComplianceKnownGaps.SkipIfKnownGap(Gaps);
-    }
-
-    private static readonly Dictionary<string, string> Gaps = new()
-    {
-        [nameof(a_duplicate_among_several_claims_in_one_save_is_refused_and_names_both_streams)] =
-            "DuplicateNaturalKeyException.ExistingStreamId is null when the duplicate is among several claims in one save"
-    };
-}
+// fisher#793: the JasperFx 3.35/3.36 fact naming both streams of a refused claim is green
+public class natural_key_compliance
+    : NaturalKeyCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>;
 
 /*
  * JasperFx 3.13.0 / 3.14.0. NaturalKeyRegistrationCompliance pins the registration-time refusals and the
@@ -727,31 +715,9 @@ public class tag_value_listing_compliance
 public class soft_delete_compliance
     : SoftDeleteCompliance<FisherDocumentComplianceFixture>;
 
-// fisher#790: the timestamp-filter facts JasperFx 3.36 added (jasperfx#1488) that Fisher cannot pass
-public class document_metadata_compliance : DocumentMetadataCompliance<FisherDocumentComplianceFixture>
-{
-    public override async ValueTask InitializeAsync()
-    {
-        await base.InitializeAsync();
-        FisherComplianceKnownGaps.SkipIfKnownGap(Gaps);
-    }
-
-    private static readonly Dictionary<string, string> Gaps = new()
-    {
-        [nameof(created_since_finds_the_documents_created_after_the_instant)] =
-            "Fisher has no CreatedSince operator (only ModifiedSince / ModifiedBefore)",
-        [nameof(created_before_finds_the_documents_created_before_the_instant)] =
-            "Fisher has no CreatedBefore operator (only ModifiedSince / ModifiedBefore)",
-        [nameof(modified_since_finds_the_documents_written_after_the_instant)] =
-            "divergence: ModifiedSince is on or after the instant (>=), the shared fact and Marten mean strictly after (>)",
-        // Timing-dependent, so it fails some runs and passes others: last_modified is SQLite's per-statement
-        // strftime('now') at millisecond resolution, so of two documents written in one save the first can be
-        // stamped a millisecond before the second, whose stamp is the fact's instant
-        [nameof(modified_before_finds_the_documents_last_written_before_the_instant)] =
-            "divergence: last_modified is stamped per statement, so a document written earlier in the same save can "
-            + "read as modified before another one's stamp"
-    };
-}
+// jasperfx#1488: the timestamp-filter facts, green since fisher#798 (one timestamp per save, strict Since)
+public class document_metadata_compliance
+    : DocumentMetadataCompliance<FisherDocumentComplianceFixture>;
 
 /*
  * jasperfx#1319 (JasperFx 3.20.0), fisher#705 — DescribeIndexUsageAsync. SQLite keeps no index usage statistics, so
@@ -963,20 +929,8 @@ public class event_append_compliance
 public class stream_identity_guard_compliance
     : StreamIdentityGuardCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>;
 
-public class event_type_mapping_compliance : EventTypeMappingCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>
-{
-    public override async ValueTask InitializeAsync()
-    {
-        await base.InitializeAsync();
-        FisherComplianceKnownGaps.SkipIfKnownGap(Gaps);
-    }
-
-    private static readonly Dictionary<string, string> Gaps = new()
-    {
-        [nameof(an_event_type_moved_to_another_namespace_reads_back_as_the_type_registered_under_its_name)] =
-            "a stored event resolves by its .NET type name before its event type name, so a type moved to another namespace reads back as the old type while it is still loaded"
-    };
-}
+public class event_type_mapping_compliance
+    : EventTypeMappingCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>;
 
 public class aggregation_convention_compliance
     : AggregationConventionCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>;
@@ -988,57 +942,19 @@ public class event_skipping_compliance
     : EventSkippingCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>;
 
 // jasperfx#1472: the DCB tag lifecycle and the DCB under conjoined tenancy
-public class dcb_tag_lifecycle_compliance : DcbTagLifecycleCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>
-{
-    public override async ValueTask InitializeAsync()
-    {
-        await base.InitializeAsync();
-        FisherComplianceKnownGaps.SkipIfKnownGap(Gaps);
-    }
-
-    private static readonly Dictionary<string, string> Gaps = new()
-    {
-        [nameof(an_append_to_the_tombstoned_stream_in_the_same_save_does_not_keep_the_tag)] =
-            "an event appended to a stream tombstoned in the same save keeps its tag row",
-        [nameof(compacting_a_tagged_stream_leaves_its_survivor_and_its_neighbour_in_the_tag_reads)] =
-            "compacting a tagged stream drops the tag row of the compacted (surviving) event too"
-    };
-}
+public class dcb_tag_lifecycle_compliance
+    : DcbTagLifecycleCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>;
 
 public class dcb_conjoined_tenancy_compliance
     : DcbConjoinedTenancyCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>;
 
 // jasperfx#1469: the failure categories ComplianceExceptionKind declared and no running fact asserted
-public class event_failure_category_compliance : EventFailureCategoryCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>
-{
-    public override async ValueTask InitializeAsync()
-    {
-        await base.InitializeAsync();
-        FisherComplianceKnownGaps.SkipIfKnownGap(Gaps);
-    }
-
-    private static readonly Dictionary<string, string> Gaps = new()
-    {
-        [nameof(reading_a_stream_with_an_event_of_an_unknown_type_fails_as_an_unknown_event_type)] =
-            "reading a stream skips an event whose type it cannot resolve instead of throwing UnknownEventTypeException"
-    };
-}
+public class event_failure_category_compliance
+    : EventFailureCategoryCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>;
 
 // jasperfx#1470 / #1482 / #1493: the daemon contract
-public class extended_progression_compliance : ExtendedProgressionCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>
-{
-    public override async ValueTask InitializeAsync()
-    {
-        await base.InitializeAsync();
-        FisherComplianceKnownGaps.SkipIfKnownGap(Gaps);
-    }
-
-    private static readonly Dictionary<string, string> Gaps = new()
-    {
-        [nameof(the_parked_count_is_read_back_and_kept_when_a_state_does_not_say)] =
-            "a later extended progression write whose state does not carry a parked count overwrites the stored parked count"
-    };
-}
+public class extended_progression_compliance
+    : ExtendedProgressionCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>;
 
 public class high_water_advance_compliance
     : HighWaterAdvanceCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>;
@@ -1056,20 +972,8 @@ public class daemon_error_handling_compliance
     : DaemonErrorHandlingCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>;
 
 // jasperfx#1488 part 3: database-per-tenant tenancy. A tenant is a file on Fisher.
-public class multi_database_tenancy_compliance : MultiDatabaseTenancyCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>
-{
-    public override async ValueTask InitializeAsync()
-    {
-        await base.InitializeAsync();
-        FisherComplianceKnownGaps.SkipIfKnownGap(Gaps);
-    }
-
-    private static readonly Dictionary<string, string> Gaps = new()
-    {
-        [nameof(a_session_that_names_no_tenant_is_refused)] =
-            "a session that names no tenant under database-per-tenant fails with Fisher's UnknownTenantException for *DEFAULT*, not DefaultTenantUsageDisabledException"
-    };
-}
+public class multi_database_tenancy_compliance
+    : MultiDatabaseTenancyCompliance<FisherComplianceFixture, IDocumentSession, IQuerySession>;
 
 // jasperfx#1468: skips on SupportsTenantPartitionedEvents
 public class tenant_partitioned_events_compliance
@@ -1086,28 +990,14 @@ public class patching_compliance : PatchingCompliance<FisherDocumentComplianceFi
 {
     public override async ValueTask InitializeAsync()
     {
-        await base.InitializeAsync();
         FisherComplianceKnownGaps.SkipIfKnownGap(Gaps);
+        await base.InitializeAsync();
     }
 
     private static readonly Dictionary<string, string> Gaps = new()
     {
-        [nameof(increment_for_int_from_dictionary)] =
-            "a patch target must be a document member, so Increment on a dictionary entry (x => x.Dict[\"key\"]) is refused",
-        [nameof(increment_for_int_with_explicit_increment_from_dictionary)] =
-            "a patch target must be a document member, so Increment on a dictionary entry (x => x.Dict[\"key\"]) is refused",
-        [nameof(increment_for_int_from_dictionary_with_guid_key)] =
-            "a patch target must be a document member, so Increment on a dictionary entry (x => x.Dict[\"key\"]) is refused",
-        [nameof(increment_for_long_from_dictionary)] =
-            "a patch target must be a document member, so Increment on a dictionary entry (x => x.Dict[\"key\"]) is refused",
-        [nameof(increment_for_double_from_dictionary)] =
-            "a patch target must be a document member, so Increment on a dictionary entry (x => x.Dict[\"key\"]) is refused",
-        [nameof(increment_for_float_from_dictionary)] =
-            "a patch target must be a document member, so Increment on a dictionary entry (x => x.Dict[\"key\"]) is refused",
-        [nameof(increment_for_decimal_from_dictionary)] =
-            "a patch target must be a document member, so Increment on a dictionary entry (x => x.Dict[\"key\"]) is refused",
         [nameof(remove_complex_elements_by_predicate)] =
-            "divergence: Remove(member, predicate) honours its RemoveAction.RemoveFirst default and removes the first match only, where the shared fact (and Marten) remove every match"
+            "the shared fact predates marten#6406: Remove(member, predicate) honours RemoveFirst (the default) and RemoveAll exactly as the value form does, which is the ruled contract; the fact expects every match under the default and is being changed upstream"
     };
 }
 
@@ -1120,34 +1010,16 @@ public class document_hierarchy_compliance : DocumentHierarchyCompliance<FisherD
 
 public class document_write_contract_compliance : DocumentWriteContractCompliance<FisherDocumentComplianceFixture>;
 
-public class document_foreign_key_compliance : DocumentForeignKeyCompliance<FisherDocumentComplianceFixture>
-{
-    public override async ValueTask InitializeAsync()
-    {
-        await base.InitializeAsync();
-        FisherComplianceKnownGaps.SkipIfKnownGap(Gaps);
-    }
-
-    private static readonly Dictionary<string, string> Gaps = new()
-    {
-        [nameof(inserts_are_ordered_so_a_reference_never_precedes_its_document)] =
-            "a save does not order its writes by foreign key dependency (Marten does, through its unit of work)",
-        [nameof(deletes_are_ordered_so_a_document_outlives_its_references)] =
-            "a save does not order its writes by foreign key dependency (Marten does, through its unit of work)",
-        [nameof(sub_classes_referencing_two_documents_are_written_after_both)] =
-            "a save does not order its writes by foreign key dependency (Marten does, through its unit of work)",
-        [nameof(the_identity_can_be_the_foreign_key)] =
-            "a foreign key duplicates its member into a generated column, and the id column is one Fisher owns, so the identity cannot be the foreign key"
-    };
-}
+public class document_foreign_key_compliance
+    : DocumentForeignKeyCompliance<FisherDocumentComplianceFixture>;
 
 // jasperfx#1473: the shared LINQ suites
 public class linq_where_compliance : LinqWhereCompliance<FisherDocumentComplianceFixture>
 {
     public override async ValueTask InitializeAsync()
     {
-        await base.InitializeAsync();
         FisherComplianceKnownGaps.SkipIfKnownGap(Gaps);
+        await base.InitializeAsync();
     }
 
     private static readonly Dictionary<string, string> Gaps = new()
@@ -1165,8 +1037,8 @@ public class linq_string_compliance : LinqStringCompliance<FisherDocumentComplia
 {
     public override async ValueTask InitializeAsync()
     {
-        await base.InitializeAsync();
         FisherComplianceKnownGaps.SkipIfKnownGap(Gaps);
+        await base.InitializeAsync();
     }
 
     private static readonly Dictionary<string, string> Gaps = new()
@@ -1180,8 +1052,8 @@ public class linq_date_compliance : LinqDateCompliance<FisherDocumentComplianceF
 {
     public override async ValueTask InitializeAsync()
     {
-        await base.InitializeAsync();
         FisherComplianceKnownGaps.SkipIfKnownGap(Gaps);
+        await base.InitializeAsync();
     }
 
     private static readonly Dictionary<string, string> Gaps = new()
@@ -1195,57 +1067,31 @@ public class linq_ordering_and_paging_compliance : LinqOrderingAndPagingComplian
 {
     public override async ValueTask InitializeAsync()
     {
-        await base.InitializeAsync();
         FisherComplianceKnownGaps.SkipIfKnownGap(Gaps);
+        await base.InitializeAsync();
     }
 
     private static readonly Dictionary<string, string> Gaps = new()
     {
         [nameof(an_ordering_after_a_select_orders_the_projected_values)] =
-            "only OrderBy(x => x) over a single-value projection is supported after a Select",
-        [nameof(a_closed_key_with_a_comparer)] =
-            "an OrderBy with an IComparer argument fails with InvalidCastException in LinqQueryParser.UnwrapLambda instead of a BadLinqExpressionException"
+            "only OrderBy(x => x) over a single-value projection is supported after a Select"
     };
 }
 
-public class linq_select_compliance : LinqSelectCompliance<FisherDocumentComplianceFixture>
-{
-    public override async ValueTask InitializeAsync()
-    {
-        await base.InitializeAsync();
-        FisherComplianceKnownGaps.SkipIfKnownGap(Gaps);
-    }
-
-    private static readonly Dictionary<string, string> Gaps = new()
-    {
-        [nameof(select_a_collection_member)] =
-            "a projected collection Count (Select(x => new { x.Number, Count = x.Tags.Count })) reads back as 0"
-    };
-}
+public class linq_select_compliance
+    : LinqSelectCompliance<FisherDocumentComplianceFixture>;
 
 public class linq_aggregate_compliance : LinqAggregateCompliance<FisherDocumentComplianceFixture>;
 
-public class linq_child_collection_compliance : LinqChildCollectionCompliance<FisherDocumentComplianceFixture>
-{
-    public override async ValueTask InitializeAsync()
-    {
-        await base.InitializeAsync();
-        FisherComplianceKnownGaps.SkipIfKnownGap(Gaps);
-    }
-
-    private static readonly Dictionary<string, string> Gaps = new()
-    {
-        [nameof(a_negative_index_is_refused)] =
-            "a negative collection index (x.Tags[-1]) is translated rather than refused"
-    };
-}
+public class linq_child_collection_compliance
+    : LinqChildCollectionCompliance<FisherDocumentComplianceFixture>;
 
 public class linq_group_by_compliance : LinqGroupByCompliance<FisherDocumentComplianceFixture>
 {
     public override async ValueTask InitializeAsync()
     {
-        await base.InitializeAsync();
         FisherComplianceKnownGaps.SkipIfKnownGap(Gaps);
+        await base.InitializeAsync();
     }
 
     private static readonly Dictionary<string, string> Gaps = new()
@@ -1265,8 +1111,8 @@ public class linq_join_compliance : LinqJoinCompliance<FisherDocumentComplianceF
 {
     public override async ValueTask InitializeAsync()
     {
-        await base.InitializeAsync();
         FisherComplianceKnownGaps.SkipIfKnownGap(Gaps);
+        await base.InitializeAsync();
     }
 
     private static readonly Dictionary<string, string> Gaps = new()
@@ -1281,7 +1127,7 @@ public class linq_join_compliance : LinqJoinCompliance<FisherDocumentComplianceF
             "a join of a join is translated rather than refused",
         // .NET 11 only: the Queryable.Join overload with no result selector
         ["the_tuple_overload_of_join_returns_both_documents"] =
-            "the .NET 11 tuple overload of Join (no result selector) fails with InvalidCastException in LinqQueryParser.UnwrapLambda"
+            "the .NET 11 tuple overload of Join (no result selector) is refused (fisher#800: it used to fail with an InvalidCastException)"
     };
 }
 

@@ -53,6 +53,67 @@ public class projecting_queries : IAsyncLifetime
     // ---- shaped projections ----
 
     /// <summary>
+    ///     fisher#800: a collection's <c>Count</c>, an array's <c>Length</c> and a dictionary's <c>Count</c> in a
+    ///     projection are the stored entries. A Count used to resolve as a member called count inside the array and
+    ///     read back as 0.
+    /// </summary>
+    [Fact]
+    public async Task a_collections_count_and_an_arrays_length_are_projected()
+    {
+        await using var session = _store.LightweightSession();
+        session.Store(new Catch
+        {
+            Species = "Grayling", Angler = "Bilbo", Flies = ["dun", "olive"], Lures = ["spoon"],
+            Tally = new Dictionary<string, int> { ["a"] = 1, ["b"] = 2, ["c"] = 3 }
+        });
+        await session.SaveChangesAsync(Token);
+
+        var rows = await session.Query<Catch>().Where(x => x.Angler == "Bilbo" || x.Angler == "Frodo")
+            .OrderBy(x => x.Angler)
+            .Select(x => new { x.Angler, Flies = x.Flies.Count, Lures = x.Lures.Length, Tally = x.Tally.Count })
+            .ToListAsync(Token);
+
+        rows.ShouldBe([
+            new { Angler = "Bilbo", Flies = 2, Lures = 1, Tally = 3 },
+            new { Angler = "Frodo", Flies = 0, Lures = 0, Tally = 0 }
+        ]);
+    }
+
+    /// <summary>
+    ///     fisher#800: a negative index into a collection inside a projection is refused, as it is in a Where or an
+    ///     OrderBy. It used to be translated.
+    /// </summary>
+    [Fact]
+    public async Task a_negative_index_in_a_projection_is_refused()
+    {
+        var index = -1;
+        await using var session = Session();
+
+        await Should.ThrowAsync<BadLinqExpressionException>(
+            () => session.Query<Catch>().Select(x => x.Flies[index]).ToListAsync(Token));
+    }
+
+    /// <summary>
+    ///     fisher#800: an ordering with a comparer used to fail with an <see cref="InvalidCastException" />. A key that
+    ///     reads nothing from the row ties every row whatever the comparer says, so it is dropped and the next key
+    ///     decides; a key over the row is refused, because SQLite orders the stored values and would ignore it.
+    /// </summary>
+    [Fact]
+    public async Task an_ordering_with_a_comparer_is_dropped_or_refused()
+    {
+        await using var session = Session();
+
+        (await session.Query<Catch>().OrderBy(x => Closed, StringComparer.OrdinalIgnoreCase).ThenBy(x => x.Angler)
+                .Select(x => x.Angler).ToListAsync(Token))
+            .ShouldBe(["Frodo", "Merry", "Pippin", "Sam"]);
+
+        await Should.ThrowAsync<BadLinqExpressionException>(() => session.Query<Catch>()
+            .OrderBy(x => x.Angler, StringComparer.OrdinalIgnoreCase).ToListAsync(Token));
+        await Should.ThrowAsync<BadLinqExpressionException>(() => session.Query<Catch>()
+            .OrderBy(x => x.Weight).ThenBy(x => x.Angler, StringComparer.OrdinalIgnoreCase).ToListAsync(Token));
+    }
+
+    /// <summary>
     ///     Only the member accesses become columns; everything around them runs in .NET, per row. That
     ///     is a deliberate boundary — see <c>SelectProjection</c> — and it means a projection can be any
     ///     C# expression without any of it needing to be translatable.
@@ -190,7 +251,13 @@ public class projecting_queries : IAsyncLifetime
         /// <summary>Never serialized, so <c>json_extract</c> yields SQL NULL for it.</summary>
         [System.Text.Json.Serialization.JsonIgnore]
         public int Absent { get; set; }
+
+        public List<string> Flies { get; set; } = [];
+        public string[] Lures { get; set; } = [];
+        public Dictionary<string, int> Tally { get; set; } = [];
     }
+
+    private static readonly string Closed = "same for every row";
 
     public record Summary(string Angler, int Weight);
 

@@ -1552,7 +1552,34 @@ internal partial class FisherSession : IDocumentSession, ITenantOperations, ISto
     private async Task WriteAsync(SqliteConnection connection, SqliteTransaction transaction,
         IReadOnlyList<Weasel.Storage.IStorageOperation> queued, StreamAction[] streams, CancellationToken token)
     {
-        var operations = new List<Weasel.Storage.IStorageOperation>(queued);
+        // fisher#798: each save, and each retry of one, takes its own timestamp
+        _saveTimestamp = null;
+
+        // fisher#792 (marten#6393): a stream's tombstone is queued when TombstoneStream is called, but the save's
+        // appends are only planned here, so in queue order an append to the tombstoned stream ran after the delete
+        // and put its events, and (through the tag writer below) its DCB tag rows, back. The deletes run last, after
+        // the tag rows, the order Marten and Polecat use.
+        var operations = new List<Weasel.Storage.IStorageOperation>(queued.Count);
+        List<Weasel.Storage.IStorageOperation>? tombstones = null;
+        foreach (var operation in queued)
+        {
+            if (operation is Events.Storage.TombstoneStreamOperation)
+            {
+                (tombstones ??= []).Add(operation);
+            }
+            else
+            {
+                operations.Add(operation);
+            }
+        }
+
+        // fisher#797: a referenced document is written before what references it and deleted after it, so a foreign
+        // key between two document tables is never violated inside one save. See DocumentWriteForeignKeyOrder for
+        // what it will not move.
+        if (operations.Count > 1 && Options.Schema.HasAnyForeignKeys)
+        {
+            operations = [.. DocumentWriteForeignKeyOrder.Arrange(operations, Options.Schema.ExistingMappingFor)];
+        }
 
         if (streams.Length > 0)
         {
@@ -1578,6 +1605,11 @@ internal partial class FisherSession : IDocumentSession, ITenantOperations, ISto
         {
             await new Events.Storage.EventTagWriter(EventGraph)
                 .WriteAsync(streams, connection, transaction, token).ConfigureAwait(false);
+        }
+
+        if (tombstones is not null)
+        {
+            await ExecuteBatchAsync(connection, transaction, tombstones, token).ConfigureAwait(false);
         }
 
         // Anything else that wants to write with us, on our connection and in our transaction. Nothing
@@ -1893,6 +1925,16 @@ internal partial class FisherSession : IDocumentSession, ITenantOperations, ISto
     ///     session as their storage context, and the executor's exception transforms are what turn a
     ///     SQLite constraint code into Fisher's own exception types.
     /// </remarks>
+    private DateTimeOffset? _saveTimestamp;
+
+    /// <summary>
+    ///     fisher#798: the one timestamp every document this save writes is stamped with, as <c>last_modified</c> and,
+    ///     on insert, <c>created_at</c>. Taken when the first write asks for it and cleared when the next save starts,
+    ///     so documents written together carry the same instant, as PostgreSQL's <c>transaction_timestamp()</c> gives
+    ///     Marten. See <see cref="Storage.SaveTimestampBinder{TDoc}" />.
+    /// </summary>
+    internal DateTimeOffset SaveTimestamp => _saveTimestamp ??= Storage.SqliteTimestamp.NowToTheMillisecond();
+
     internal Task ExecuteOperationsAsync(SqliteConnection connection, SqliteTransaction transaction,
         IReadOnlyList<Weasel.Storage.IStorageOperation> operations, CancellationToken token)
         => operations.Count == 0

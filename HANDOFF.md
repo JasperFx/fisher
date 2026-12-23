@@ -12,12 +12,27 @@ equivalent for and never will.
 [CLAUDE.md](CLAUDE.md) has the architecture and the SQLite traps. This document is the compliance
 scoreboard and the things that are true right now but not obvious from either.
 
-**6079 tests green on net10.0 and 6114 on net11.0** — 5932 (net10.0) / 5967 (net11.0) in `Fisher.Tests`, 91 in
+**6095 tests green on net10.0 and 6130 on net11.0** — 5948 (net10.0) / 5983 (net11.0) in `Fisher.Tests`, 91 in
 `Fisher.AspNetCore.Tests` and 56 in `Fisher.EntityFrameworkCore.Tests`. 2457 (2459 on net11.0) of
 them are shared cross-store compliance tests — 1477 event sourcing and 980 (982 on net11.0) document.
 The 30 tests only net11.0 runs are `Fisher.Tests.Unions` and the union-typed events docs sample
 (`union_event_samples`): C# 15 union types compile there alone.
-On JasperFx **3.36.1** / Weasel **10.4.0**, and the .NET 11 GA (11.0.0) Microsoft packages on net11.0.
+On JasperFx **3.36.2** / Weasel **10.4.1**, and the .NET 11 GA (11.0.0) Microsoft packages on net11.0.
+
+## The 2.4 batch: fisher#792-#801, JasperFx 3.36.2 and Weasel 10.4.1
+
+Fixed from the shared suites' known gaps, each un-skipping its facts: a save's tombstones run after its appends and a
+replaced (compacted) event keeps its tag rows (#792); a refused natural key claim names both streams (#793); a
+progression write's parked count is written, zero included (#794); a stored event reads back by its type name first,
+and one no name resolves fails the read (#795); a session naming no tenant under database-per-tenant is
+`DefaultTenantUsageDisabledException` (#796); a save orders its document writes by foreign key, and the identity can be
+the foreign key (#797); one timestamp per save, `CreatedSince`/`CreatedBefore`, strict `ModifiedSince` (#798);
+`Increment` on a dictionary entry (#799); a projected collection `Count`, a negative index in a `Select`, and an
+ordering comparer (#800, part); an EF-backed aggregation's side effects through `session.EfCoreContext<TDoc, TContext>()`
+(#801); a patch `Remove` from an absent member leaves it absent (#802); LINQ follows SQL's null semantics, as Marten and
+Polecat (#803, a behaviour change: `x.N != 3` and negations leave null rows out). The predicate `Remove` already followed
+marten#6406's ruling (honour `RemoveFirst`/`RemoveAll` like the value form). JasperFx 3.36.2 and Weasel 10.4.1 are a
+patch bump with no compile break.
 
 ## The JasperFx 3.35/3.36 shared suites, JasperFx 3.36.1 and Weasel 10.4.0 (2.3)
 
@@ -46,33 +61,15 @@ check); `SupportsExternalTableForeignKeys`; and the LINQ claims `SupportsWhereAf
 - A second `AddAsyncDaemon()` for the same store registered a second coordinator and hosted service, so two daemons ran
   over one file.
 
-**Facts skipped by name as known Fisher gaps** (`FisherComplianceKnownGaps`, and `EfCoreComplianceKnownGaps` in
-`Fisher.EntityFrameworkCore.Tests`), each to be filed and removed when fixed:
+**Facts skipped by name as known Fisher gaps** (`FisherComplianceKnownGaps`), each to be removed when fixed. The 2.4
+batch (fisher#792-#801) fixed the rest of the 2.3 list; what is left:
 
-- `DcbTagLifecycleCompliance`: an event appended to a stream tombstoned in the same save keeps its tag row; compacting a
-  tagged stream drops the surviving event's tag row too.
-- `NaturalKeyCompliance`: `DuplicateNaturalKeyException.ExistingStreamId` is null for a duplicate among several claims in
-  one save.
-- `ExtendedProgressionCompliance`: a later extended progression write without a parked count overwrites the stored one.
-- `EventFailureCategoryCompliance`: reading a stream skips an event of an unknown type instead of throwing
-  `UnknownEventTypeException`.
-- `EventTypeMappingCompliance`: an event type moved to another namespace reads back as the old type while it is loaded.
-- `MultiDatabaseTenancyCompliance`: a session naming no tenant under database-per-tenant throws `UnknownTenantException`,
-  not `DefaultTenantUsageDisabledException`.
-- `DocumentForeignKeyCompliance`: a save does not order its writes by foreign key dependency (three facts); the identity
-  cannot be the foreign key.
-- `DocumentMetadataCompliance`: no `CreatedSince` / `CreatedBefore` operators; `ModifiedSince` is `>=` where the fact
-  means `>` (a divergence); and `last_modified` is stamped per statement at millisecond resolution, so
-  `modified_before_finds_the_documents_last_written_before_the_instant` fails some runs (timing-dependent).
-- `PatchingCompliance`: `Increment` on a dictionary entry is refused (seven facts); `Remove(member, predicate)` honours
-  its `RemoveFirst` default where Marten removes every match (a divergence).
-- LINQ: a projected collection `Count` reads back 0; a negative collection index and a join of a join are translated
-  rather than refused; an `OrderBy` with an `IComparer` and (on net11.0) the tuple overload of `Join` throw
-  `InvalidCastException`; and refusals for `Equals()` calls, captured nullable guards, `Contains` over a static
-  collection, chained string methods, ordering after a `Select`, a composite `GroupBy` key, and a `Select` or
-  projected-shape predicate after a join.
-- EF Core projections: an EF-backed aggregation's apply gets no DbContext of its own, so a side effect written through
-  one is not saved.
+- `PatchingCompliance.remove_complex_elements_by_predicate`: the fact predates marten#6406's ruling and expects every
+  match under the default `RemoveFirst`; Fisher follows the ruling, and the fact is being changed upstream.
+- LINQ (fisher#800, still open): a join of a join is translated rather than refused; the .NET 11 tuple overload of
+  `Join` (no result selector) is refused cleanly rather than translated; and refusals for `Equals()` calls, captured
+  nullable guards, `Contains` over a static collection, chained string methods, ordering after a `Select`, a composite
+  `GroupBy` key, and a `Select` or projected-shape predicate after a join.
 
 **Duplicates deleted:** 170 Fisher test methods across 33 files (most of them LINQ, streaming results and the vector
 projection), matched through the suites' "Fisher file.cs::method" provenance comments and only where every covering
@@ -1836,7 +1833,7 @@ Three of the seven turned up a real defect or a wrong premise, which is the usef
 
 ## Where we are against the compliance suites
 
-`JasperFx.Events.ComplianceTests` 3.36.1 ships 132 suites; Fisher enrolls **132 of them, 2457 (2459 on net11.0) tests**, counting
+`JasperFx.Events.ComplianceTests` 3.36.2 ships 132 suites; Fisher enrolls **132 of them, 2457 (2459 on net11.0) tests**, counting
 the vector projection suite from `JasperFx.Events.ComplianceTests.DotNet` in place of the one excused (`BackfillCompliance`).
 Fisher passes **2457 (2459 on net11.0) of them, across all
 132 suites**. Every suite compiles; every one is also subclassed and running. The five that did not

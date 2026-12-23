@@ -1454,7 +1454,7 @@ public partial class FisherQueryProvider : IQueryProvider
         var qualifier = joining ? OuterAlias + "." : string.Empty;
 
         ApplyTenantFilter(statement.Wheres, parser, mapping, qualifier);
-        ApplyMetadataFilters(statement.Wheres, parser, qualifier);
+        ApplyMetadataFilters(statement.Wheres, parser, mapping, qualifier);
         ApplyHierarchyFilter(statement.Wheres, mapping, sourceType, qualifier);
         ApplySoftDeleteFilters(statement.Wheres, parser, mapping, qualifier);
 
@@ -1814,12 +1814,17 @@ public partial class FisherQueryProvider : IQueryProvider
     ///     fixed-width UTC form, chosen so a string comparison <em>is</em> an instant comparison. The
     ///     same asymmetry as <c>DeletedSince</c> / <c>DeletedBefore</c>, and for the same reason.
     /// </remarks>
+    /// <remarks>
+    ///     fisher#798: <c>ModifiedSince</c> and <c>CreatedSince</c> are strictly after the instant (<c>&gt;</c>), as
+    ///     in Marten; <c>ModifiedSince</c> used to be on or after it (<c>&gt;=</c>). <c>CreatedSince</c> and
+    ///     <c>CreatedBefore</c> read <c>created_at</c>, so they are refused for a type that does not record it.
+    /// </remarks>
     private static void ApplyMetadataFilters(List<ISqlFragment> wheres, LinqQueryParser parser,
-        string qualifier)
+        DocumentMapping mapping, string qualifier)
     {
         if (parser.ModifiedSince is { } since)
         {
-            wheres.Add(new ComparisonFilter($"{qualifier}last_modified", ">=",
+            wheres.Add(new ComparisonFilter($"{qualifier}last_modified", ">",
                 SqliteTimestamp.ToDatabaseValue(since)));
         }
 
@@ -1827,6 +1832,32 @@ public partial class FisherQueryProvider : IQueryProvider
         {
             wheres.Add(new ComparisonFilter($"{qualifier}last_modified", "<",
                 SqliteTimestamp.ToDatabaseValue(before)));
+        }
+
+        if (parser.CreatedSince is null && parser.CreatedBefore is null)
+        {
+            return;
+        }
+
+        var createdAt = mapping.Metadata.CreatedAt;
+        if (!createdAt.Enabled)
+        {
+            throw new BadLinqExpressionException(
+                $"CreatedSince and CreatedBefore read the created_at column, which '{mapping.DocumentType.Name}' does "
+                + $"not record. Enable it with Schema.For<{mapping.DocumentType.Name}>().Metadata(m => "
+                + "m.CreatedAt.Enabled = true).");
+        }
+
+        if (parser.CreatedSince is { } createdSince)
+        {
+            wheres.Add(new ComparisonFilter($"{qualifier}{createdAt.Name}", ">",
+                SqliteTimestamp.ToDatabaseValue(createdSince)));
+        }
+
+        if (parser.CreatedBefore is { } createdBefore)
+        {
+            wheres.Add(new ComparisonFilter($"{qualifier}{createdAt.Name}", "<",
+                SqliteTimestamp.ToDatabaseValue(createdBefore)));
         }
     }
 

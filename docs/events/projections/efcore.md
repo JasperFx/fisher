@@ -38,16 +38,37 @@ Two exceptions, each for a real reason:
 
 - **`EfCoreEventProjection<TContext>`** — the per-event shape genuinely needs a base class, having no
   storage indirection to swap.
-- **`EfCoreContext<TDoc, TId, TContext>()`** — the escape hatch on the identity setter, for an `Apply`
-  that must reach beyond its own aggregate:
+- <Badge type="tip" text="New in 2.4" /> **`session.EfCoreContext<TDoc, TContext>()`** — the `DbContext` the
+  projection's storage writes through, for an apply that writes a side effect (an entity other than its aggregate)
+  to EF. Call it from the session-taking `EvolveAsync`; what it adds to the context is saved with the aggregate, in
+  the same transaction. A context the apply creates for itself is never saved, which is what Fisher offered before
+  2.4 ([fisher#801](https://github.com/JasperFx/fisher/issues/801)). It is null when the document is not stored
+  through `ProjectToEfCore`, including during live aggregation:
 
+<!-- snippet: sample_fisher_ef_core_aggregation_side_effect -->
+<a id='snippet-sample_fisher_ef_core_aggregation_side_effect'></a>
 ```cs
-public void Apply(OrderShipped e, OrderSummary view)
+public class ComplianceOrderProjection(Func<ComplianceEfDbContext> contextFactory)
+    : SingleStreamProjection<ComplianceEfOrder, Guid>
 {
-    var context = this.EfCoreContext<OrderSummary, Guid, AppDbContext>();
-    // null when the projection is not EF-backed, including during live aggregation
+    public override ValueTask<ComplianceEfOrder?> EvolveAsync(ComplianceEfOrder? snapshot, Guid id,
+        IQuerySession session, IEvent e, CancellationToken cancellation)
+    {
+        if (session.EfCoreContext<ComplianceEfOrder, ComplianceEfDbContext>() is { } context)
+        {
+            return new ValueTask<ComplianceEfOrder?>(ComplianceEfProjections.ApplyOrder(snapshot, e, context));
+        }
+
+        using var scratch = contextFactory();
+        return new ValueTask<ComplianceEfOrder?>(ComplianceEfProjections.ApplyOrder(snapshot, e, scratch));
+    }
 }
 ```
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.EntityFrameworkCore.Tests/Compliance/ef_core_projection_compliance.cs#L21-L37' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_fisher_ef_core_aggregation_side_effect' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+- **`EfCoreContext<TDoc, TId, TContext>()`** on the identity setter JasperFx hands `DetermineActionAsync` reaches the
+  same context.
 
 ## Order matters, and it is checked
 

@@ -205,6 +205,10 @@ public class patching_documents : IAsyncLifetime
         (await Reload(_frodo)).Flies.ShouldBe(["olive", "dun"]);
     }
 
+    /// <summary>
+    ///     marten#6406's ruling, which Fisher already followed: the predicate form honours <c>RemoveFirst</c> (the
+    ///     default, as for the value form) and <c>RemoveAll</c> exactly as the value form does.
+    /// </summary>
     [Fact]
     public async Task remove_by_predicate()
     {
@@ -265,6 +269,35 @@ public class patching_documents : IAsyncLifetime
         }
 
         (await Reload(_frodo)).Flies.ShouldBe(["first", "dun", "olive", "last"]);
+    }
+
+    /// <summary>
+    ///     fisher#799: <c>Increment</c> on one entry of a dictionary member, by a constant key, a captured key and a
+    ///     Guid key, and an absent entry starts from zero. It used to be refused: a patch target had to be a member.
+    /// </summary>
+    [Fact]
+    public async Task increment_a_dictionary_entry()
+    {
+        var spot = Guid.NewGuid();
+        await using (var session = _store.LightweightSession())
+        {
+            session.Patch<Angler>(_frodo).Append(x => x.Licences, "shire", 1);
+            await session.SaveChangesAsync(Token);
+        }
+
+        var key = "bree.land";
+        await using (var session = _store.LightweightSession())
+        {
+            session.Patch<Angler>(_frodo)
+                .Increment(x => x.Licences["shire"])
+                .Increment(x => x.Licences[key], 5)
+                .Increment(x => x.CatchesBySpot[spot], 2);
+            await session.SaveChangesAsync(Token);
+        }
+
+        var angler = await Reload(_frodo);
+        angler.Licences.ShouldBe(new Dictionary<string, int> { ["shire"] = 2, ["bree.land"] = 5 });
+        angler.CatchesBySpot[spot].ShouldBe(2);
     }
 
     [Fact]
@@ -398,6 +431,41 @@ public class patching_documents : IAsyncLifetime
         }
 
         (await Reload(_sam)).Flies.ShouldBe(["only"]);
+    }
+
+    /// <summary>
+    ///     fisher#802 (marten#6407, polecat#1267): a Remove from a member the stored document does not have leaves the
+    ///     document unchanged, the member still absent, for both remove actions and the value and predicate forms. It
+    ///     used to rebuild the array from nothing and write an empty one there.
+    /// </summary>
+    [Fact]
+    public async Task remove_from_an_absent_member_leaves_it_absent()
+    {
+        await using (var session = _store.LightweightSession())
+        {
+            session.Patch<Angler>(_frodo).Delete(x => x.Flies).Delete(x => x.Spots);
+            await session.SaveChangesAsync(Token);
+        }
+
+        await using (var session = _store.LightweightSession())
+        {
+            session.Patch<Angler>(_frodo)
+                .Remove(x => x.Flies, "dun")
+                .Remove(x => x.Flies, "olive", RemoveAction.RemoveAll)
+                .Remove(x => x.Spots, s => s.Name == "Brandywine")
+                .Remove(x => x.Spots, s => s.Depth > 1, RemoveAction.RemoveAll);
+            await session.SaveChangesAsync(Token);
+        }
+
+        await using var connection = new Microsoft.Data.Sqlite.SqliteConnection(_database.ConnectionString);
+        await connection.OpenAsync(Token);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "select json_type(data, '$.flies'), json_type(data, '$.spots') from fi_doc_angler where id = $id";
+        command.Parameters.AddWithValue("$id", _frodo.ToString());
+        await using var reader = await command.ExecuteReaderAsync(Token);
+        (await reader.ReadAsync(Token)).ShouldBeTrue();
+        reader.IsDBNull(0).ShouldBeTrue();
+        reader.IsDBNull(1).ShouldBeTrue();
     }
 
     /// <summary>
@@ -744,6 +812,8 @@ public class patching_documents : IAsyncLifetime
         public List<Spot> Spots { get; set; } = [];
 
         public Dictionary<string, int> Licences { get; set; } = [];
+
+        public Dictionary<Guid, int> CatchesBySpot { get; set; } = [];
 
         public float Weight { get; set; }
     }

@@ -53,6 +53,7 @@ too, so patch code reads the same against all three stores.
 .Increment(x => x.Count)                  // int, long, double, float, decimal
 .Increment(x => x.Total, 5m)
 .Increment(x => x.MaybeCount)             // the nullable overloads, from Fisher.Patching
+.Increment(x => x.CountsByKey["key"])     // one dictionary entry, New in 2.4
 
 .Append(x => x.Tags, "urgent")
 .AppendIfNotExists(x => x.Tags, "urgent")
@@ -85,7 +86,9 @@ Fisher 1.x had its own `Fisher.Patching.IPatchExpression<T>`. Adopting the share
 defaults, each to Marten's meaning:
 
 - `Insert` with no index **appends**; 1.x inserted at the front. Pass `0` for the old behaviour.
-- `Remove` takes the **first** match; 1.x removed every match. Pass `RemoveAction.RemoveAll`.
+- `Remove` takes the **first** match; 1.x removed every match. Pass `RemoveAction.RemoveAll`. The predicate form,
+  `Remove(x => x.Spots, s => ...)`, honours `RemoveFirst` and `RemoveAll` exactly as the value form does, with the same
+  default: the Critter Stack's ruled contract (marten#6406), which Marten and Polecat follow too.
 - `Duplicate` copies the source member's **stored** value and takes no value of its own. 1.x's
   `Duplicate(source, value, destinations)` is now `Set(source, value).Duplicate(source, destinations)`.
 
@@ -95,6 +98,15 @@ interface does not declare them.
 
 Element predicates go through the same parser a LINQ `Any(...)` over the member does, so they support
 and refuse exactly what that does.
+
+<Badge type="tip" text="New in 2.4" /> `Remove` from a member the stored document does not have (or holds as null)
+leaves the document unchanged, the member still absent, as Marten and Polecat do. Before 2.4 it wrote an empty array
+there ([fisher#802](https://github.com/JasperFx/fisher/issues/802)).
+
+<Badge type="tip" text="New in 2.4" /> `Increment` takes one entry of a dictionary member, `x => x.Counts[key]`, as
+Marten and Polecat do; before 2.4 it was refused ([fisher#799](https://github.com/JasperFx/fisher/issues/799)). The key
+is evaluated when the patch is built and addressed as the serializer writes it (its invariant string form: a `Guid`
+lowercase, an enum by name), and an absent entry starts from zero.
 
 ### The by-name overloads take the *stored* key
 

@@ -53,10 +53,12 @@ session.SetHeader("region", "eu-west");
 ```
 
 ::: tip
-`created_at` is filled by a column **DEFAULT**, not by a write binder. The upsert's `do update set`
-clause assigns every column in the write list from `excluded.*`, so a `created_at` contributed by a
-write binder would move forward on every save. Putting it in the DEFAULT means it is in no INSERT
-column list and no set clause, and nothing has to remember why.
+<Badge type="tip" text="New in 2.4" /> **One timestamp per save.** Every document one `SaveChangesAsync()` writes,
+and every patch in it, gets the same `last_modified`, and a document it inserts gets that same instant as its
+`created_at`. An update keeps the `created_at` the insert wrote. Before 2.4 both were SQLite's `strftime('now')`,
+fixed for one statement only, so documents saved together could be stamped a millisecond apart
+([fisher#798](https://github.com/JasperFx/fisher/issues/798)). The timestamp is taken by the session, once per save,
+from the application's clock; it was SQLite's clock before, which on one machine is the same clock.
 :::
 
 ::: tip

@@ -308,15 +308,9 @@ public partial class EventOperations
         await using var reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false);
         while (await reader.ReadAsync(token).ConfigureAwait(false))
         {
-            var @event = await FisherEventsRowReader.ReadEventAcrossStreams(reader, ctx, slots, isGuid, token)
+            // fisher#795: an event whose type resolves to nothing throws, as the single stream read does
+            var @event = await FisherEventsRowReader.ReadKnownEventAcrossStreams(reader, ctx, slots, isGuid, token)
                 .ConfigureAwait(false);
-
-            // Null means dotnet_type named a type this process cannot resolve; skip it, as the single
-            // stream read does.
-            if (@event is null)
-            {
-                continue;
-            }
 
             var databaseId = isGuid
                 ? (string)SqliteStorageDialect<Guid>.ToDatabaseValue(@event.StreamId)

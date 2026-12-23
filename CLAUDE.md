@@ -273,6 +273,12 @@ through incremental blob I/O, opening a blob handle per call. That is the same r
 that does not hold a Guid is corruption, and an exception names it where `TryParse` would hand back `Guid.Empty`.
 Revisit only if the provider gains a span read over `sqlite3_column_text`.
 
+**A row's type is resolved by its stored `type` name first** (fisher#795, `EventGraph.ResolveStoredEventType`): the
+registered type stored under that name wins, as in Marten and Polecat, and `dotnet_type` answers first only when it
+names that same registered type, or when no registration knows the name. So an event type moved to another namespace
+reads back as the new type while the old one is still loaded. Every hydration path asks it after the upcasters, never
+`ResolveEventType` directly. A test that wants a row unknown has to overwrite both `type` and `dotnet_type`.
+
 ### Table naming
 
 `main` → `fi_events`; any other `DatabaseSchemaName` → `compliance_fi_events`. Every `DbObjectName`
@@ -948,10 +954,10 @@ Six things that are decisions rather than mechanics:
   collected rather than merged, and each flushes its own operations into the shared transaction,
   because an operation is configured against a session as its storage context and that is what
   carries tenancy.
-- **The loader diverges from the stream reads on purpose.** Fisher's stream reads skip an
-  unresolvable `dotnet_type` unconditionally so a deployment can still read events it does not know
-  about; the daemon must not, because silently skipping one leaves the projection permanently wrong.
-  It honours `SkipUnknownEvents` and otherwise throws `UnknownEventTypeException`, which implements
+- **The loader keeps its own policy.** Since fisher#795 every other read (stream reads, `LoadAsync`, raw event
+  queries, DCB tag reads; `FisherEventsRowReader.ReadKnownEventAcrossStreams` and the stream readers) throws
+  `UnknownEventTypeException` for a row no name resolves, as Marten and Polecat do; they used to skip it. The
+  daemon honours `SkipUnknownEvents` and otherwise throws `UnknownEventTypeException`, which implements
   JasperFx's `IEventFailureContext` so the shard failure can be classified without knowing Fisher's
   exception types.
   ⚠️ **The serialization half of that was missing entirely, and the flag governing it defaulted to
@@ -1329,8 +1335,9 @@ event data masking (fisher#9) and stream compacting (fisher#10) are clients of. 
   `AssertBodyIsRewritable` refuses that one.
 - `ReplaceEventOperation` rewrites what an event **is**: `data`, `type`, `dotnet_type` and a fresh
   `id`, because it is no longer the event that was appended. Stream, version and sequence stay, and
-  the row's **tag rows are deleted** — a tag describes the event that was appended, so carrying it
-  over would let a tag query return the replacement as though it were the tagged event.
+  the row's **tag rows stay** (fisher#792, as Marten and Polecat; their DCB tag versions move). They used to be
+  deleted on the argument that a tag describes the appended event, which took a compacted stream's `Compacted<T>`
+  out of every tag read.
 - `DeleteEventsOperation` removes rows by sequence.
 
 All three queue onto the session, so a rewrite commits in the same transaction as everything else —
@@ -1386,9 +1393,11 @@ follows — live aggregation, `FetchForWriting` and the daemon all inherit it.
 - **An aggregate that folds to null leaves the stream alone.** A stream deleted by its own
   `ShouldDelete` has no state to snapshot, and writing `Compacted<T>(null)` would be worse than doing
   nothing.
-- **The tag rows of every compacted event go**, including the replaced one — see the replace operation
-  above. Keeping the last event's tag while deleting the rest is the one outcome that is neither "the
-  stream is still tagged" nor "the tagged events are gone".
+- **The folded events' tag rows go and the survivor keeps its own** (fisher#792): the replace operation above no
+  longer drops them, so a compacted stream is still found by its tags, which the shared DcbTagLifecycleCompliance
+  requires.
+- **A save's `TombstoneStream` deletes run last** (fisher#792, marten#6393), after the planned appends and the tag
+  writer (`FisherSession.WriteAsync`), so an append to the tombstoned stream in the same save goes with it.
 - **`IEventStore.CompactStreamAsync` resolves the aggregate type from `fi_streams`**, where Polecat
   throws at that level despite implementing the generic overload. The type is on the row, so declining
   for every stream would be a worse answer than declining for the streams that genuinely record none —
@@ -1513,9 +1522,11 @@ start.
   `tenant_id` column with no special case.
 - **`parked_count` (extended progression only) is counted from `fi_parked_identities`, not taken from the
   daemon** (fisher#654). `FisherDatabase.RefreshParkedCountsAsync` sets it in the batch transaction that parks or
-  unparks, and after a rewind, eject or tenant wipe. `WriteExtendedProgressionAsync` only fills it in while it is
-  null (`coalesce(parked_count, @parked_count)`): a state stamped before a batch committed must not put a stale
-  count back. (Before JasperFx 3.11.0 the writer also dropped the `Parked`/`Unparked` publications while periodic
+  unparks, and after a rewind, eject or tenant wipe. `WriteExtendedProgressionAsync` writes a count the state
+  carries, zero included, and leaves the column alone for a state that carries none
+  (`coalesce(@parked_count, parked_count)`, as Marten and Polecat; fisher#794). It used to fill in only a null, so
+  no state could ever clear a stored count; the daemon publishes its count after the batch commits, so a state
+  stamped before the batch is followed by one carrying the batch's count. (Before JasperFx 3.11.0 the writer also dropped the `Parked`/`Unparked` publications while periodic
   heartbeats were off, [jasperfx#1255](https://github.com/JasperFx/jasperfx/issues/1255), fixed upstream.) `AllProjectionProgress` reads it into
   `ShardState.ParkedCount`; null means the shard doesn't park or hasn't said yet.
 - The step-through's `EventRecord -> IEvent` conversion (`DocumentStore.ProjectionReplay.cs`) is JasperFx's
@@ -1834,9 +1845,10 @@ The rest of fisher#26's operators:
   there" is an honest yes.
 - **`ModifiedSince` / `ModifiedBefore`** compare `last_modified` as text with no `strftime` wrapper,
   because the column already holds `SqliteTimestamp`'s fixed-width UTC form — the same asymmetry as
-  `DeletedSince` / `DeletedBefore`, and for the same reason. **`CreatedSince` / `CreatedBefore` are
-  deliberately absent**: there is no `created_at` column to answer from (fisher#29), and answering from
-  `last_modified` would be a different question asked with a straight face.
+  `DeletedSince` / `DeletedBefore`, and for the same reason. **`CreatedSince` / `CreatedBefore`** (fisher#798)
+  compare `created_at` the same way, and are refused with `BadLinqExpressionException` for a type whose
+  `created_at` is not enabled rather than answered from `last_modified`. **The `Since` operators are strictly
+  after (`>`)**, as Marten's are (fisher#798, Jeremy's call with polecat#1263); `ModifiedSince` used to be `>=`.
 - **`QueryForNonStaleData` waits for the whole store**, where Polecat waits for the projections feeding
   the queried type. Stricter rather than weaker, and it needs no type-to-shard map. It is a wait, not
   SQL, so it hangs off `Statement.NonStaleTimeout` and is read through `EffectiveNonStaleTimeout`,
@@ -3332,6 +3344,16 @@ discovered the hard way, and it means a document foreign key bites the moment it
   earlier configuration is still enforced and the store no longer knows about it. Verified by removing
   the ordering. `CompletelyRemoveAllAsync` still needs none — SQLite does not enforce a key against a
   dropped table.
+- **A save orders its writes by foreign key** (fisher#797, Polecat's polecat#1255 approach):
+  `Internal/DocumentWriteForeignKeyOrder` rearranges each contiguous run of single-document writes and id deletes
+  that spans tables with a key between them, deletes first (referencing tables before referenced), then writes
+  (referenced first), stably; a patch or `DeleteWhere` is a fence. Where Polecat compares document ids to leave a run
+  that writes and deletes one document as queued, Fisher's write operations carry no untyped id, so a run that writes
+  and deletes the same *table* is left as queued. `DocumentSchema.HasAnyForeignKeys` skips the pass for a store with
+  no keys.
+- **The identity can be the foreign key** (fisher#797): `DocumentMapping.IsIdentity` keeps a key on the id member
+  from being duplicated (into a generated column called `id`, which `DuplicatedField` refuses), and the table puts
+  the constraint on `id` itself.
 - **A self-reference is refused at configuration time.** Not because SQLite minds, but because the only
   shape that wants one (a tree) has no insert order that satisfies the constraint for its own root.
 - ⚠️ **Between two `MultiTenanted()` types the key is composite on `tenant_id`** (fisher#488). A conjoined
@@ -3422,9 +3444,8 @@ mapping, the column, and the sub-class storage.
   spelled differently would put two conventions in one column.
 - **An unknown alias throws rather than falling back to the base.** A row written by a deployment that
   knew a sub-class this one does not is a real configuration gap; deserializing it as the base hands
-  back an object quietly missing whatever the sub-class added. Deliberately the opposite of the event
-  reads' policy, which skip an unresolvable `dotnet_type` — an event store must stay readable by a
-  deployment that does not know every event, where a document load has one right answer.
+  back an object quietly missing whatever the sub-class added. The event reads throw too since
+  fisher#795.
 - **An abstract or interface base is a hierarchy with nothing registered**, so its table carries the
   column from the first migration. Adding it later would leave the rows already written with no
   discriminator to read.
@@ -3533,14 +3554,19 @@ answer "which request wrote this event" and not "which request wrote this docume
 `DocumentCausationIdBinder`, `DocumentLastModifiedByBinder`, `DocumentHeadersBinder`,
 `DocumentTenantIdBinder`. This is wiring, not machinery, which is what the issue hoped and rarely is.
 
-- **`created_at` needs no exception to the `excluded.*` rule, and the obvious implementation does.**
-  The upsert's `do update set` assigns every column in the *write list* from `excluded.*`, so a
-  `created_at` contributed by a write binder moves forward on every save. Adding it and then carving
-  it out of the set clause is the shape that suggests itself; instead the column is filled by its own
-  parenthesized `NowDefaultExpression` DEFAULT and the binder is added to `readBinders` only. It is
-  then in no INSERT column list and no set clause, and nothing has to remember why.
-  `created_at_survives_an_update_and_last_modified_does_not` fails when it is made a write binder,
-  which was verified.
+- **One timestamp per save (fisher#798).** `last_modified` and `created_at` are bound by
+  `Storage/SaveTimestampBinder<TDoc>` to `FisherSession.SaveTimestamp`, taken once per save (cleared at the
+  start of each `WriteAsync` attempt) and truncated to the millisecond, and a patch binds the same value. They
+  used to be SQLite's `strftime('now')`, which is fixed for one *statement*, so two documents of one save could
+  be stamped a millisecond apart, and a `ModifiedBefore` / `CreatedBefore` at one of them found the other (the
+  intermittent shared `modified_before` fact). PostgreSQL's `transaction_timestamp()` gives Marten this for free;
+  SQLite has nothing per transaction. A bound `?` keeps the statement text identical across saves, so
+  `ReusedCommand` still prepares it once.
+- **`created_at` is therefore a write binder with a carve-out**, which it deliberately was not before: the
+  insert writes it, the upsert leaves it out of `do update set` (`BuildUpsertSql`'s `createdAtBinder`), and the
+  update statement assigns `created_at = coalesce(created_at, ?)` so its slot is still bound.
+  `created_at_survives_an_update_and_last_modified_does_not` pins that an update never moves it. The column's
+  `NowDefaultExpression` DEFAULT stays for rows written any other way.
 - **`tenant_id` is read-only for a different reason**: it is part of the primary key and the storage
   operations bind it inline ahead of the binder loop, so a write binder would be a second writer of a
   value that already has one. Enabling its metadata column creates nothing — `MultiTenanted()` does
@@ -6425,7 +6451,14 @@ Add/Subtract.
   `x.Tags.Contains(x.Name)`) fail as a refusal rather than an internal exception. "Reads the row" is a FREE
   parameter: `Thresholds.Count(t => t > 1)` binds its own and is still a value.
 
-⚠️ **A comparison against a null member answers as C# does, not as SQL does** (fisher#608). C#'s `x.N != 3` is
+⚠️ **Since fisher#803 (2.4) a comparison against a null member answers as SQL does, as Marten and Polecat
+(marten#6391)**: `x.N != 3`, `!(x.N > 3)`, `x.A == x.B` with both null and `!set.Contains(x.N)` leave the null row out,
+and a null in a `Contains`/`IsOneOf` set matches nothing. `SqlNegation.ApplyNullSafe` renders `left op right` and
+`not (…)`; `DecimalComparison`, `DecimalInFilter`, `WhereInFilter` (no null arm) and `ParseMemberToMember` (plain
+`=`/`!=`, no `coalesce`) do the same. `nullable_negation_semantics` checks every shape against a three-valued
+oracle over the stored JSON. The bullets below describe fisher#608's C# answers, which 2.0-2.3 shipped and #803
+replaced; the plumbing (`nullSafe`, `INegatableFragment`) stays because it still routes negation to the leaf.
+Previously: C#'s `x.N != 3` is
 true when `x.N` is null and `!(x.N > 3)` is true too; SQL's `!=` and `not (NULL)` are NULL, which a WHERE drops.
 - **`ComparisonFilter(nullSafe: true)` renders `!=` as `is not`**, and is what every member-vs-constant,
   arithmetic, float and `object.Equals` comparison builds. `==` and a range stay plain, so an index still serves

@@ -524,13 +524,24 @@ public class parked_identities : IAsyncLifetime
             await daemon.StopAllAsync();
             (await parkedCountInShardStateAsync(store, shard)).ShouldBe(0);
 
-            // A stale state from the progression writer never overwrites a count the batch wrote...
+            // fisher#794: a count the progression writer's state carries is written over the batch's, as Marten and
+            // Polecat write it...
             var sequence = await store.Database.ProjectionProgressFor(shard, Token);
             await store.Database.WriteExtendedProgressionAsync(
                 new ShardState(shard.Identity, sequence) { AgentStatus = "Running", ParkedCount = 2 }, Token);
+            (await parkedCountInShardStateAsync(store, shard)).ShouldBe(2);
+
+            // ...a state that says nothing about parking leaves it alone...
+            await store.Database.WriteExtendedProgressionAsync(
+                new ShardState(shard.Identity, sequence) { AgentStatus = "Stopped" }, Token);
+            (await parkedCountInShardStateAsync(store, shard)).ShouldBe(2);
+
+            // ...and a zero clears it, which the old fill-in-a-null rule never let a state do
+            await store.Database.WriteExtendedProgressionAsync(
+                new ShardState(shard.Identity, sequence) { AgentStatus = "Running", ParkedCount = 0 }, Token);
             (await parkedCountInShardStateAsync(store, shard)).ShouldBe(0);
 
-            // ...and only fills the column in while nothing has set it
+            // A null column is filled in as before
             await setParkedCountColumnAsync(store, shard, null);
             await store.Database.WriteExtendedProgressionAsync(
                 new ShardState(shard.Identity, sequence) { AgentStatus = "Running", ParkedCount = 0 }, Token);

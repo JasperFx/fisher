@@ -4,8 +4,8 @@ using Weasel.Core.SqlGeneration;
 namespace Fisher.Linq.SqlGeneration;
 
 /// <summary>
-///     A fragment that knows how to negate itself with C#'s two-valued answer rather than SQL's
-///     three-valued one (fisher#608).
+///     A fragment that knows how to negate itself (fisher#608). Since fisher#803 the negation keeps SQL's
+///     three-valued answer.
 /// </summary>
 internal interface INegatableFragment
 {
@@ -41,33 +41,27 @@ internal static class SqlNegation
     };
 
     /// <summary>
-    ///     Renders <c>left op right</c> with C#'s answer for a null operand: <c>!=</c> is <c>is not</c>, and a
-    ///     negated comparison is <c>is</c> / <c>is not</c> for equality and <c>not coalesce(…, 0)</c> for a
-    ///     range. A non-negated <c>=</c> or range comparison is left plain, which is what an index serves.
+    ///     Renders <c>left op right</c>, negated as <c>not (…)</c>, with SQL's three-valued answer for a null
+    ///     operand (fisher#803): a comparison with a null member is unknown, so the row is not returned, whether
+    ///     the comparison is <c>!=</c> or under a negation. This is Marten's and Polecat's semantics
+    ///     (marten#6391). Fisher 2.0 to 2.3 answered as C# does (fisher#608), keeping null rows under <c>!=</c> and
+    ///     a negation; write <c>x.N == null || x.N != 3</c> for that answer.
     /// </summary>
     public static void ApplyNullSafe(ICommandBuilder builder, Action<ICommandBuilder> left, string op,
         bool negated, Action<ICommandBuilder> right)
     {
-        if (!negated)
+        if (negated)
         {
-            left(builder);
-            builder.Append(op == "!=" ? " is not " : $" {op} ");
-            right(builder);
-            return;
+            builder.Append("not (");
         }
 
-        if (op is "=" or "!=")
-        {
-            left(builder);
-            builder.Append(op == "=" ? " is not " : " is ");
-            right(builder);
-            return;
-        }
-
-        builder.Append("not coalesce(");
         left(builder);
         builder.Append($" {op} ");
         right(builder);
-        builder.Append(", 0)");
+
+        if (negated)
+        {
+            builder.Append(')');
+        }
     }
 }

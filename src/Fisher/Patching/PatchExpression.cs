@@ -102,25 +102,25 @@ internal sealed class PatchExpression<T> : IPatchExpression<T> where T : notnull
     // ---- Increment ----
 
     public IPatchExpression<T> Increment(Expression<Func<T, int>> expression, int increment = 1)
-        => IncrementPath(PathOf(expression), increment);
+        => IncrementPath(IncrementTargetPath(expression), increment);
 
     public IPatchExpression<T> Increment(Expression<Func<T, long>> expression, long increment = 1)
-        => IncrementPath(PathOf(expression), increment);
+        => IncrementPath(IncrementTargetPath(expression), increment);
 
     public IPatchExpression<T> Increment(Expression<Func<T, double>> expression, double increment = 1)
-        => IncrementPath(PathOf(expression), increment);
+        => IncrementPath(IncrementTargetPath(expression), increment);
 
     public IPatchExpression<T> Increment(Expression<Func<T, float>> expression, float increment = 1)
-        => IncrementPath(PathOf(expression), (double)increment);
+        => IncrementPath(IncrementTargetPath(expression), (double)increment);
 
     public IPatchExpression<T> Increment(Expression<Func<T, decimal>> expression, decimal increment = 1)
-        => IncrementPath(PathOf(expression), (double)increment);
+        => IncrementPath(IncrementTargetPath(expression), (double)increment);
 
     /// <summary>
     ///     The nullable overloads Fisher 1.x declared, reached through <see cref="PatchExpressionExtensions" />.
     /// </summary>
     internal IPatchExpression<T> IncrementNullable(LambdaExpression expression, object increment)
-        => IncrementPath(PathOf(expression), increment);
+        => IncrementPath(IncrementTargetPath(expression), increment);
 
     // ---- Append ----
 
@@ -378,8 +378,11 @@ internal sealed class PatchExpression<T> : IPatchExpression<T> where T : notnull
             ? $"not coalesce({filter}, 0)"
             : $"{alias}.key is not (select min({alias}.key) from {source} where {filter})";
 
-        return $"json_set({inner}, '{path}', coalesce((select json_group_array(json({ElementSqlFor(alias)})) "
-               + $"from {source} where {keep}), json_array()))";
+        // fisher#802 (marten#6407, polecat#1267): a member the stored document does not have, or holds as null, is
+        // left as it is. Rebuilding from json_each over nothing used to write an empty array there.
+        return $"case when json_type({inner}, '{path}') in ('array', 'object') then "
+               + $"json_set({inner}, '{path}', coalesce((select json_group_array(json({ElementSqlFor(alias)})) "
+               + $"from {source} where {keep}), json_array())) else {inner} end";
     }
 
     private static string ElementSqlFor(string alias)
@@ -408,6 +411,36 @@ internal sealed class PatchExpression<T> : IPatchExpression<T> where T : notnull
         _operation.Add((inner, bind) => $"json_set({inner}, '{path}', json({bind(Json(value))}))");
 
         return this;
+    }
+
+    /// <summary>
+    ///     fisher#799: an <c>Increment</c> target is a document member or one entry of a dictionary member,
+    ///     <c>x =&gt; x.Counts["key"]</c>, as Marten and Polecat take it. The key is evaluated when the patch is built
+    ///     and written as the serializer writes a dictionary key: its invariant string form (a Guid in its default
+    ///     lowercase form, an enum by name).
+    /// </summary>
+    private string IncrementTargetPath(LambdaExpression expression)
+    {
+        var body = expression.Body;
+        while (body is UnaryExpression { NodeType: ExpressionType.Convert } convert)
+        {
+            body = convert.Operand;
+        }
+
+        // A dictionary's indexer: one argument, on a member whose type has a key and a value type argument (a list's
+        // indexer has one type argument, and a list element has no key to address)
+        if (body is MethodCallExpression { Method.Name: "get_Item", Arguments.Count: 1, Object: MemberExpression dictionary } call
+            && dictionary.Type.IsGenericType && dictionary.Type.GetGenericArguments().Length == 2)
+        {
+            var key = Linq.Parsing.WhereClauseParser.ExtractValue(call.Arguments[0])
+                      ?? throw new JasperFx.BadLinqExpressionException(
+                          $"Fisher cannot patch '{expression.Body}': the dictionary key is null.");
+
+            var member = Expression.Lambda(dictionary, expression.Parameters);
+            return KeyPath(PathOf(member), Convert.ToString(key, System.Globalization.CultureInfo.InvariantCulture)!);
+        }
+
+        return PathOf(expression);
     }
 
     private IPatchExpression<T> IncrementPath(string path, object increment)

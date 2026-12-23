@@ -2,6 +2,7 @@ using Fisher.Events;
 using Fisher.Internal;
 using Fisher.Storage;
 using JasperFx;
+using JasperFx.Events;
 
 namespace Fisher;
 
@@ -287,11 +288,39 @@ public partial class DocumentStore : IDocumentStore
         // The database is resolved per session from the tenant, which is the whole of what
         // database-per-tenant changes about the session path — under DefaultTenancy every tenant
         // resolves the one database, so nothing moves for a store that did not ask for this.
-        var database = Tenancy.DatabaseFor(options.TenantId);
+        var database = databaseForSession(options.TenantId);
 
         // fisher#393: once the lookup has matched case-insensitively, the session stamps and filters by
         // the spelling the tenancy knows, so "ACME" and "acme" are one tenant all the way down.
         return new FisherSession(Options, database, options, Tenancy.TenantIdFor(options.TenantId));
+    }
+
+    /// <summary>
+    ///     The database a session for <paramref name="tenantId" /> runs against.
+    /// </summary>
+    /// <remarks>
+    ///     fisher#796: under database-per-tenant a session that names no tenant has no database to use, and is
+    ///     refused with JasperFx's <see cref="DefaultTenantUsageDisabledException" />, as in Marten and Polecat. It
+    ///     used to be the tenancy's <see cref="UnknownTenantException" /> for <c>*DEFAULT*</c>, which reads as a typo
+    ///     in a tenant id rather than a missing one. The lookup is <see cref="ITenancy.ExistingDatabaseFor" />, so a
+    ///     dynamic tenancy is never asked to provision a database for the default tenant, and a store that did
+    ///     configure a tenant with that id still gets it.
+    /// </remarks>
+    private FisherDatabase databaseForSession(string tenantId)
+    {
+        if (Tenancy is DefaultTenancy || tenantId != StorageConstants.DefaultTenantId)
+        {
+            return Tenancy.DatabaseFor(tenantId);
+        }
+
+        try
+        {
+            return Tenancy.ExistingDatabaseFor(tenantId);
+        }
+        catch (UnknownTenantException)
+        {
+            throw new DefaultTenantUsageDisabledException();
+        }
     }
 
     /// <summary>

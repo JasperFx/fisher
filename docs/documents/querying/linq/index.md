@@ -46,6 +46,22 @@ The tables below list what Fisher translates to SQL. Each row links to an exampl
 part of a query in memory to make up for a shape it cannot translate: it throws, and the
 [last table](#not-supported) says which exception you get and what to do instead.
 
+### Null semantics <Badge type="tip" text="New in 2.4" /> {#null-semantics}
+
+Fisher's LINQ follows **SQL's null semantics**, as Marten and Polecat do: a comparison with a null (or absent) member
+is unknown, and the row is not returned. So `x.Name != "a"` and `!(x.Count > 3)` leave out the documents whose `Name`
+or `Count` is null, `x.A == x.B` is not true when both are null, `!set.Contains(x.N)` leaves out a null `N`, and a
+null in a `Contains` / `IsOneOf` set matches nothing. A comparison against a null literal (`x.Name == null`,
+`x.Name != null`) still asks whether the member is null.
+
+Fisher 2.0 to 2.3 answered as C# does, keeping those rows
+([fisher#803](https://github.com/JasperFx/fisher/issues/803)). To keep that answer, say so:
+
+```cs
+.Where(x => x.Name == null || x.Name != "a")
+.Where(x => x.Count == null || !(x.Count > 3))
+```
+
 ### Filtering with Where() {#supported-filtering}
 
 | Shape | Example |
@@ -158,6 +174,7 @@ part of a query in memory to make up for a shape it cannot translate: it throws,
 | <Badge type="tip" text="New in 2.3" /> `Where()`, or a `Count()`/`Any()`/`First()`/`Single()` predicate, after a `Select()` | `BadLinqExpressionException` | Filter before the `Select()`. Before 2.3 the predicate was read against the document, so a filter on a projected member answered wrongly ([fisher#790](https://github.com/JasperFx/fisher/issues/790)) |
 | `SumAsync()` and the other aggregates after a `Select()` | `BadLinqExpressionException` | Pass the member to the aggregate: `SumAsync(x => x.Total)` |
 | `LastAsync()` with no `OrderBy()` | `BadLinqExpressionException` | Order the query first |
+| <Badge type="tip" text="New in 2.4" /> `OrderBy()`/`ThenBy()` with a comparer over a key that reads the document | `BadLinqExpressionException` | Order by a normalized member, or sort in memory. A key that reads nothing from the row is still dropped, comparer or not. Before 2.4 any comparer failed with an `InvalidCastException` ([fisher#800](https://github.com/JasperFx/fisher/issues/800)) |
 | `OrderBy()` on a member of an anonymous type or another shaped `Select()` | `BadLinqExpressionException` | Order before the `Select()` |
 | An ordering key with no exact SQL: `long` or `decimal` arithmetic, a narrowing cast, `? :`, `??`, a `Math` call, `Substring()` | `BadLinqExpressionException` naming the key | Order by a member, or sort in memory. See [the keys that translate](/documents/querying/linq/operators#ordering-by-a-computed-key) |
 | `decimal` arithmetic other than a member plus or minus constants, such as `x.Price + x.Fee` | `BadLinqExpressionException` | Compute the bound in C# before the query. See [Decimals](/documents/querying/linq/operators#decimals) |

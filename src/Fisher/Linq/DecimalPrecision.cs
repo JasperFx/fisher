@@ -98,8 +98,9 @@ internal static class DecimalPrecision
     /// <param name="nullLocator">As on <see cref="WhereInFilter" />: what a null in the set is tested against.</param>
     internal static ISqlFragment In(IQueryableMember member, IReadOnlyList<object?> values, string? nullLocator = null)
         => IsExact(member) && values.All(x => x is null or decimal)
+            // fisher#803: SQL's semantics, a null in the set matches nothing
             ? new DecimalInFilter(member.TypedLocator, ExactKey(member), values.OfType<decimal>().ToArray(),
-                values.Any(x => x is null), nullLocator ?? member.TypedLocator, negated: false)
+                false, nullLocator ?? member.TypedLocator, negated: false)
             : new WhereInFilter(member.TypedLocator, values, nullLocator);
 
     /// <summary>The value as it is bound for the collation to read.</summary>
@@ -152,22 +153,12 @@ internal static class DecimalPrecision
 
         public void Apply(ICommandBuilder builder)
         {
-            // C#'s answer for a null member: only != is true.
-            var nullAnswer = op == "!=" ? "1" : "0";
-
+            // fisher#803: SQL's three-valued answer, so a null member is unknown under != and a negation too
             if (negated)
             {
-                builder.Append("not coalesce(");
+                builder.Append("not (");
                 ApplyBody(builder);
-                builder.Append($", {nullAnswer})");
-                return;
-            }
-
-            if (nullSafe && op == "!=")
-            {
-                builder.Append("coalesce(");
-                ApplyBody(builder);
-                builder.Append(", 1)");
+                builder.Append(')');
                 return;
             }
 
@@ -258,7 +249,7 @@ internal static class DecimalPrecision
 
             if (negated)
             {
-                builder.Append("not coalesce(");
+                builder.Append("not (");
             }
 
             if (matchesNull)
@@ -274,7 +265,7 @@ internal static class DecimalPrecision
 
             if (negated)
             {
-                builder.Append(", 0)");
+                builder.Append(')');
             }
         }
 

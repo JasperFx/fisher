@@ -38,11 +38,9 @@ internal class ComparisonFilter : ISqlFragment, INegatableFragment
     private readonly bool _negated;
 
     /// <param name="nullSafe">
-    ///     The locator reads a member C# compares as a lifted (or reference) value, so a null there is C#'s
-    ///     false for every operator but <c>!=</c>, which is true (fisher#608). <c>!=</c> then renders
-    ///     <c>is not</c>, and <see cref="Negate" /> answers two-valued. Off for a string method's locator,
-    ///     whose C# call throws on a null receiver, and for a member read through a union case, whose C#
-    ///     cast throws on a row of another case: those keep SQL's semantics.
+    ///     The locator reads a member C# compares as a lifted (or reference) value, so <see cref="Negate" />
+    ///     negates the comparison itself (fisher#608). Since fisher#803 both forms keep SQL's three-valued answer:
+    ///     a null member is unknown under <c>!=</c> and under a negation, as in Marten and Polecat.
     /// </param>
     public ComparisonFilter(string locator, string op, object value, bool nullSafe = false)
         : this(locator, op, SqliteParameterValue.NormalizeComparisonValue(value)!, nullSafe, negated: false)
