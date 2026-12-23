@@ -990,8 +990,8 @@ public class patching_compliance : PatchingCompliance<FisherDocumentComplianceFi
 {
     public override async ValueTask InitializeAsync()
     {
-        await base.InitializeAsync();
         FisherComplianceKnownGaps.SkipIfKnownGap(Gaps);
+        await base.InitializeAsync();
     }
 
     private static readonly Dictionary<string, string> Gaps = new()
@@ -1018,8 +1018,8 @@ public class linq_where_compliance : LinqWhereCompliance<FisherDocumentComplianc
 {
     public override async ValueTask InitializeAsync()
     {
-        await base.InitializeAsync();
         FisherComplianceKnownGaps.SkipIfKnownGap(Gaps);
+        await base.InitializeAsync();
     }
 
     private static readonly Dictionary<string, string> Gaps = new()
@@ -1037,8 +1037,8 @@ public class linq_string_compliance : LinqStringCompliance<FisherDocumentComplia
 {
     public override async ValueTask InitializeAsync()
     {
-        await base.InitializeAsync();
         FisherComplianceKnownGaps.SkipIfKnownGap(Gaps);
+        await base.InitializeAsync();
     }
 
     private static readonly Dictionary<string, string> Gaps = new()
@@ -1052,8 +1052,8 @@ public class linq_date_compliance : LinqDateCompliance<FisherDocumentComplianceF
 {
     public override async ValueTask InitializeAsync()
     {
-        await base.InitializeAsync();
         FisherComplianceKnownGaps.SkipIfKnownGap(Gaps);
+        await base.InitializeAsync();
     }
 
     private static readonly Dictionary<string, string> Gaps = new()
@@ -1067,8 +1067,8 @@ public class linq_ordering_and_paging_compliance : LinqOrderingAndPagingComplian
 {
     public override async ValueTask InitializeAsync()
     {
-        await base.InitializeAsync();
         FisherComplianceKnownGaps.SkipIfKnownGap(Gaps);
+        await base.InitializeAsync();
     }
 
     private static readonly Dictionary<string, string> Gaps = new()
@@ -1090,8 +1090,8 @@ public class linq_group_by_compliance : LinqGroupByCompliance<FisherDocumentComp
 {
     public override async ValueTask InitializeAsync()
     {
-        await base.InitializeAsync();
         FisherComplianceKnownGaps.SkipIfKnownGap(Gaps);
+        await base.InitializeAsync();
     }
 
     private static readonly Dictionary<string, string> Gaps = new()
@@ -1111,8 +1111,8 @@ public class linq_join_compliance : LinqJoinCompliance<FisherDocumentComplianceF
 {
     public override async ValueTask InitializeAsync()
     {
-        await base.InitializeAsync();
         FisherComplianceKnownGaps.SkipIfKnownGap(Gaps);
+        await base.InitializeAsync();
     }
 
     private static readonly Dictionary<string, string> Gaps = new()
