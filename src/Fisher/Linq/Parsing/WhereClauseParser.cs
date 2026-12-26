@@ -881,6 +881,20 @@ internal class WhereClauseParser
             collectionExpr = arrayLength.Operand;
         }
 
+        // marten#6419: a dictionary's Count is the number of entries in its JSON object, which json_each walks just as it
+        // walks an array's elements. Any type that is a dictionary, declared as IDictionary<,>, IReadOnlyDictionary<,> or
+        // a concrete Dictionary<,> (which used to read a "count" key and match no row).
+        if (filter == null && stripped is MemberExpression { Member.Name: "Count" }
+                           && collectionExpr is MemberExpression dictionary
+                           && Members.CollectionMember.IsDictionaryType(dictionary.Type)
+                           && Methods.ChildCollections.IsDocumentMember(dictionary))
+        {
+            var entries = _memberFactory.ResolveMember(dictionary);
+            fragment = new CollectionCountFilter($"json_each({entries.RawLocator})", "entries", null, op,
+                ExtractValue(valueSide)!);
+            return true;
+        }
+
         if (collectionExpr == null
             || !Methods.ChildCollections.IsCollectionDocumentMember(collectionExpr))
         {

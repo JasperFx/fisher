@@ -223,6 +223,21 @@ unwraps the span back to the array first, since a `ReadOnlySpan<T>` is a ref str
 returned as `object`.
 :::
 
+### Dictionaries <Badge type="tip" text="New in 2.5" />
+
+A dictionary member is stored as a JSON object, not an array, so it is not a collection here. Whether it is
+declared as `Dictionary<,>`, `IDictionary<,>` or `IReadOnlyDictionary<,>`, a comparison of its `Count` is
+translated, counting the object's entries:
+
+```cs
+.Where(x => x.Tags.Count > 0)
+```
+
+Its `Keys`, its `Values`, the indexer, `ContainsKey` and `Any` over its entries are refused with a
+`BadLinqExpressionException`. `Keys` and `Values` used to be read as JSON keys named `keys` and `values` and
+matched no row, a concrete `Dictionary<,>`'s `Count` did the same, and `Any` over a member declared as an
+interface failed in SQLite.
+
 ## SelectMany over a collection
 
 `SelectMany` flattens a collection member of the documents into one result per element (fisher#641):

@@ -105,7 +105,7 @@ internal class CollectionMember : QueryableMember
             return false;
         }
 
-        if (typeof(IDictionary).IsAssignableFrom(type) || ImplementsDictionaryInterface(type))
+        if (IsDictionaryType(type))
         {
             return false;
         }
@@ -130,12 +130,26 @@ internal class CollectionMember : QueryableMember
         return true;
     }
 
+    /// <summary>
+    ///     Whether the CLR type is a dictionary, stored as a JSON object rather than an array.
+    /// </summary>
+    /// <remarks>
+    ///     marten#6419: a member <em>declared</em> as <c>IDictionary&lt;,&gt;</c> or
+    ///     <c>IReadOnlyDictionary&lt;,&gt;</c> is a dictionary too. <c>GetInterfaces()</c> on an interface type
+    ///     does not list the interface itself, so those two used to be classified as collections of
+    ///     <c>KeyValuePair</c>, and <c>Any(p =&gt; p.Key == …)</c> over one failed in SQLite.
+    /// </remarks>
+    public static bool IsDictionaryType(Type type)
+        => typeof(IDictionary).IsAssignableFrom(type) || IsGenericDictionary(type) || ImplementsDictionaryInterface(type);
+
+    private static bool IsGenericDictionary(Type type)
+        => type.IsGenericType && (type.GetGenericTypeDefinition() == typeof(IDictionary<,>)
+                                  || type.GetGenericTypeDefinition() == typeof(IReadOnlyDictionary<,>));
+
     [UnconditionalSuppressMessage("Trimming", "IL2070:DynamicallyAccessedMembers",
         Justification = "Same classification reflection as TryGetElementType; see its justification.")]
     private static bool ImplementsDictionaryInterface(Type type)
-        => type.GetInterfaces().Any(i => i.IsGenericType
-                                         && (i.GetGenericTypeDefinition() == typeof(IDictionary<,>)
-                                             || i.GetGenericTypeDefinition() == typeof(IReadOnlyDictionary<,>)));
+        => type.GetInterfaces().Any(IsGenericDictionary);
 
     /// <summary>
     ///     Whether elements of this type are stored as single JSON scalars rather than objects.
