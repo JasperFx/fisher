@@ -337,6 +337,103 @@ public class document_foreign_keys : IAsyncLifetime
         ex.Message.ShouldContain("already has a foreign key");
     }
 
+    // ---- Marten parity (the 2026-12-25 sweep) ----
+
+    /// <summary>
+    ///     marten#6449 parity: a key declared twice (the attribute plus the expression, or the expression twice) is
+    ///     one key, so the schema applies, matches the configuration afterwards, re-applies as a no-op, and enforces.
+    ///     Marten kept both declarations, and every schema check after the first apply threw ArgumentException.
+    /// </summary>
+    [Fact]
+    public async Task a_key_declared_twice_applies_once_and_the_schema_matches()
+    {
+        using var database = TemporaryDatabase.Create("foreign-keys-twice");
+        DocumentStore Build() => DocumentStore.For(options =>
+        {
+            options.ConnectionString = database.ConnectionString;
+            options.AutoCreateSchemaObjects = AutoCreate.All;
+            options.Schema.For<River>();
+            options.Schema.For<AttributedBeat>().ForeignKey<River>(x => x.RiverId).ForeignKey<River>(x => x.RiverId);
+        });
+
+        await using (var store = Build())
+        {
+            await store.ApplyAllConfiguredChangesToDatabaseAsync(Token);
+            await store.Database.AssertDatabaseMatchesConfigurationAsync(Token);
+
+            await using var session = store.LightweightSession();
+            session.Store(new AttributedBeat { Id = Guid.NewGuid(), RiverId = Guid.NewGuid() });
+            await Should.ThrowAsync<SqliteException>(() => session.SaveChangesAsync(Token));
+        }
+
+        await using (var again = Build())
+        {
+            await again.ApplyAllConfiguredChangesToDatabaseAsync(Token);
+            await again.Database.AssertDatabaseMatchesConfigurationAsync(Token);
+        }
+
+        await using var connection = new SqliteConnection(database.ConnectionString);
+        await connection.OpenAsync(Token);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "select count(*) from pragma_foreign_key_list('fi_doc_attributedbeat')";
+        Convert.ToInt32(await command.ExecuteScalarAsync(Token)).ShouldBe(1);
+    }
+
+    /// <summary>
+    ///     marten#6448 parity: a key declared to a sub-class of a hierarchy references the hierarchy's table, where a
+    ///     sub-class document is stored, whether it is declared before or after the sub-class is registered. Marten
+    ///     gave the sub-class an empty table of its own and keyed to that.
+    /// </summary>
+    [Theory]
+    [InlineData("key-first")]
+    [InlineData("hierarchy-first")]
+    public async Task a_key_to_a_sub_class_references_the_hierarchy_table(string order)
+    {
+        using var database = TemporaryDatabase.Create("foreign-keys-subclass");
+        await using var store = DocumentStore.For(options =>
+        {
+            options.ConnectionString = database.ConnectionString;
+            options.AutoCreateSchemaObjects = AutoCreate.All;
+            if (order == "key-first")
+            {
+                options.Schema.For<Gauge>().ForeignKey<Tributary>(x => x.TributaryId);
+                options.Schema.For<Watercourse>().AddSubClass<Tributary>();
+            }
+            else
+            {
+                options.Schema.For<Watercourse>().AddSubClass<Tributary>();
+                options.Schema.For<Gauge>().ForeignKey<Tributary>(x => x.TributaryId);
+            }
+        });
+
+        await store.ApplyAllConfiguredChangesToDatabaseAsync(Token);
+
+        var tributary = new Tributary { Id = Guid.NewGuid(), Name = "Tummel", Joins = "Tay" };
+        await using (var session = store.LightweightSession())
+        {
+            session.Store(tributary);
+            session.Store(new Gauge { Id = Guid.NewGuid(), TributaryId = tributary.Id });
+            await session.SaveChangesAsync(Token);
+        }
+
+        await using (var orphan = store.LightweightSession())
+        {
+            orphan.Store(new Gauge { Id = Guid.NewGuid(), TributaryId = Guid.NewGuid() });
+            await Should.ThrowAsync<SqliteException>(() => orphan.SaveChangesAsync(Token));
+        }
+
+        await using var connection = new SqliteConnection(database.ConnectionString);
+        await connection.OpenAsync(Token);
+        await using var command = connection.CreateCommand();
+        command.CommandText =
+            "select (select \"table\" from pragma_foreign_key_list('fi_doc_gauge')), "
+            + "(select count(*) from sqlite_master where name = 'fi_doc_tributary')";
+        await using var reader = await command.ExecuteReaderAsync(Token);
+        (await reader.ReadAsync(Token)).ShouldBeTrue();
+        reader.GetString(0).ShouldBe("fi_doc_watercourse");
+        reader.GetInt64(1).ShouldBe(0);
+    }
+
     private async Task<List<string>> ForeignKeysOfAsync(string table)
     {
         await using var connection = new SqliteConnection(_database.ConnectionString);
@@ -401,4 +498,29 @@ public class RiverSurvey
 {
     public Guid Id { get; set; }
     public string Notes { get; set; } = string.Empty;
+}
+
+public class AttributedBeat
+{
+    public Guid Id { get; set; }
+
+    [Fisher.Attributes.ForeignKey(typeof(River))]
+    public Guid? RiverId { get; set; }
+}
+
+public class Watercourse
+{
+    public Guid Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+}
+
+public class Tributary : Watercourse
+{
+    public string Joins { get; set; } = string.Empty;
+}
+
+public class Gauge
+{
+    public Guid Id { get; set; }
+    public Guid? TributaryId { get; set; }
 }
