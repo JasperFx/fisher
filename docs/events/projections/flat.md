@@ -33,6 +33,8 @@ opts.Projections.Add(new QuestMetricsProjection(), ProjectionLifecycle.Async);
 The table's shape is declared in the constructor, and the mappings alongside it. The row is keyed on
 the stream.
 
+The table is a Weasel table, so everything in [Weasel's SQLite table support](https://weasel.jasperfx.net/sqlite/tables.html) is available when you define it.
+
 ## The mapping operations
 
 | | |
