@@ -1,7 +1,6 @@
 using Fisher.Linq;
 using Fisher.Patching;
 using JasperFx.Events;
-using Fisher.Linq.SoftDeletes;
 using JasperFx;
 
 namespace Fisher.Tests.Documents;
@@ -29,7 +28,6 @@ public class patching_documents : IAsyncLifetime
             o.AutoCreateSchemaObjects = AutoCreate.All;
             o.Schema.For<Angler>().Duplicate(x => x.Catches);
             o.Schema.For<Guarded>().UseOptimisticConcurrency();
-            o.Schema.For<Gone>().SoftDeleted();
         });
 
         await _store.ApplyAllConfiguredChangesToDatabaseAsync(Token);
@@ -155,18 +153,6 @@ public class patching_documents : IAsyncLifetime
     }
 
     [Fact]
-    public async Task append_to_an_empty_array()
-    {
-        await using (var session = _store.LightweightSession())
-        {
-            session.Patch<Angler>(_sam).Append(x => x.Flies, "first");
-            await session.SaveChangesAsync(Token);
-        }
-
-        (await Reload(_sam)).Flies.ShouldBe(["first"]);
-    }
-
-    [Fact]
     public async Task remove_all_takes_every_match()
     {
         await using (var session = _store.LightweightSession())
@@ -182,27 +168,6 @@ public class patching_documents : IAsyncLifetime
         }
 
         (await Reload(_frodo)).Flies.ShouldBe(["olive"]);
-    }
-
-    /// <summary>
-    ///     The shared interface's default (fisher#465). Fisher 1.x only ever removed every match.
-    /// </summary>
-    [Fact]
-    public async Task remove_takes_the_first_match_by_default()
-    {
-        await using (var session = _store.LightweightSession())
-        {
-            session.Patch<Angler>(_frodo).Append(x => x.Flies, "dun");
-            await session.SaveChangesAsync(Token);
-        }
-
-        await using (var session = _store.LightweightSession())
-        {
-            session.Patch<Angler>(_frodo).Remove(x => x.Flies, "dun");
-            await session.SaveChangesAsync(Token);
-        }
-
-        (await Reload(_frodo)).Flies.ShouldBe(["olive", "dun"]);
     }
 
     /// <summary>
@@ -347,91 +312,7 @@ public class patching_documents : IAsyncLifetime
         (await Reload(_frodo)).Home.Name.ShouldBe("");
     }
 
-    [Fact]
-    public async Task increment_a_float()
-    {
-        await using (var session = _store.LightweightSession())
-        {
-            session.Patch<Angler>(_frodo).Increment(x => x.Weight, 1.5f);
-            await session.SaveChangesAsync(Token);
-        }
-
-        (await Reload(_frodo)).Weight.ShouldBe(1.5f);
-    }
-
     // ---- Insert at an index, and what the rebuild has to preserve (fisher#52) ----
-
-    [Fact]
-    public async Task insert_at_the_front_the_middle_and_the_end()
-    {
-        await using (var session = _store.LightweightSession())
-        {
-            session.Patch<Angler>(_frodo).Insert(x => x.Flies, "first", 0);
-            await session.SaveChangesAsync(Token);
-        }
-
-        (await Reload(_frodo)).Flies.ShouldBe(["first", "dun", "olive"]);
-
-        await using (var session = _store.LightweightSession())
-        {
-            session.Patch<Angler>(_frodo).Insert(x => x.Flies, "middle", 2);
-            await session.SaveChangesAsync(Token);
-        }
-
-        (await Reload(_frodo)).Flies.ShouldBe(["first", "dun", "middle", "olive"]);
-
-        await using (var session = _store.LightweightSession())
-        {
-            session.Patch<Angler>(_frodo).Insert(x => x.Flies, "last", 4);
-            await session.SaveChangesAsync(Token);
-        }
-
-        (await Reload(_frodo)).Flies.ShouldBe(["first", "dun", "middle", "olive", "last"]);
-    }
-
-    /// <summary>
-    ///     Past the end appends rather than throwing: a patch does not read the document, so there is
-    ///     no length to check without the round trip patching exists to avoid.
-    /// </summary>
-    /// <summary>
-    ///     The shared interface's meaning of no index, which is Marten's (fisher#465). Fisher 1.x inserted
-    ///     at the front.
-    /// </summary>
-    [Fact]
-    public async Task insert_with_no_index_appends()
-    {
-        await using (var session = _store.LightweightSession())
-        {
-            session.Patch<Angler>(_frodo).Insert(x => x.Flies, "last");
-            await session.SaveChangesAsync(Token);
-        }
-
-        (await Reload(_frodo)).Flies.ShouldBe(["dun", "olive", "last"]);
-    }
-
-    [Fact]
-    public async Task insert_past_the_end_appends()
-    {
-        await using (var session = _store.LightweightSession())
-        {
-            session.Patch<Angler>(_frodo).Insert(x => x.Flies, "way out", 99);
-            await session.SaveChangesAsync(Token);
-        }
-
-        (await Reload(_frodo)).Flies.ShouldBe(["dun", "olive", "way out"]);
-    }
-
-    [Fact]
-    public async Task insert_into_an_empty_array()
-    {
-        await using (var session = _store.LightweightSession())
-        {
-            session.Patch<Angler>(_sam).Insert(x => x.Flies, "only", 3);
-            await session.SaveChangesAsync(Token);
-        }
-
-        (await Reload(_sam)).Flies.ShouldBe(["only"]);
-    }
 
     /// <summary>
     ///     fisher#802 (marten#6407, polecat#1267): a Remove from a member the stored document does not have leaves the
@@ -466,29 +347,6 @@ public class patching_documents : IAsyncLifetime
         (await reader.ReadAsync(Token)).ShouldBeTrue();
         reader.IsDBNull(0).ShouldBeTrue();
         reader.IsDBNull(1).ShouldBeTrue();
-    }
-
-    /// <summary>
-    ///     A member the stored document has no key for at all, which is the case
-    ///     <c>json_extract</c> answers with SQL NULL — <c>json_each</c> over that yields no rows, so the
-    ///     rebuild produces the one-element array.
-    /// </summary>
-    [Fact]
-    public async Task insert_into_an_absent_member()
-    {
-        await using (var session = _store.LightweightSession())
-        {
-            session.Patch<Angler>(_frodo).Delete(x => x.Flies);
-            await session.SaveChangesAsync(Token);
-        }
-
-        await using (var session = _store.LightweightSession())
-        {
-            session.Patch<Angler>(_frodo).Insert(x => x.Flies, "reborn");
-            await session.SaveChangesAsync(Token);
-        }
-
-        (await Reload(_frodo)).Flies.ShouldBe(["reborn"]);
     }
 
     [Fact]
@@ -645,22 +503,6 @@ public class patching_documents : IAsyncLifetime
         (await Reload(_sam)).Catches.ShouldBe(19);
     }
 
-    [Fact]
-    public async Task a_patch_commits_with_the_rest_of_the_unit_of_work()
-    {
-        await using (var session = _store.LightweightSession())
-        {
-            session.Patch<Angler>(_frodo).Increment(x => x.Catches, 1);
-            session.Store(new Angler { Id = Guid.NewGuid(), Name = "Merry" });
-            await session.SaveChangesAsync(Token);
-        }
-
-        (await Reload(_frodo)).Catches.ShouldBe(4);
-
-        await using var check = _store.LightweightSession();
-        (await check.Query<Angler>().CountAsync(Token)).ShouldBe(3);
-    }
-
     // ---- the metadata a patch has to maintain ----
 
     /// <summary>
@@ -726,38 +568,6 @@ public class patching_documents : IAsyncLifetime
         await reader.ReadAsync(Token);
 
         return (reader.GetString(0), reader.GetString(1));
-    }
-
-    /// <summary>
-    ///     A soft-deleted row is not there as far as every other read is concerned, so a patch must not
-    ///     reach one either.
-    /// </summary>
-    [Fact]
-    public async Task a_patch_does_not_reach_a_soft_deleted_document()
-    {
-        var id = Guid.NewGuid();
-
-        await using (var session = _store.LightweightSession())
-        {
-            session.Store(new Gone { Id = id, Label = "here" });
-            await session.SaveChangesAsync(Token);
-        }
-
-        await using (var session = _store.LightweightSession())
-        {
-            session.Delete<Gone>(id);
-            await session.SaveChangesAsync(Token);
-        }
-
-        await using (var session = _store.LightweightSession())
-        {
-            session.Patch<Gone>(id).Set(x => x.Label, "changed");
-            await session.SaveChangesAsync(Token);
-        }
-
-        await using var check = _store.LightweightSession();
-        var row = await check.Query<Gone>().MaybeDeleted().Where(x => x.Id == id).SingleAsync(Token);
-        row!.Label.ShouldBe("here");
     }
 
     [Fact]
@@ -829,8 +639,8 @@ public class patching_documents : IAsyncLifetime
 
     /// <summary>
     ///     marten#6383 parity: the default <c>RemoveFirst</c> removes only the first match of a repeated string and of
-    ///     a repeated object, and <c>RemoveAll</c> every one. (<c>remove_takes_the_first_match_by_default</c> covers the
-    ///     shape the shared fact does.)
+    ///     a repeated object, and <c>RemoveAll</c> every one. (<c>PatchingCompliance.remove_takes_the_first_match_by_default</c>
+    ///     covers the integer shape; fisher#812 retired the local copy of it.)
     /// </summary>
     [Fact]
     public async Task remove_first_takes_only_the_first_repeated_string_or_object()
@@ -998,12 +808,6 @@ public class patching_documents : IAsyncLifetime
     }
 
     public class Guarded
-    {
-        public Guid Id { get; set; }
-        public string Label { get; set; } = "";
-    }
-
-    public class Gone
     {
         public Guid Id { get; set; }
         public string Label { get; set; } = "";

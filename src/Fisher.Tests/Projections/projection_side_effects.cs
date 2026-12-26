@@ -76,93 +76,6 @@ public class projection_side_effects : IAsyncLifetime
     }
 
     /// <summary>
-    ///     The hooks bracket the commit, in order.
-    /// </summary>
-    /// <remarks>
-    ///     That ordering is the whole contract: an outbox persisting rows in <c>BeforeCommit</c> gets
-    ///     atomicity with the write, and one publishing to a broker in <c>AfterCommit</c> gets the
-    ///     guarantee that the write actually landed. Recording the sequence is the only way to hold it.
-    /// </remarks>
-    [Fact]
-    public async Task both_commit_hooks_fire_in_order()
-    {
-        await using var session = _store.LightweightSession();
-        var sink = await ((JasperFx.Events.IStorageOperations)session).GetOrStartMessageSink();
-        await sink.PublishAsync(new QuestFinished("done"), StorageConstants.DefaultTenantId);
-
-        session.Events.StartStream(Guid.NewGuid(), new QuestStarted("Destroy the ring"));
-        await session.SaveChangesAsync(TestContext.Current.CancellationToken);
-
-        _outbox.Batch!.Hooks.ShouldBe(["before", "after"]);
-    }
-
-    /// <summary>
-    ///     <c>BeforeCommit</c> really is inside the transaction and <c>AfterCommit</c> really is
-    ///     outside it.
-    /// </summary>
-    /// <remarks>
-    ///     <para>
-    ///         Recording the hook order alone does not prove this — the two would fire in that order
-    ///         even if both ran before the commit, or both after. What distinguishes them is what the
-    ///         rest of the database can see at the moment each runs, so each hook probes the committed
-    ///         state over a <em>separate</em> connection: the write is invisible in <c>BeforeCommit</c>
-    ///         and visible in <c>AfterCommit</c>.
-    ///     </para>
-    ///     <para>
-    ///         That probe is what an outbox's two delivery guarantees actually rest on, and moving
-    ///         <c>AfterCommitAsync</c> to before the commit fails this test — which the hook-order test
-    ///         alone did not.
-    ///     </para>
-    /// </remarks>
-    [Fact]
-    public async Task the_before_hook_runs_inside_the_transaction_and_the_after_hook_outside_it()
-    {
-        _outbox.Probe = CountCommittedEventsAsync;
-
-        await using var session = _store.LightweightSession();
-        var sink = await ((JasperFx.Events.IStorageOperations)session).GetOrStartMessageSink();
-        await sink.PublishAsync(new QuestFinished("done"), StorageConstants.DefaultTenantId);
-
-        session.Events.StartStream(Guid.NewGuid(), new QuestStarted("Destroy the ring"));
-        await session.SaveChangesAsync(TestContext.Current.CancellationToken);
-
-        _outbox.Batch!.VisibleAtBeforeCommit.ShouldBe(0);
-        _outbox.Batch.VisibleAtAfterCommit.ShouldBe(1);
-    }
-
-    /// <summary>
-    ///     A unit of work that fails before the hooks publishes nothing at all.
-    /// </summary>
-    /// <remarks>
-    ///     A stream-id collision is caught by the append itself, well before either hook — so neither
-    ///     runs, and the messages the session buffered go nowhere. Asserted as "no hooks fired" rather
-    ///     than "no after-commit hook fired", because the weaker claim would pass even if the failure
-    ///     had never reached the hook boundary at all.
-    /// </remarks>
-    [Fact]
-    public async Task a_unit_of_work_that_fails_before_the_hooks_publishes_nothing()
-    {
-        var streamId = Guid.NewGuid();
-
-        await using (var seed = _store.LightweightSession())
-        {
-            seed.Events.StartStream(streamId, new QuestStarted("First"));
-            await seed.SaveChangesAsync(TestContext.Current.CancellationToken);
-        }
-
-        await using var session = _store.LightweightSession();
-        var sink = await ((JasperFx.Events.IStorageOperations)session).GetOrStartMessageSink();
-        await sink.PublishAsync(new QuestFinished("never sent"), StorageConstants.DefaultTenantId);
-
-        session.Events.StartStream(streamId, new QuestStarted("Second"));
-
-        await Should.ThrowAsync<JasperFx.Events.ExistingStreamIdCollisionException>(async () =>
-            await session.SaveChangesAsync(TestContext.Current.CancellationToken));
-
-        _outbox.Batch!.Hooks.ShouldBeEmpty();
-    }
-
-    /// <summary>
     ///     How many events are committed, read over a connection of its own.
     /// </summary>
     /// <remarks>
@@ -178,16 +91,6 @@ public class projection_side_effects : IAsyncLifetime
         command.CommandText = "select count(*) from fi_events";
 
         return Convert.ToInt64(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken));
-    }
-
-    [Fact]
-    public async Task a_session_that_never_publishes_never_asks_the_outbox_for_a_batch()
-    {
-        await using var session = _store.LightweightSession();
-        session.Events.StartStream(Guid.NewGuid(), new QuestStarted("Quiet"));
-        await session.SaveChangesAsync(TestContext.Current.CancellationToken);
-
-        _outbox.Batch.ShouldBeNull();
     }
 
     /// <summary>

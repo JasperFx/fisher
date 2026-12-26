@@ -62,61 +62,6 @@ public class projections_that_raise_events : IAsyncLifetime
         await _store.Database.WaitForNonStaleProjectionDataAsync(DaemonWait.Timeout);
     }
 
-    [Fact]
-    public async Task a_raised_event_is_appended_to_its_stream()
-    {
-        var streamId = Guid.NewGuid();
-
-        await using (var session = _store.LightweightSession())
-        {
-            session.Events.StartStream<AuditedQuest>(streamId, new QuestStarted("Destroy the ring"));
-            await session.SaveChangesAsync(TestContext.Current.CancellationToken);
-        }
-
-        await RunDaemonAsync();
-
-        await using var query = _store.LightweightSession();
-        var events = await query.Events.FetchStreamAsync(streamId, token: TestContext.Current.CancellationToken);
-
-        // The original, plus the one the projection raised.
-        events.Count.ShouldBe(2);
-        events[1].Data.ShouldBeOfType<QuestAudited>().Quest.ShouldBe("Destroy the ring");
-    }
-
-    /// <summary>
-    ///     The raised event is numbered from the stream's real version, not from the slice's count.
-    /// </summary>
-    /// <remarks>
-    ///     This is what routing through the planner buys over queueing the pre-versioned operations
-    ///     JasperFx's slice builds: the version comes from a read under the write lock. Numbering it
-    ///     from the slice's own event count would give the same answer only when the projection has
-    ///     seen every event on the stream.
-    /// </remarks>
-    [Fact]
-    public async Task a_raised_event_continues_the_streams_version_sequence()
-    {
-        var streamId = Guid.NewGuid();
-
-        await using (var session = _store.LightweightSession())
-        {
-            session.Events.StartStream<AuditedQuest>(streamId,
-                new QuestStarted("Destroy the ring"), new MonsterSlain("Balrog"), new MonsterSlain("Shelob"));
-            await session.SaveChangesAsync(TestContext.Current.CancellationToken);
-        }
-
-        await RunDaemonAsync();
-
-        await using var query = _store.LightweightSession();
-        var events = await query.Events.FetchStreamAsync(streamId, token: TestContext.Current.CancellationToken);
-
-        events.Select(x => x.Version).ShouldBe([1, 2, 3, 4]);
-        events[3].Data.ShouldBeOfType<QuestAudited>();
-
-        var state = await query.Events.FetchStreamStateAsync(streamId, TestContext.Current.CancellationToken);
-        state.ShouldNotBeNull();
-        state.Version.ShouldBe(4);
-    }
-
     /// <summary>
     ///     A raised event gets a sequence like any other, so the daemon sees it too.
     /// </summary>

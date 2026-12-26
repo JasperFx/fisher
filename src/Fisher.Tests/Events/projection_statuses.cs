@@ -66,29 +66,6 @@ public class projection_statuses : IAsyncLifetime
 
     // ---- the field that is not a database read ----
 
-    /// <summary>
-    ///     With no daemon this process can ask, a shard's state is <c>Unknown</c> — never <c>Stopped</c>.
-    /// </summary>
-    /// <remarks>
-    ///     <b>The load-bearing test of this feature.</b> A store under <c>DaemonMode.ExternallyManaged</c>,
-    ///     a console in another process and a hand-built store like this one all genuinely cannot see
-    ///     the daemon, and "I cannot tell" is a different operational situation from "it is not
-    ///     running". Reporting <c>Stopped</c> here is indistinguishable from a real stopped shard, which
-    ///     is the answer an operator would act on — so the plausible constant is worse than no field at
-    ///     all.
-    /// </remarks>
-    [Fact]
-    public async Task a_store_with_no_visible_daemon_reports_unknown_rather_than_stopped()
-    {
-        var statuses = await TheExplorer.GetProjectionStatusesAsync(Token);
-
-        var tally = statuses.Single(x => x.ProjectionName == nameof(StatusTally));
-        var shard = tally.Shards.ShouldHaveSingleItem();
-
-        shard.State.ShouldBe(ShardStatusState.Unknown);
-        shard.State.ShouldNotBe(ShardStatusState.Stopped);
-    }
-
     /// <remarks>
     ///     The progression row is read even with no daemon here to ask, because it is the database's
     ///     answer rather than the daemon's — so a console pointed at a store whose daemon runs

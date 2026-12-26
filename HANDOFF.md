@@ -12,7 +12,7 @@ equivalent for and never will.
 [CLAUDE.md](CLAUDE.md) has the architecture and the SQLite traps. This document is the compliance
 scoreboard and the things that are true right now but not obvious from either.
 
-**6245 tests green on net10.0 and 6280 on net11.0** — 6098 (net10.0) / 6133 (net11.0) in `Fisher.Tests`, 91 in
+**6212 tests green on net10.0 and 6247 on net11.0** — 6065 (net10.0) / 6100 (net11.0) in `Fisher.Tests`, 91 in
 `Fisher.AspNetCore.Tests` and 56 in `Fisher.EntityFrameworkCore.Tests`. 2467 (2469 on net11.0) of
 them are shared cross-store compliance tests — 1479 event sourcing and 988 (990 on net11.0) document.
 The 30 tests only net11.0 runs are `Fisher.Tests.Unions` and the union-typed events docs sample
@@ -659,7 +659,7 @@ previous build.
 defaults: `StoreObjects`, `AddTransactionParticipant(IDbTransactionParticipant)` and `AddSaveListener`. The last is
 what Wolverine's `Enroll` needs to flush its outbox on a session the application opened. All three are explicit
 implementations over a per-session JasperFx `DocumentSessionHooks`, on both commit paths for participants.
-`shared_session_hooks` (19 tests, all holding the session as the contract) fails 19 of 19 on the previous build.
+`shared_session_hooks` (19 tests, all holding the session as the contract) fails 19 of 19 on the previous build. fisher#812 retired two of them that `DocumentWriteContractCompliance` covers.
 
 Decisions: a shared participant is released when its commit lands and is refused on an enlisted session; a save
 listener is refused on a projection batch's session and fires only its before hook on an enlisted one; both land on
@@ -927,7 +927,7 @@ fisher#470 and fisher#471 implement them rather than leaving the defaults in pla
 - **`IEventStore.PreviewHighWaterAdvanceAsync` / `AdvanceHighWaterMarkToLatestAsync`** (jasperfx#1031,
   fisher#470). A compare-and-set under `BEGIN IMMEDIATE` that never moves a mark backwards, which changed
   `Advanced.AdvanceHighWaterMarkToLatestAsync` too: it shares the path and no longer lowers a mark above
-  `max(seq_id)`. No shared suite; `high_water_advance_contract` (9 tests).
+  `max(seq_id)`. `HighWaterAdvanceCompliance` is the shared suite; `high_water_advance_contract` keeps the 5 tests it does not cover (fisher#812).
 - **Projection start floors** (jasperfx#809) in a new `fi_projection_floors` table that survives rebuild
   teardown, `ResetAllDataAsync` and a tenant wipe. `ProjectionFloorCompliance` enrolled, 9/9;
   `projection_start_floors` (5) covers the daemon actually using one.

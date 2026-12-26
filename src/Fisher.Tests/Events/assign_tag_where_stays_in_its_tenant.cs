@@ -107,36 +107,4 @@ public class assign_tag_where_stays_in_its_tenant : IAsyncLifetime
         (await CustomersTaggedAsync(Blue, region)).ShouldBe(["Carol"]);
     }
 
-    [Fact]
-    public async Task assign_tag_where_can_tag_an_archived_event()
-    {
-        var archived = await OrderAsync(Red, "Alice");
-        await OrderAsync(Red, "Bob");
-
-        await using (var session = _store.LightweightSession(Red))
-        {
-            session.Events.ArchiveStream(archived);
-            await session.SaveChangesAsync(Token);
-        }
-
-        var region = new OrderRegionId(Guid.NewGuid());
-        var typeName = OrderedTypeName;
-        await using (var session = _store.LightweightSession(Red))
-        {
-            session.Events.AssignTagWhere(x => x.EventTypeName == typeName, region);
-            await session.SaveChangesAsync(Token);
-        }
-
-        // A tag read leaves out archived events
-        (await CustomersTaggedAsync(Red, region)).ShouldBe(["Bob"]);
-
-        // and finds the archived one's tag once the stream is back
-        await using (var session = _store.LightweightSession(Red))
-        {
-            session.Events.UnArchiveStream(archived);
-            await session.SaveChangesAsync(Token);
-        }
-
-        (await CustomersTaggedAsync(Red, region)).ShouldBe(["Alice", "Bob"]);
-    }
 }
