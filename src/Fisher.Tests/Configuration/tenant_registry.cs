@@ -299,6 +299,52 @@ public class tenant_registry : IAsyncLifetime
         await again.SaveChangesAsync(Token);
     }
 
+    /// <summary>
+    ///     marten#6396 parity: Marten's document clean truncated its tenant partition registry, which unregistered every
+    ///     managed tenant. Fisher has no tenant partitions; its nearest registration is the registry's <c>fi_tenants</c>,
+    ///     and the clean only reaches <c>fi_doc_*</c> tables. This pins that with the registry in the very file the clean
+    ///     empties: the documents go, the registered tenants stay and keep resolving.
+    /// </summary>
+    [Fact]
+    public async Task cleaning_documents_leaves_the_registry_alone()
+    {
+        MasterTableTenantSource? built = null;
+        await using var store = DocumentStore.For(options =>
+        {
+            options.AutoCreateSchemaObjects = AutoCreate.All;
+            options.Schema.For<Sighting>();
+            built = options.MultiTenantedDatabasesInRegistry(x =>
+            {
+                x.ConnectionString = _registry.ConnectionString;
+                // The default tenant lives in the registry's own file, so its clean runs beside fi_tenants
+                x.SeedDatabases.RegisterDefault(_registry.ConnectionString);
+            });
+        });
+
+        var source = built!;
+        await source.AddTenantAsync("acme", ConnectionStringFor("acme"), Token);
+
+        var id = Guid.NewGuid();
+        await using (var session = store.LightweightSession())
+        {
+            session.Store(new Sighting { Id = id, Species = "Manta" });
+            await session.SaveChangesAsync(Token);
+        }
+
+        await store.Advanced.Clean.DeleteAllDocumentsAsync(Token);
+
+        await using (var session = store.LightweightSession())
+        {
+            (await session.LoadAsync<Sighting>(id, Token)).ShouldBeNull();
+        }
+
+        (await TenantRowCountAsync()).ShouldBe(1);
+
+        await using var acme = store.LightweightSession("acme");
+        acme.Store(new Sighting { Id = Guid.NewGuid(), Species = "Wahoo" });
+        await acme.SaveChangesAsync(Token);
+    }
+
     /// <remarks>
     ///     <b>Suspension, never deletion.</b> The tenant stops resolving and its file is untouched —
     ///     which is the whole of Fisher's deprovisioning stance, and the reason the last assertion is
