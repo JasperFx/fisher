@@ -827,6 +827,129 @@ public class patching_documents : IAsyncLifetime
         (await Reload(_frodo)).Flies.ShouldBe(["wulff"]);
     }
 
+    /// <summary>
+    ///     marten#6383 parity: the default <c>RemoveFirst</c> removes only the first match of a repeated string and of
+    ///     a repeated object, and <c>RemoveAll</c> every one. (<c>remove_takes_the_first_match_by_default</c> covers the
+    ///     shape the shared fact does.)
+    /// </summary>
+    [Fact]
+    public async Task remove_first_takes_only_the_first_repeated_string_or_object()
+    {
+        await using (var session = _store.LightweightSession())
+        {
+            session.Patch<Angler>(_sam)
+                .Set(x => x.Flies, ["dun", "olive", "dun", "dun"])
+                .Set(x => x.Spots, [new Spot { Name = "Pool", Depth = 2 }, new Spot { Name = "Run", Depth = 1 },
+                    new Spot { Name = "Pool", Depth = 2 }]);
+            await session.SaveChangesAsync(Token);
+        }
+
+        await using (var session = _store.LightweightSession())
+        {
+            session.Patch<Angler>(_sam)
+                .Remove(x => x.Flies, "dun")
+                .Remove(x => x.Spots, new Spot { Name = "Pool", Depth = 2 });
+            await session.SaveChangesAsync(Token);
+        }
+
+        var angler = await Reload(_sam);
+        angler.Flies.ShouldBe(["olive", "dun", "dun"]);
+        angler.Spots.Select(x => x.Name).ShouldBe(["Run", "Pool"]);
+
+        await using (var session = _store.LightweightSession())
+        {
+            session.Patch<Angler>(_sam).Remove(x => x.Flies, "dun", RemoveAction.RemoveAll);
+            await session.SaveChangesAsync(Token);
+        }
+
+        (await Reload(_sam)).Flies.ShouldBe(["olive"]);
+    }
+
+    /// <summary>
+    ///     marten#6437 parity: a Rename or Duplicate whose source the stored document does not hold (a member never
+    ///     written, or one under an absent parent) does not fail the save, and the rest of the unit of work commits.
+    ///     Marten set <c>data</c> to NULL and failed the whole save with a not-null violation.
+    /// </summary>
+    [Fact]
+    public async Task rename_or_duplicate_of_an_absent_source_leaves_the_document_and_saves_the_rest()
+    {
+        await using (var session = _store.LightweightSession())
+        {
+            session.Patch<Angler>(_frodo).Delete(x => x.Nickname).Delete(x => x.Home);
+            await session.SaveChangesAsync(Token);
+        }
+
+        var bystander = Guid.NewGuid();
+        await using (var session = _store.LightweightSession())
+        {
+            session.Patch<Angler>(_frodo)
+                .Rename("neverWritten", x => x.Nickname)
+                .Duplicate(x => x.Home.Name, x => x.Nickname);
+            session.Store(new Angler { Id = bystander, Name = "Pippin" });
+            await session.SaveChangesAsync(Token);
+        }
+
+        var angler = await Reload(_frodo);
+        angler.Name.ShouldBe("Frodo");
+        angler.Catches.ShouldBe(3);
+        (await Reload(bystander)).Name.ShouldBe("Pippin");
+    }
+
+    /// <summary>
+    ///     marten#6438 parity: a patch through a dictionary key holding a <c>.</c> addresses that entry. Marten split the
+    ///     key at the dot and silently changed nothing. <c>increment_a_dictionary_entry</c> and
+    ///     <c>dictionary_append_and_remove</c> already reach a dotted key; this adds a key of two dotted segments, and
+    ///     that a <c>Set</c> through an entry, which Fisher does not translate, is refused rather than ignored.
+    /// </summary>
+    [Fact]
+    public async Task a_dictionary_key_holding_a_dot_is_patched()
+    {
+        await using (var session = _store.LightweightSession())
+        {
+            session.Patch<Angler>(_sam).Set(x => x.Licences, new Dictionary<string, int> { ["north.east"] = 1, ["west"] = 5 });
+            await session.SaveChangesAsync(Token);
+        }
+
+        await using (var session = _store.LightweightSession())
+        {
+            session.Patch<Angler>(_sam).Increment(x => x.Licences["north.east"], 2);
+            await session.SaveChangesAsync(Token);
+        }
+
+        (await Reload(_sam)).Licences.ShouldBe(new Dictionary<string, int> { ["north.east"] = 3, ["west"] = 5 });
+
+        await using (var session = _store.LightweightSession())
+        {
+            session.Patch<Angler>(_sam).Remove(x => x.Licences, "north.east");
+            await session.SaveChangesAsync(Token);
+        }
+
+        (await Reload(_sam)).Licences.ShouldBe(new Dictionary<string, int> { ["west"] = 5 });
+
+        await using var refused = _store.LightweightSession();
+        Should.Throw<BadLinqExpressionException>(() => refused.Patch<Angler>(_sam).Set(x => x.Licences["north.east"], 10));
+    }
+
+    /// <summary>
+    ///     marten#6361 parity: an empty patch by a where clause is a no-op too, and the rest of the unit of work commits.
+    ///     <c>an_empty_patch_does_nothing</c> covers the by-id form.
+    /// </summary>
+    [Fact]
+    public async Task an_empty_patch_by_a_where_clause_does_nothing_and_saves_the_rest()
+    {
+        var bystander = Guid.NewGuid();
+        await using (var session = _store.LightweightSession())
+        {
+            session.Patch<Angler>(x => x.Catches > 0);
+            session.Patch<Angler>(_frodo);
+            session.Store(new Angler { Id = bystander, Name = "Merry" });
+            await session.SaveChangesAsync(Token);
+        }
+
+        (await Reload(_frodo)).Catches.ShouldBe(3);
+        (await Reload(bystander)).Name.ShouldBe("Merry");
+    }
+
     public class Water
     {
         public string Name { get; set; } = "";
