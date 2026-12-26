@@ -48,6 +48,13 @@ internal interface IFisherDocumentStorage
     ///     version column moved on, or null for a type whose delete removes the row (fisher#471).
     /// </summary>
     Weasel.Storage.IStorageOperation? RestoreForId(object id, string tenantId);
+
+    /// <summary>
+    ///     The delete (or hard delete) by an id already of the storage's own identity type, held as an object. How
+    ///     <c>Delete&lt;T&gt;(Guid)</c> and its siblings reach a strong-typed id's storage, which is keyed by the
+    ///     wrapper rather than the raw value the caller passed (fisher#809).
+    /// </summary>
+    Weasel.Storage.IDeletion DeleteForObjectId(object id, string tenantId, bool hard);
 }
 
 /// <summary>

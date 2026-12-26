@@ -52,6 +52,10 @@ internal sealed class SubClassFisherStorage<TDoc, TBase, TId>
     public string SelectColumnsSql => _root.SelectColumnsSql;
 
     public Weasel.Storage.IStorageOperation? RestoreForId(object id, string tenantId) => _root.RestoreForId(id, tenantId);
+
+    // This sub-class's own typed members, so whatever Weasel's sub-class storage adds to a delete is kept
+    public IDeletion DeleteForObjectId(object id, string tenantId, bool hard)
+        => hard ? HardDeleteForId((TId)id, tenantId) : DeleteForId((TId)id, tenantId);
 }
 
 /// <summary>
