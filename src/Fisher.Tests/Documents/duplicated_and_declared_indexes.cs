@@ -154,6 +154,80 @@ public class duplicated_and_declared_indexes : IDisposable
         names.ShouldContain("ux_subscriber_email");
     }
 
+    // ---- Marten parity (the 2026-12-25 sweep) ----
+
+    /// <summary>
+    ///     marten#6443 parity (its second case): an index declared before the member is duplicated is the same one
+    ///     plain index as the other order (<c>duplicate_and_a_plain_index_on_one_member_are_one_plain_index</c>), and
+    ///     the schema matches afterwards. Marten built two indexes of one name in this order only.
+    /// </summary>
+    [Fact]
+    public async Task a_plain_index_declared_before_the_duplicate_is_one_plain_index()
+    {
+        void Configure(StoreOptions options) => options.Schema.For<Subscriber>()
+            .Index(x => x.Email)
+            .Duplicate(x => x.Email);
+
+        await using (var store = StoreFor(Configure))
+        {
+            await store.ApplyAllConfiguredChangesToDatabaseAsync(Token);
+        }
+
+        var rows = await ReadStringsAsync(
+            "select sql from sqlite_master where type = 'index' and name = 'idx_fi_doc_subscriber_email'");
+
+        rows.Count.ShouldBe(1);
+        rows[0].ShouldNotContain("UNIQUE");
+
+        await using var second = StoreFor(Configure);
+        await second.AssertDatabaseMatchesConfigurationAsync(Token);
+    }
+
+    /// <summary>
+    ///     marten#6450 parity: an index given, by explicit name, the name of another index on the table is refused
+    ///     with a configuration exception naming both, before anything is created, whichever is declared first.
+    ///     Marten let a name set inside a search index's callback through to a failed migration. Fisher's full-text
+    ///     index is an FTS5 table with no name to set, so the declared indexes are the whole of the case.
+    /// </summary>
+    [Theory]
+    [InlineData("duplicate-first")]
+    [InlineData("index-first")]
+    public async Task an_index_named_like_another_index_is_refused_before_anything_is_created(string order)
+    {
+        await using var store = StoreFor(options =>
+        {
+            var expression = options.Schema.For<HandledSubscriber>();
+            if (order == "duplicate-first")
+            {
+                expression.Duplicate(x => x.Email).Index(x => x.Handle, name: "idx_fi_doc_handledsubscriber_email");
+            }
+            else
+            {
+                expression.Index(x => x.Handle, name: "idx_fi_doc_handledsubscriber_email").Duplicate(x => x.Email);
+            }
+        });
+
+        var ex = await Should.ThrowAsync<InvalidOperationException>(
+            async () => await store.ApplyAllConfiguredChangesToDatabaseAsync(Token));
+
+        ex.Message.ShouldContain("idx_fi_doc_handledsubscriber_email");
+        ex.Message.ShouldContain("Email");
+        ex.Message.ShouldContain("Handle");
+
+        (await ReadStringsAsync("select name from sqlite_master where tbl_name = 'fi_doc_handledsubscriber'"))
+            .ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void two_declared_indexes_of_one_name_are_refused_when_configured()
+    {
+        var ex = Should.Throw<InvalidOperationException>(() => StoreFor(options => options.Schema.For<HandledSubscriber>()
+            .Index(x => x.Email, name: "idx_shared")
+            .Index(x => x.Handle, name: "idx_shared")));
+
+        ex.Message.ShouldContain("idx_shared");
+    }
+
     // ---- helpers ----
 
     private async Task AssertOneUniqueIndexAsync<T>(Action<StoreOptions> configure, string table,
@@ -236,4 +310,11 @@ public class MemberProfile
 {
     public Guid Id { get; set; }
     public Guid AccountId { get; set; }
+}
+
+public class HandledSubscriber
+{
+    public Guid Id { get; set; }
+    public string Email { get; set; } = string.Empty;
+    public string Handle { get; set; } = string.Empty;
 }

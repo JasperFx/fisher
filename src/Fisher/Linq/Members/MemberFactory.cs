@@ -197,6 +197,17 @@ internal class MemberFactory : IMemberResolver
             };
         }
 
+        // marten#6419: a dictionary is stored as a JSON object, so its Keys, Values or Count would otherwise be read as
+        // keys of that object named "keys", "values" and "count", which no dictionary holds: every row was silently
+        // filtered out. Count in a comparison is translated before this (WhereClauseParser.TryParseCollectionCount).
+        if (expression.Expression is MemberExpression dictionary && CollectionMember.IsDictionaryType(dictionary.Type))
+        {
+            throw new BadLinqExpressionException(
+                $"Fisher cannot translate '{expression}': '{dictionary.Member.Name}' is a dictionary, stored as a JSON "
+                + $"object, and its {expression.Member.Name} has no translation. A comparison of its Count "
+                + "(x.Tags.Count > 0) is translated.");
+        }
+
         if (expression.Expression is MemberExpression owner)
         {
             // Nullable<T>.Value is the member itself: the JSON holds the value or nothing.

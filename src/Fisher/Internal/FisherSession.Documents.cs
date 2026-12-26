@@ -355,7 +355,11 @@ internal partial class FisherSession
 
     private void DeleteById<T, TId>(TId id, bool hard) where T : notnull where TId : notnull
     {
-        var storage = (Weasel.Storage.IDocumentStorage<T, TId>)StorageFor<T>();
+        if (StorageFor<T>() is not Weasel.Storage.IDocumentStorage<T, TId> storage)
+        {
+            DeleteByCoercedId<T>(id, hard);
+            return;
+        }
 
         QueueOperation(hard ? storage.HardDeleteForId(id, TenantId) : storage.DeleteForId(id, TenantId));
         storage.EjectById(this, id);
@@ -365,6 +369,27 @@ internal partial class FisherSession
         // document as unchanged, which is harmless, or as changed if the caller mutates it — and then
         // resurrect the row the caller just deleted.
         storage.RemoveDirtyTracker(this, id);
+    }
+
+    /// <summary>
+    ///     A delete by an id whose type is not the one the storage is keyed on: the raw value of a strong-typed id, or
+    ///     an <c>int</c> for a <c>long</c>-keyed document (fisher#809).
+    /// </summary>
+    /// <remarks>
+    ///     A strong-typed id's storage is keyed by the wrapper, so <c>Delete&lt;T&gt;(Guid)</c> used to fail its cast
+    ///     to <c>IDocumentStorage&lt;T, Guid&gt;</c> with an <see cref="InvalidCastException" /> before anything was
+    ///     queued. The id is brought to the storage's own type the way <c>LoadAsync&lt;T&gt;(object)</c> brings it,
+    ///     and the identity map and the change tracker are handed that same key: the map is keyed by the wrapper, so
+    ///     ejecting the raw value would leave the deleted instance in it.
+    /// </remarks>
+    private void DeleteByCoercedId<T>(object id, bool hard) where T : notnull
+    {
+        var key = CoerceIdentity<T>(Options.Schema.MappingFor(typeof(T)).IdType, id, "delete");
+        var storage = StorageFor<T>();
+
+        QueueOperation(((IFisherDocumentStorage)storage).DeleteForObjectId(key, TenantId, hard));
+        storage.EjectById(this, key);
+        storage.RemoveDirtyTracker(this, key);
     }
 
     // ---- ejection (fisher#31) ----
@@ -597,7 +622,7 @@ internal partial class FisherSession
     ///         happily turn the string "12" into an id and hide a genuine mistake.
     ///     </para>
     /// </remarks>
-    private object CoerceIdentity<T>(Type idType, object id) where T : notnull
+    private object CoerceIdentity<T>(Type idType, object id, string verb = "load") where T : notnull
     {
         if (idType.IsInstanceOfType(id))
         {
@@ -620,7 +645,7 @@ internal partial class FisherSession
         }
 
         throw new InvalidOperationException(
-            $"Cannot load a {typeof(T).FullName} by an identity of type {id.GetType().FullName}: the "
+            $"Cannot {verb} a {typeof(T).FullName} by an identity of type {id.GetType().FullName}: the "
             + $"document is keyed on {idType.FullName}.");
     }
 

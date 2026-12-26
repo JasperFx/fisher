@@ -166,6 +166,54 @@ public class operators_after_paging : IAsyncLifetime
         ex.Message.ShouldContain("'Where' after Take/Skip");
     }
 
+    // ---- Stats over operators after paging (marten#6405) ----
+
+    /// <summary>
+    ///     marten#6405: a <c>Where</c> after the paging applies to the page (fisher#589), so <c>TotalResults</c> is
+    ///     the size of the set the last <c>Take</c>/<c>Skip</c> paged through: here the <c>Number &gt; 1</c> match.
+    ///     It used to be the count of both predicates over the whole table, a set the page was never cut from.
+    /// </summary>
+    [Fact]
+    public async Task statistics_over_a_where_after_paging_count_what_the_page_was_cut_from()
+    {
+        await using var session = _store.QuerySession();
+
+        var rows = await session.Query<PageTarget>()
+            .Stats(out var stats)
+            .Where(x => x.Number > 1)
+            .OrderBy(x => x.Number)
+            .Take(4)
+            .Where(x => x.Number >= 4)
+            .ToListAsync(Token);
+
+        var page = ByNumber.Where(x => x.Number > 1).Take(4).ToList();
+        rows.Select(x => x.Number).ShouldBe(page.Where(x => x.Number >= 4).Select(x => x.Number));
+        stats.TotalResults.ShouldBe(Targets.Count(x => x.Number > 1));
+    }
+
+    /// <summary>
+    ///     marten#6405: with a <c>Take</c> after the <c>Where</c> too, that later <c>Take</c> is the last paging, so
+    ///     the total is the part of the first page the <c>Where</c> kept.
+    /// </summary>
+    [Fact]
+    public async Task statistics_over_a_second_page_count_what_the_second_page_was_cut_from()
+    {
+        await using var session = _store.QuerySession();
+
+        var rows = await session.Query<PageTarget>()
+            .Stats(out var stats)
+            .Where(x => x.Number > 1)
+            .OrderBy(x => x.Number)
+            .Take(4)
+            .Where(x => x.Number >= 4)
+            .Take(1)
+            .ToListAsync(Token);
+
+        var kept = ByNumber.Where(x => x.Number > 1).Take(4).Where(x => x.Number >= 4).ToList();
+        rows.Select(x => x.Number).ShouldBe(kept.Take(1).Select(x => x.Number));
+        stats.TotalResults.ShouldBe(kept.Count);
+    }
+
     // ---- refused rather than answered wrongly ----
 
     [Fact]

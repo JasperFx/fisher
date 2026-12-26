@@ -103,6 +103,11 @@ and refuse exactly what that does.
 leaves the document unchanged, the member still absent, as Marten and Polecat do. Before 2.4 it wrote an empty array
 there ([fisher#802](https://github.com/JasperFx/fisher/issues/802)).
 
+<Badge type="tip" text="New in 2.5" /> `Append`, `AppendIfNotExists`, and `Insert` / `InsertIfNotExists` with no index
+start the list when the stored document holds the member as a JSON `null` (a serializer that writes nulls), as they
+already did for an absent member. Before 2.5 they saved without error and left the list null (marten#6384). The
+at-an-index forms rebuild the array and always started it.
+
 <Badge type="tip" text="New in 2.4" /> `Increment` takes one entry of a dictionary member, `x => x.Counts[key]`, as
 Marten and Polecat do; before 2.4 it was refused ([fisher#799](https://github.com/JasperFx/fisher/issues/799)). The key
 is evaluated when the patch is built and addressed as the serializer writes it (its invariant string form: a `Guid`

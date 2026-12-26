@@ -1,5 +1,9 @@
+using System.Text.Json;
+using Fisher.Linq;
 using Fisher.Tests.Documents;
+using JasperFx;
 using JasperFx.Core.Reflection;
+using Microsoft.Data.Sqlite;
 
 namespace Fisher.Tests.Configuration;
 
@@ -88,3 +92,106 @@ public class NotAWrapper
 }
 
 public readonly record struct PriceId(decimal Value);
+
+public readonly record struct MooringTag(string Value);
+
+public class MooredBuoy
+{
+    public Guid Id { get; set; }
+    public MooringTag Tag { get; set; }
+}
+
+/// <summary>
+///     marten#6336 parity: Marten's <c>RegisterValueType</c> wrote into the process-wide <c>PostgresqlProvider.Instance</c>,
+///     so one store's registration changed how every other store in the process stored and queried the type. Fisher
+///     keeps registrations on the store's own <see cref="StoreOptions" />: a second store that never registered the
+///     wrapper still writes it as an object and still queries it, whichever store was built first.
+/// </summary>
+public class value_type_registrations_stay_with_their_store : IAsyncLifetime
+{
+    private readonly TemporaryDatabase _registering = TemporaryDatabase.Create("value-type-registering");
+    private readonly TemporaryDatabase _plain = TemporaryDatabase.Create("value-type-plain");
+    private DocumentStore _registeringStore = null!;
+    private DocumentStore _plainStore = null!;
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    public async ValueTask InitializeAsync()
+    {
+        // Built first, so a registration leaking into anything process-wide would be in place for the second
+        _registeringStore = DocumentStore.For(options =>
+        {
+            options.ConnectionString = _registering.ConnectionString;
+            options.AutoCreateSchemaObjects = AutoCreate.All;
+            options.RegisterValueType<MooringTag>();
+            options.Schema.For<MooredBuoy>();
+        });
+        await _registeringStore.ApplyAllConfiguredChangesToDatabaseAsync(Token);
+
+        _plainStore = DocumentStore.For(options =>
+        {
+            options.ConnectionString = _plain.ConnectionString;
+            options.AutoCreateSchemaObjects = AutoCreate.All;
+            options.Schema.For<MooredBuoy>();
+        });
+        await _plainStore.ApplyAllConfiguredChangesToDatabaseAsync(Token);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await _registeringStore.DisposeAsync();
+        await _plainStore.DisposeAsync();
+        _registering.Dispose();
+        _plain.Dispose();
+    }
+
+    [Fact]
+    public void the_registration_is_on_the_registering_store_only()
+    {
+        _registeringStore.Options.RegisteredValueTypes.ShouldContainKey(typeof(MooringTag));
+        _plainStore.Options.RegisteredValueTypes.ShouldNotContainKey(typeof(MooringTag));
+    }
+
+    [Fact]
+    public async Task each_store_writes_and_queries_the_wrapper_its_own_way()
+    {
+        var tag = new MooringTag("north-" + Guid.NewGuid().ToString("n")[..6]);
+
+        foreach (var store in new[] { _registeringStore, _plainStore })
+        {
+            await using var session = store.LightweightSession();
+            session.Store(new MooredBuoy { Id = Guid.NewGuid(), Tag = tag });
+            session.Store(new MooredBuoy { Id = Guid.NewGuid(), Tag = new MooringTag("south") });
+            await session.SaveChangesAsync(Token);
+        }
+
+        (await TagJsonKindAsync(_registering, tag)).ShouldBe(JsonValueKind.String);
+        (await TagJsonKindAsync(_plain, tag)).ShouldBe(JsonValueKind.Object);
+
+        foreach (var store in new[] { _registeringStore, _plainStore })
+        {
+            await using var query = store.QuerySession();
+            (await query.Query<MooredBuoy>().Where(x => x.Tag == tag).ToListAsync(Token))
+                .ShouldHaveSingleItem().Tag.ShouldBe(tag);
+        }
+    }
+
+    private static async Task<JsonValueKind> TagJsonKindAsync(TemporaryDatabase database, MooringTag tag)
+    {
+        await using var connection = new SqliteConnection(database.ConnectionString);
+        await connection.OpenAsync(Token);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "select data from fi_doc_mooredbuoy";
+
+        await using var reader = await command.ExecuteReaderAsync(Token);
+        while (await reader.ReadAsync(Token))
+        {
+            var root = JsonDocument.Parse(reader.GetString(0)).RootElement;
+            var element = root.GetProperty("tag");
+            var text = element.ValueKind == JsonValueKind.Object ? element.GetProperty("value").GetString() : element.GetString();
+            if (text == tag.Value) return element.ValueKind;
+        }
+
+        throw new InvalidOperationException("No row carries the tag");
+    }
+}

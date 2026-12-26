@@ -57,6 +57,12 @@ internal class WhereClauseParser
             // fisher#666: x.Flags[1], a bool element of an array or list on the document. First, because an
             // array's index is a BinaryExpression and a list's a MethodCallExpression.
             _ when expression.Type == typeof(bool) && IsDocumentIndex(expression) => ParseBooleanIndex(expression),
+            // fisher#804: a condition that names no row -- a captured nullable's HasValue, a captured flag -- is the
+            // same for every row, so it is decided now, as Marten and Polecat decide it. `!filter.HasValue || x.N ==
+            // filter` used to be refused because HasValue was resolved as a document member.
+            _ when expression.Type == typeof(bool) && expression is not ConstantExpression
+                                                   && IsParameterFree(expression)
+                => new WhereFragment(ExtractValue(expression) is true ? "1=1" : "1=0"),
             BinaryExpression binary => ParseBinary(binary),
             UnaryExpression { NodeType: ExpressionType.Not } unary => ParseNot(unary),
             UnaryExpression { NodeType: ExpressionType.Convert } unary => Parse(unary.Operand),
@@ -85,6 +91,13 @@ internal class WhereClauseParser
 
     private ISqlFragment ParseMethodCall(MethodCallExpression expression)
     {
+        // fisher#804: x.Number.Equals(3) is x.Number == 3. Rewritten to the operator, so a negation, a null and a
+        // Guid's or a date's stored form all follow the comparison path's rules.
+        if (TryRewriteEqualsCall(expression, out var equal))
+        {
+            return Parse(equal);
+        }
+
         if (_additionalParsers != null)
         {
             foreach (var additional in _additionalParsers)
@@ -103,6 +116,46 @@ internal class WhereClauseParser
 
         return parser.Parse(_memberFactory, expression);
     }
+
+    /// <summary>
+    ///     <c>member.Equals(value)</c> on a document member, with a value that names no row, as <c>member == value</c>
+    ///     (fisher#804). Only the instance <c>Equals</c> whose argument converts to the member's own type: an
+    ///     <c>Equals(object)</c> over a boxed value of another type is false in .NET and is left to be refused.
+    /// </summary>
+    private static bool TryRewriteEqualsCall(MethodCallExpression call, [NotNullWhen(true)] out Expression? equal)
+    {
+        equal = null;
+
+        if (call.Method.Name != nameof(Equals) || call.Object is null || call.Arguments.Count != 1
+            || call.Method.IsStatic || StripConvert(call.Object) is not MemberExpression owner
+            || !IsDocumentMember(owner) || !IsParameterFree(call.Arguments[0]))
+        {
+            return false;
+        }
+
+        var argument = StripConvert(call.Arguments[0]);
+        var memberType = call.Object.Type;
+        var valueType = Nullable.GetUnderlyingType(argument.Type) ?? argument.Type;
+        if (valueType != (Nullable.GetUnderlyingType(memberType) ?? memberType))
+        {
+            return false;
+        }
+
+        try
+        {
+            equal = Expression.Equal(call.Object,
+                argument.Type == memberType ? argument : Expression.Convert(argument, memberType));
+            return true;
+        }
+        catch (InvalidOperationException)
+        {
+            // A type with no == operator: leave the call to be refused as before
+            return false;
+        }
+    }
+
+    /// <summary>True when nothing in the expression reads a lambda parameter, so it can be evaluated now.</summary>
+    private static bool IsParameterFree(Expression expression) => !ReferencesFreeParameter(expression);
 
     private ISqlFragment ParseBinary(BinaryExpression binary)
     {
@@ -879,6 +932,20 @@ internal class WhereClauseParser
         else if (stripped is UnaryExpression { NodeType: ExpressionType.ArrayLength } arrayLength)
         {
             collectionExpr = arrayLength.Operand;
+        }
+
+        // marten#6419: a dictionary's Count is the number of entries in its JSON object, which json_each walks just as it
+        // walks an array's elements. Any type that is a dictionary, declared as IDictionary<,>, IReadOnlyDictionary<,> or
+        // a concrete Dictionary<,> (which used to read a "count" key and match no row).
+        if (filter == null && stripped is MemberExpression { Member.Name: "Count" }
+                           && collectionExpr is MemberExpression dictionary
+                           && Members.CollectionMember.IsDictionaryType(dictionary.Type)
+                           && Methods.ChildCollections.IsDocumentMember(dictionary))
+        {
+            var entries = _memberFactory.ResolveMember(dictionary);
+            fragment = new CollectionCountFilter($"json_each({entries.RawLocator})", "entries", null, op,
+                ExtractValue(valueSide)!);
+            return true;
         }
 
         if (collectionExpr == null

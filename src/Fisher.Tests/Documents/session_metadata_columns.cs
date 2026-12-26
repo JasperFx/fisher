@@ -373,6 +373,33 @@ public class session_metadata_columns : IAsyncLifetime
         (await bree.MetadataForAsync<Scoped>(id, Token)).ShouldBeNull();
     }
 
+    /// <summary>
+    ///     marten#6417 parity: Marten's metadata query selected <c>where id = ?</c> with no tenant term, so on a
+    ///     conjoined table holding the same id in two tenants it could answer with the other tenant's row. Fisher's has
+    ///     always carried the tenant; this pins it with the id present in both tenants, by id and by document, and
+    ///     through a <c>ForTenant</c> scope of another tenant's session.
+    /// </summary>
+    [Fact]
+    public async Task metadata_reads_the_sessions_own_row_when_two_tenants_hold_the_id()
+    {
+        var id = Guid.NewGuid();
+
+        foreach (var tenant in new[] { "shire", "bree" })
+        {
+            await using var session = _store.LightweightSession(tenant);
+            session.Store(new Scoped { Id = id, Label = tenant });
+            await session.SaveChangesAsync(Token);
+        }
+
+        await using var shire = _store.LightweightSession("shire");
+        await using var bree = _store.LightweightSession("bree");
+
+        (await shire.MetadataForAsync<Scoped>(id, Token))!.TenantId.ShouldBe("shire");
+        (await bree.MetadataForAsync<Scoped>(id, Token))!.TenantId.ShouldBe("bree");
+        (await bree.MetadataForAsync(new Scoped { Id = id }, Token))!.TenantId.ShouldBe("bree");
+        (await shire.ForTenant("bree").MetadataForAsync<Scoped>(id, Token))!.TenantId.ShouldBe("bree");
+    }
+
     // ---- what is refused ----
 
     [Fact]

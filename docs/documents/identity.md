@@ -175,6 +175,11 @@ await store.Advanced.ResetHiloSequenceFloorAsync<Invoice>(10_000);
 table creation would be far too late. `AutoCreate.None` is honoured in both places.
 :::
 
+<Badge type="tip" text="New in 2.5" /> A [strong-typed identity](#strong-typed-identities) around an `int` or a
+`long` is assigned from a Hi-Lo sequence too, and now brings `fi_hilo` into the schema the way a plain numeric id
+does. Before 2.5 the migration left it out when the only numeric ids were strong-typed, so a store on
+`AutoCreate.None` failed its first unassigned id.
+
 ## Strong-typed identities
 
 A wrapper struct or class standing in for one of the five types works as both an aggregate's identity

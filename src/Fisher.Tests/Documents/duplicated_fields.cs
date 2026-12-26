@@ -250,6 +250,85 @@ public class duplicated_fields : IAsyncLifetime
         member.AllowsRangeComparison.ShouldBeFalse();
     }
 
+    // ---- Marten parity (the 2026-12-25 sweep) ----
+
+    /// <summary>
+    ///     marten#6443 parity (its first case): duplicating the identity is refused by name, where Marten added a
+    ///     second column named <c>id</c> beside the primary key.
+    /// </summary>
+    [Fact]
+    public void duplicating_the_identity_is_refused()
+    {
+        var options = new StoreOptions { ConnectionString = _database.ConnectionString };
+
+        var ex = Should.Throw<InvalidOperationException>(() => options.Schema.For<Catch>().Duplicate(x => x.Id));
+
+        ex.Message.ShouldContain("id");
+        ex.Message.ShouldContain("Fisher owns");
+    }
+
+    /// <summary>
+    ///     marten#6443 parity (its third case) and marten#6444 parity: a duplicated column is a generated column over
+    ///     the stored JSON, so there is no second write path to disagree with the first. A <c>byte[]</c> holds the
+    ///     Base64 string the serializer wrote (Marten made a <c>smallint[]</c> column its backfill could not fill), a
+    ///     <c>List&lt;int&gt;</c> holds the JSON array, and an enum holds whatever the serializer wrote under either
+    ///     <see cref="EnumStorage" /> and is found by equality through the column (Marten's backfill and patch refresh
+    ///     wrote one form and its binder another).
+    /// </summary>
+    [Theory]
+    [InlineData(EnumStorage.AsInteger)]
+    [InlineData(EnumStorage.AsString)]
+    public async Task a_duplicated_column_holds_what_the_document_stored(EnumStorage enumStorage)
+    {
+        using var database = TemporaryDatabase.Create("duplicated-fields-shapes");
+        await using var store = DocumentStore.For(options =>
+        {
+            options.ConnectionString = database.ConnectionString;
+            options.AutoCreateSchemaObjects = AutoCreate.All;
+            options.ConfigureSerialization(enumStorage);
+            options.Schema.For<Haul>()
+                .Duplicate(x => x.Method)
+                .Duplicate(x => x.Payload)
+                .Duplicate(x => x.Counts);
+        });
+
+        var haul = new Haul
+        {
+            Id = Guid.NewGuid(), Method = Method.Trolling, Payload = [1, 2, 250], Counts = [3, 1, 4]
+        };
+
+        await using (var session = store.LightweightSession())
+        {
+            session.Store(haul);
+            session.Store(new Haul { Id = Guid.NewGuid(), Method = Method.Fly });
+            await session.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        await using (var connection = new SqliteConnection(database.ConnectionString))
+        {
+            await connection.OpenAsync(TestContext.Current.CancellationToken);
+            await using var command = connection.CreateCommand();
+            command.CommandText =
+                "select method is json_extract(data, '$.method'), payload is json_extract(data, '$.payload'), "
+                + "counts is json_extract(data, '$.counts'), payload, counts from fi_doc_haul where id = $id";
+            command.Parameters.AddWithValue("$id", haul.Id.ToString());
+            await using var reader = await command.ExecuteReaderAsync(TestContext.Current.CancellationToken);
+            (await reader.ReadAsync(TestContext.Current.CancellationToken)).ShouldBeTrue();
+            reader.GetInt64(0).ShouldBe(1);
+            reader.GetInt64(1).ShouldBe(1);
+            reader.GetInt64(2).ShouldBe(1);
+            reader.GetString(3).ShouldBe(Convert.ToBase64String(haul.Payload));
+            reader.GetString(4).ShouldBe("[3,1,4]");
+        }
+
+        await using var query = store.QuerySession();
+        var found = await query.Query<Haul>().Where(x => x.Method == Method.Trolling)
+            .ToListAsync(TestContext.Current.CancellationToken);
+        found.ShouldHaveSingleItem().Id.ShouldBe(haul.Id);
+        found[0].Payload.ShouldBe(haul.Payload);
+        found[0].Counts.ShouldBe(haul.Counts);
+    }
+
     // ---- helpers ----
 
     private async Task StoreCatchAsync(string species, double weight, string water, string boat,
@@ -382,4 +461,12 @@ public class Bait
 {
     public Guid Id { get; set; }
     public string Colour { get; set; } = string.Empty;
+}
+
+public class Haul
+{
+    public Guid Id { get; set; }
+    public Method Method { get; set; }
+    public byte[] Payload { get; set; } = [];
+    public List<int> Counts { get; set; } = [];
 }

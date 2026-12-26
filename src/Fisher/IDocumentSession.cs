@@ -481,6 +481,174 @@ public interface IDocumentOperations : IQuerySession, IDocumentWriteOperations
     void UndoDeleteWhere<T>(Expression<Func<T, bool>> predicate) where T : notnull;
 
     /// <summary>
+    ///     fisher#806: delete the document <paramref name="entity" /> names only while it is still at Guid version <paramref name="version" />, soft
+    ///     deleting it where its type soft-deletes. A changed, missing or already deleted row throws
+    ///     <see cref="JasperFx.ConcurrencyException" /> at <c>SaveChangesAsync</c> and rolls back the whole unit of
+    ///     work. The document type must use Guid optimistic concurrency, or this throws
+    ///     <see cref="InvalidOperationException" />. <c>Delete()</c> is unchanged.
+    /// </summary>
+    /// <remarks>
+    ///     A default interface member, so an implementation outside Fisher still compiles; Fisher's sessions
+    ///     implement it.
+    /// </remarks>
+    void DeleteExpectedVersion<T>(T entity, Guid version) where T : notnull
+        => throw new NotSupportedException($"{GetType().FullName} does not delete by an expected version.");
+
+    /// <summary>
+    ///     fisher#806: delete the document of type <typeparamref name="T" /> with this <paramref name="id" /> only while it is still at Guid version <paramref name="version" />, soft
+    ///     deleting it where its type soft-deletes. A changed, missing or already deleted row throws
+    ///     <see cref="JasperFx.ConcurrencyException" /> at <c>SaveChangesAsync</c> and rolls back the whole unit of
+    ///     work. The document type must use Guid optimistic concurrency, or this throws
+    ///     <see cref="InvalidOperationException" />. <c>Delete()</c> is unchanged.
+    /// </summary>
+    /// <remarks>
+    ///     A default interface member, so an implementation outside Fisher still compiles; Fisher's sessions
+    ///     implement it.
+    /// </remarks>
+    void DeleteExpectedVersion<T>(object id, Guid version) where T : notnull
+        => throw new NotSupportedException($"{GetType().FullName} does not delete by an expected version.");
+
+    /// <summary>
+    ///     fisher#806: delete the document of type <typeparamref name="T" /> with this <paramref name="id" /> only while it is still at Guid version <paramref name="version" />, soft
+    ///     deleting it where its type soft-deletes. A changed, missing or already deleted row throws
+    ///     <see cref="JasperFx.ConcurrencyException" /> at <c>SaveChangesAsync</c> and rolls back the whole unit of
+    ///     work. The document type must use Guid optimistic concurrency, or this throws
+    ///     <see cref="InvalidOperationException" />. <c>Delete()</c> is unchanged.
+    /// </summary>
+    /// <remarks>
+    ///     A default interface member, so an implementation outside Fisher still compiles; Fisher's sessions
+    ///     implement it.
+    /// </remarks>
+    void DeleteExpectedVersion<T>(Guid id, Guid version) where T : notnull
+        => throw new NotSupportedException($"{GetType().FullName} does not delete by an expected version.");
+
+    /// <summary>
+    ///     fisher#806: delete the document of type <typeparamref name="T" /> with this <paramref name="id" /> only while it is still at Guid version <paramref name="version" />, soft
+    ///     deleting it where its type soft-deletes. A changed, missing or already deleted row throws
+    ///     <see cref="JasperFx.ConcurrencyException" /> at <c>SaveChangesAsync</c> and rolls back the whole unit of
+    ///     work. The document type must use Guid optimistic concurrency, or this throws
+    ///     <see cref="InvalidOperationException" />. <c>Delete()</c> is unchanged.
+    /// </summary>
+    /// <remarks>
+    ///     A default interface member, so an implementation outside Fisher still compiles; Fisher's sessions
+    ///     implement it.
+    /// </remarks>
+    void DeleteExpectedVersion<T>(string id, Guid version) where T : notnull
+        => throw new NotSupportedException($"{GetType().FullName} does not delete by an expected version.");
+
+    /// <summary>
+    ///     fisher#806: delete the document of type <typeparamref name="T" /> with this <paramref name="id" /> only while it is still at Guid version <paramref name="version" />, soft
+    ///     deleting it where its type soft-deletes. A changed, missing or already deleted row throws
+    ///     <see cref="JasperFx.ConcurrencyException" /> at <c>SaveChangesAsync</c> and rolls back the whole unit of
+    ///     work. The document type must use Guid optimistic concurrency, or this throws
+    ///     <see cref="InvalidOperationException" />. <c>Delete()</c> is unchanged.
+    /// </summary>
+    /// <remarks>
+    ///     A default interface member, so an implementation outside Fisher still compiles; Fisher's sessions
+    ///     implement it.
+    /// </remarks>
+    void DeleteExpectedVersion<T>(int id, Guid version) where T : notnull
+        => throw new NotSupportedException($"{GetType().FullName} does not delete by an expected version.");
+
+    /// <summary>
+    ///     fisher#806: delete the document of type <typeparamref name="T" /> with this <paramref name="id" /> only while it is still at Guid version <paramref name="version" />, soft
+    ///     deleting it where its type soft-deletes. A changed, missing or already deleted row throws
+    ///     <see cref="JasperFx.ConcurrencyException" /> at <c>SaveChangesAsync</c> and rolls back the whole unit of
+    ///     work. The document type must use Guid optimistic concurrency, or this throws
+    ///     <see cref="InvalidOperationException" />. <c>Delete()</c> is unchanged.
+    /// </summary>
+    /// <remarks>
+    ///     A default interface member, so an implementation outside Fisher still compiles; Fisher's sessions
+    ///     implement it.
+    /// </remarks>
+    void DeleteExpectedVersion<T>(long id, Guid version) where T : notnull
+        => throw new NotSupportedException($"{GetType().FullName} does not delete by an expected version.");
+
+    /// <summary>
+    ///     fisher#806: delete the document <paramref name="entity" /> names only while its numeric revision still <b>equals</b>
+    ///     <paramref name="revision" />, soft deleting it where its type soft-deletes. A changed, missing or
+    ///     already deleted row throws <see cref="JasperFx.ConcurrencyException" /> at <c>SaveChangesAsync</c> and
+    ///     rolls back the whole unit of work. The document type must use numeric revisions, or this throws
+    ///     <see cref="InvalidOperationException" />.
+    /// </summary>
+    /// <remarks>
+    ///     A default interface member, so an implementation outside Fisher still compiles; Fisher's sessions
+    ///     implement it.
+    /// </remarks>
+    void DeleteExpectedRevision<T>(T entity, long revision) where T : notnull
+        => throw new NotSupportedException($"{GetType().FullName} does not delete by an expected revision.");
+
+    /// <summary>
+    ///     fisher#806: delete the document of type <typeparamref name="T" /> with this <paramref name="id" /> only while its numeric revision still <b>equals</b>
+    ///     <paramref name="revision" />, soft deleting it where its type soft-deletes. A changed, missing or
+    ///     already deleted row throws <see cref="JasperFx.ConcurrencyException" /> at <c>SaveChangesAsync</c> and
+    ///     rolls back the whole unit of work. The document type must use numeric revisions, or this throws
+    ///     <see cref="InvalidOperationException" />.
+    /// </summary>
+    /// <remarks>
+    ///     A default interface member, so an implementation outside Fisher still compiles; Fisher's sessions
+    ///     implement it.
+    /// </remarks>
+    void DeleteExpectedRevision<T>(object id, long revision) where T : notnull
+        => throw new NotSupportedException($"{GetType().FullName} does not delete by an expected revision.");
+
+    /// <summary>
+    ///     fisher#806: delete the document of type <typeparamref name="T" /> with this <paramref name="id" /> only while its numeric revision still <b>equals</b>
+    ///     <paramref name="revision" />, soft deleting it where its type soft-deletes. A changed, missing or
+    ///     already deleted row throws <see cref="JasperFx.ConcurrencyException" /> at <c>SaveChangesAsync</c> and
+    ///     rolls back the whole unit of work. The document type must use numeric revisions, or this throws
+    ///     <see cref="InvalidOperationException" />.
+    /// </summary>
+    /// <remarks>
+    ///     A default interface member, so an implementation outside Fisher still compiles; Fisher's sessions
+    ///     implement it.
+    /// </remarks>
+    void DeleteExpectedRevision<T>(Guid id, long revision) where T : notnull
+        => throw new NotSupportedException($"{GetType().FullName} does not delete by an expected revision.");
+
+    /// <summary>
+    ///     fisher#806: delete the document of type <typeparamref name="T" /> with this <paramref name="id" /> only while its numeric revision still <b>equals</b>
+    ///     <paramref name="revision" />, soft deleting it where its type soft-deletes. A changed, missing or
+    ///     already deleted row throws <see cref="JasperFx.ConcurrencyException" /> at <c>SaveChangesAsync</c> and
+    ///     rolls back the whole unit of work. The document type must use numeric revisions, or this throws
+    ///     <see cref="InvalidOperationException" />.
+    /// </summary>
+    /// <remarks>
+    ///     A default interface member, so an implementation outside Fisher still compiles; Fisher's sessions
+    ///     implement it.
+    /// </remarks>
+    void DeleteExpectedRevision<T>(string id, long revision) where T : notnull
+        => throw new NotSupportedException($"{GetType().FullName} does not delete by an expected revision.");
+
+    /// <summary>
+    ///     fisher#806: delete the document of type <typeparamref name="T" /> with this <paramref name="id" /> only while its numeric revision still <b>equals</b>
+    ///     <paramref name="revision" />, soft deleting it where its type soft-deletes. A changed, missing or
+    ///     already deleted row throws <see cref="JasperFx.ConcurrencyException" /> at <c>SaveChangesAsync</c> and
+    ///     rolls back the whole unit of work. The document type must use numeric revisions, or this throws
+    ///     <see cref="InvalidOperationException" />.
+    /// </summary>
+    /// <remarks>
+    ///     A default interface member, so an implementation outside Fisher still compiles; Fisher's sessions
+    ///     implement it.
+    /// </remarks>
+    void DeleteExpectedRevision<T>(int id, long revision) where T : notnull
+        => throw new NotSupportedException($"{GetType().FullName} does not delete by an expected revision.");
+
+    /// <summary>
+    ///     fisher#806: delete the document of type <typeparamref name="T" /> with this <paramref name="id" /> only while its numeric revision still <b>equals</b>
+    ///     <paramref name="revision" />, soft deleting it where its type soft-deletes. A changed, missing or
+    ///     already deleted row throws <see cref="JasperFx.ConcurrencyException" /> at <c>SaveChangesAsync</c> and
+    ///     rolls back the whole unit of work. The document type must use numeric revisions, or this throws
+    ///     <see cref="InvalidOperationException" />.
+    /// </summary>
+    /// <remarks>
+    ///     A default interface member, so an implementation outside Fisher still compiles; Fisher's sessions
+    ///     implement it.
+    /// </remarks>
+    void DeleteExpectedRevision<T>(long id, long revision) where T : notnull
+        => throw new NotSupportedException($"{GetType().FullName} does not delete by an expected revision.");
+
+    /// <summary>
     ///     Change part of a stored document without loading it.
     /// </summary>
     /// <remarks>

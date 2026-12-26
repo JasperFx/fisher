@@ -39,6 +39,17 @@ holds `0.3`.
 
 A second `OrderBy` re-sorts, as LINQ's does: `OrderBy(x => x.A).OrderBy(x => x.B)` orders by `B`, then `A`.
 
+<Badge type="tip" text="New in 2.5" /> `x.Number.Equals(3)` is translated as `x.Number == 3`, for any member
+whose `Equals` takes a value of its own type (numbers, `bool`, `Guid`, `DateTime` and the like). A condition
+that names no document member is decided before the query runs, as Marten and Polecat decide it, so a guard over a
+captured nullable or a static collection works:
+
+```cs
+int? number = filter.Number;
+.Where(x => !number.HasValue || x.Number == number.Value)
+.Where(x => Known.Numbers.Contains(3) || x.Number > 5)
+```
+
 ## CompareTo()
 
 `CompareTo()` compared with 0 is a plain comparison, as in Marten 10. It is how you write a range over a type
@@ -222,6 +233,21 @@ there" is an honest yes.
 unwraps the span back to the array first, since a `ReadOnlySpan<T>` is a ref struct that cannot be
 returned as `object`.
 :::
+
+### Dictionaries <Badge type="tip" text="New in 2.5" />
+
+A dictionary member is stored as a JSON object, not an array, so it is not a collection here. Whether it is
+declared as `Dictionary<,>`, `IDictionary<,>` or `IReadOnlyDictionary<,>`, a comparison of its `Count` is
+translated, counting the object's entries:
+
+```cs
+.Where(x => x.Tags.Count > 0)
+```
+
+Its `Keys`, its `Values`, the indexer, `ContainsKey` and `Any` over its entries are refused with a
+`BadLinqExpressionException`. `Keys` and `Values` used to be read as JSON keys named `keys` and `values` and
+matched no row, a concrete `Dictionary<,>`'s `Count` did the same, and `Any` over a member declared as an
+interface failed in SQLite.
 
 ## SelectMany over a collection
 
@@ -494,6 +520,13 @@ stats.TotalResults;   // how many matched, ignoring Take/Skip
 
 The total is a second statement rather than `count(*) over ()`, because a window function returns no
 row at all when the page is past the end — which is when a caller most needs the real total.
+
+<Badge type="tip" text="New in 2.5" /> Operators written after the paging apply to the page
+([operators after Take and Skip](/documents/querying/linq/paging#operators-after-paging)), so `TotalResults` is the
+number of rows the **last** `Take`/`Skip` paged through, as in Marten. For
+`Where(x => x.Open).OrderBy(x => x.Placed).Take(20).Where(x => x.Urgent)` it is how many orders are open, not how
+many are open and urgent. Add another `Take` after the second `Where` and the total is how many of the first page's
+twenty rows are urgent.
 
 Honoured by the terminals that return rows. A **scalar** terminal — `CountAsync`, `AnyAsync`, the
 aggregates — refuses it by name, because it already *is* the number and a `TotalResults` left at zero

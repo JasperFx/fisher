@@ -2085,10 +2085,15 @@ public partial class FisherQueryProvider : IQueryProvider
         holder.Limit = null;
         holder.Offset = null;
 
+        // marten#6405: the operators written after the last Take()/Skip() apply to the page (fisher#589), so the
+        // total is the set that paging cut the page from -- the paged statement itself, unpaged -- and not those
+        // operators re-run over the whole table. With no paging anywhere, the whole statement is counted.
+        var counted = (limit ?? offset) is null ? statement : holder;
+
         try
         {
             var total = await ExecuteScalarAsync(
-                new Statement { Subquery = statement, SelectColumns = "count(*)" }, token)
+                new Statement { Subquery = counted, SelectColumns = "count(*)" }, token)
                 .ConfigureAwait(false);
 
             statistics.TotalResults = Convert.ToInt64(total);

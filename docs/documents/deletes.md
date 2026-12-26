@@ -9,6 +9,14 @@ session.Delete<User>(id);        // Guid, string, int or long
 await session.SaveChangesAsync();
 ```
 
+An identity-map or dirty-tracked session forgets a document it deletes, by document or by id, so a later
+`LoadAsync` in the same session does not hand the deleted instance back.
+
+<Badge type="tip" text="New in 2.5" /> For a [strong-typed identity](/documents/identity#strong-typed-identities),
+`Delete<T>(id)` and `HardDelete<T>(id)` also take the wrapped value: `session.Delete<Order>(orderId.Value)` deletes
+the `Order` whose `OrderId` wraps that Guid. An `int` is accepted for a `long` id, as `LoadAsync<T>(object)` accepts
+it. An id of any other type is refused with an `InvalidOperationException` naming the document's id type.
+
 ## Deleting by criteria
 
 ```cs
