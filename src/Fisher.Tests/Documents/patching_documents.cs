@@ -771,6 +771,62 @@ public class patching_documents : IAsyncLifetime
         (await Reload(_frodo)).Catches.ShouldBe(3);
     }
 
+    // ---- Marten parity (the 2026-12-25 sweep) ----
+
+    private async Task SetRawJsonNull(Guid id, string member)
+    {
+        await using var connection = new Microsoft.Data.Sqlite.SqliteConnection(_database.ConnectionString);
+        await connection.OpenAsync(Token);
+        await using var command = connection.CreateCommand();
+        command.CommandText = $"update fi_doc_angler set data = json_set(data, '$.{member}', json('null')) where id = $id";
+        command.Parameters.AddWithValue("$id", id.ToString());
+        (await command.ExecuteNonQueryAsync(Token)).ShouldBe(1);
+    }
+
+    private async Task<string?> RawJsonType(Guid id, string path)
+    {
+        await using var connection = new Microsoft.Data.Sqlite.SqliteConnection(_database.ConnectionString);
+        await connection.OpenAsync(Token);
+        await using var command = connection.CreateCommand();
+        command.CommandText = $"select json_type(data, '{path}') from fi_doc_angler where id = $id";
+        command.Parameters.AddWithValue("$id", id.ToString());
+        var value = await command.ExecuteScalarAsync(Token);
+        return value is DBNull or null ? null : (string)value;
+    }
+
+    /// <summary>
+    ///     marten#6384 parity: adding to a list the stored document holds as a JSON <c>null</c> (a serializer that
+    ///     writes nulls) starts the list, every way of adding. Polecat left it null for the append forms.
+    /// </summary>
+    [Theory]
+    [InlineData("append")]
+    [InlineData("append-if-not-exists")]
+    [InlineData("insert")]
+    [InlineData("insert-at-zero")]
+    [InlineData("insert-if-not-exists")]
+    public async Task adding_to_a_list_stored_as_json_null_starts_the_list(string how)
+    {
+        await SetRawJsonNull(_frodo, "flies");
+        (await RawJsonType(_frodo, "$.flies")).ShouldBe("null");
+
+        await using (var session = _store.LightweightSession())
+        {
+            var patch = session.Patch<Angler>(_frodo);
+            _ = how switch
+            {
+                "append" => patch.Append(x => x.Flies, "wulff"),
+                "append-if-not-exists" => patch.AppendIfNotExists(x => x.Flies, "wulff"),
+                "insert" => patch.Insert(x => x.Flies, "wulff"),
+                "insert-at-zero" => patch.Insert(x => x.Flies, "wulff", 0),
+                "insert-if-not-exists" => patch.InsertIfNotExists(x => x.Flies, "wulff"),
+                _ => throw new ArgumentOutOfRangeException(nameof(how))
+            };
+            await session.SaveChangesAsync(Token);
+        }
+
+        (await Reload(_frodo)).Flies.ShouldBe(["wulff"]);
+    }
+
     public class Water
     {
         public string Name { get; set; } = "";

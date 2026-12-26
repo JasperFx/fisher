@@ -142,7 +142,7 @@ internal sealed class PatchExpression<T> : IPatchExpression<T> where T : notnull
             var parameter = bind(Json(element));
 
             return $"case when {ContainsValueSql(inner, path, parameter)} then {inner} "
-                   + $"else json_insert({inner}, '{path}[#]', json({parameter})) end";
+                   + $"else {AppendSql(inner, path, parameter)} end";
         });
 
         return this;
@@ -169,7 +169,7 @@ internal sealed class PatchExpression<T> : IPatchExpression<T> where T : notnull
 
         _operation.Add((inner, bind) =>
             $"case when {MatchesSql(inner, path, alias, bind(filter))} then {inner} "
-            + $"else json_insert({inner}, '{path}[#]', json({bind(Json(element))})) end");
+            + $"else {AppendSql(inner, path, bind(Json(element)))} end");
 
         return this;
     }
@@ -245,7 +245,7 @@ internal sealed class PatchExpression<T> : IPatchExpression<T> where T : notnull
         {
             var parameter = bind(Json(element));
             var insert = index is null
-                ? $"json_insert({inner}, '{path}[#]', json({parameter}))"
+                ? AppendSql(inner, path, parameter)
                 : InsertAtSql(inner, path, index.Value, parameter);
 
             return $"case when {MatchesSql(inner, path, alias, bind(filter))} then {inner} else {insert} end";
@@ -343,11 +343,24 @@ internal sealed class PatchExpression<T> : IPatchExpression<T> where T : notnull
 
     private IPatchExpression<T> AppendPath(string path, object? element)
     {
-        // '[#]' is SQLite's append index, and json_insert creates the array when the member is absent.
-        _operation.Add((inner, bind) => $"json_insert({inner}, '{path}[#]', json({bind(Json(element))}))");
+        _operation.Add((inner, bind) => AppendSql(inner, path, bind(Json(element))));
 
         return this;
     }
+
+    /// <summary>
+    ///     Append one element to the array at <paramref name="path" />. <c>'[#]'</c> is SQLite's append index, and
+    ///     <c>json_insert</c> creates the array when the member is absent.
+    /// </summary>
+    /// <remarks>
+    ///     A member stored as a JSON <c>null</c> (a serializer that writes nulls) is made an empty array first
+    ///     (marten#6384 parity). <c>json_insert</c> with <c>'[#]'</c> into a null is a silent no-op, so every append
+    ///     form saved without error and left the list null; the at-an-index forms rebuild the array and were not
+    ///     affected.
+    /// </remarks>
+    private static string AppendSql(string inner, string path, string parameter)
+        => $"json_insert(case when json_type({inner}, '{path}') = 'null' then json_set({inner}, '{path}', json_array()) "
+           + $"else {inner} end, '{path}[#]', json({parameter}))";
 
     /// <summary>
     ///     Ordinals are doubled so the new element can sit strictly between two of them: an existing
