@@ -277,6 +277,11 @@ public class marten_parity_operators : IAsyncLifetime
     ///     Where the operator sits in the chain does not matter — it is a marker on the expression
     ///     tree, not a wrapper that has to be outermost.
     /// </summary>
+    /// <remarks>
+    ///     The <c>Where</c> here is written after the <c>Take</c>, so it filters the page (fisher#589), and since
+    ///     marten#6405 the total is what that <c>Take</c> paged through: all seven rows. It was 4, the Pike count over
+    ///     the whole table, which is not a set the page was cut from.
+    /// </remarks>
     [Fact]
     public async Task stats_reads_the_predicates_wherever_it_sits_in_the_chain()
     {
@@ -285,7 +290,12 @@ public class marten_parity_operators : IAsyncLifetime
         await session.Query<Catch>().OrderBy(x => x.Weight).Take(2)
             .Stats(out var trailing).Where(x => x.Species == "Pike").ToListAsync(Token);
 
-        trailing.TotalResults.ShouldBe(4);
+        trailing.TotalResults.ShouldBe(7);
+
+        await session.Query<Catch>().Where(x => x.Species == "Pike").OrderBy(x => x.Weight).Take(2)
+            .Stats(out var beforeThePage).ToListAsync(Token);
+
+        beforeThePage.TotalResults.ShouldBe(4);
     }
 
     [Fact]

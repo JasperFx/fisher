@@ -495,6 +495,13 @@ stats.TotalResults;   // how many matched, ignoring Take/Skip
 The total is a second statement rather than `count(*) over ()`, because a window function returns no
 row at all when the page is past the end — which is when a caller most needs the real total.
 
+<Badge type="tip" text="New in 2.5" /> Operators written after the paging apply to the page
+([operators after Take and Skip](/documents/querying/linq/paging#operators-after-paging)), so `TotalResults` is the
+number of rows the **last** `Take`/`Skip` paged through, as in Marten. For
+`Where(x => x.Open).OrderBy(x => x.Placed).Take(20).Where(x => x.Urgent)` it is how many orders are open, not how
+many are open and urgent. Add another `Take` after the second `Where` and the total is how many of the first page's
+twenty rows are urgent.
+
 Honoured by the terminals that return rows. A **scalar** terminal — `CountAsync`, `AnyAsync`, the
 aggregates — refuses it by name, because it already *is* the number and a `TotalResults` left at zero
 would be a wrong answer the caller cannot see.
