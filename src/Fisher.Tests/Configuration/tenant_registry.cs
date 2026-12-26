@@ -258,6 +258,47 @@ public class tenant_registry : IAsyncLifetime
         await session.SaveChangesAsync(Token);
     }
 
+    /// <summary>
+    ///     marten#6343 parity: Marten built each master-table tenant database on a data source shared through a
+    ///     per-connection-string cache and owned by the database, so recording a cached tenant again disposed the data
+    ///     source its replacement was built on, and every later query threw <see cref="ObjectDisposedException" />.
+    ///     Fisher's tenant databases each open their own <c>SqliteDataSource</c>; this pins that a tenant keeps reading
+    ///     and writing after the same record is added again, and after a suspend / resume eviction.
+    /// </summary>
+    [Fact]
+    public async Task a_tenant_recorded_again_stays_usable()
+    {
+        await using var store = StoreFor(out var source);
+        await source.AddTenantAsync("acme", ConnectionStringFor("acme"), Token);
+
+        var first = Guid.NewGuid();
+        await using (var session = store.LightweightSession("acme"))
+        {
+            session.Store(new Sighting { Id = first, Species = "Manta" });
+            await session.SaveChangesAsync(Token);
+        }
+
+        // The same record again: nothing about the tenant changes
+        await source.AddTenantAsync("acme", ConnectionStringFor("acme"), Token);
+
+        var second = Guid.NewGuid();
+        await using (var session = store.LightweightSession("acme"))
+        {
+            (await session.LoadAsync<Sighting>(first, Token)).ShouldNotBeNull();
+            session.Store(new Sighting { Id = second, Species = "Wahoo" });
+            await session.SaveChangesAsync(Token);
+        }
+
+        await source.SuspendTenantAsync("acme", Token);
+        await source.ResumeTenantAsync("acme", Token);
+
+        await using var again = store.LightweightSession("acme");
+        (await again.LoadAsync<Sighting>(first, Token)).ShouldNotBeNull();
+        (await again.LoadAsync<Sighting>(second, Token)).ShouldNotBeNull();
+        again.Store(new Sighting { Id = Guid.NewGuid(), Species = "Marlin" });
+        await again.SaveChangesAsync(Token);
+    }
+
     /// <remarks>
     ///     <b>Suspension, never deletion.</b> The tenant stops resolving and its file is untouched —
     ///     which is the whole of Fisher's deprovisioning stance, and the reason the last assertion is
