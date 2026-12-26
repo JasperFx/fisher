@@ -428,19 +428,22 @@
         <!-- JasperFx 3.38.1 (from 3.36.2, spanning 3.37.0 and 3.38.0), for the joint release with Marten 10.7.0 and
              Polecat 6.5.0. 3.38.1 carries jasperfx#1506: a composite rebuild under per-tenant partitioning recorded
              each tenant's progress at the highest seq_id of all tenants. -->
-        <PackageVersion Include="JasperFx" Version="3.38.1" />
-        <PackageVersion Include="JasperFx.Events" Version="3.38.1" />
+        <!-- JasperFx 3.38.2 (from 3.38.1), the issue sweep of 2026-12-25: jasperfx#1517 (the async daemon lost
+             running agents) and jasperfx#1519 (a refused Append left its events pending). Every JasperFx.* package
+             moves together. -->
+        <PackageVersion Include="JasperFx" Version="3.38.2" />
+        <PackageVersion Include="JasperFx.Events" Version="3.38.2" />
         <!-- The shared cross-store event sourcing compliance suites. Source-only package: the
              suites compile inside Fisher.Tests so JasperFx's aggregate source generator binds
              Fisher's own session types. See src/Fisher.Tests/Compliance. -->
-        <PackageVersion Include="JasperFx.Events.ComplianceTests" Version="3.38.1" />
+        <PackageVersion Include="JasperFx.Events.ComplianceTests" Version="3.38.2" />
         <!-- jasperfx#1475 (fisher#790): the shared suites for the .NET integrations (ASP.NET Core streaming results,
              EF Core projections, the vector projection). Source-only like the package above. -->
-        <PackageVersion Include="JasperFx.Events.ComplianceTests.DotNet" Version="3.38.1" />
-        <PackageVersion Include="JasperFx.Events.SourceGenerator" Version="3.38.1" />
+        <PackageVersion Include="JasperFx.Events.ComplianceTests.DotNet" Version="3.38.2" />
+        <PackageVersion Include="JasperFx.Events.SourceGenerator" Version="3.38.2" />
         <!-- Fisher.Tests only: the Microsoft.Extensions.AI adapter to IEmbeddingProvider, so the
              vector projection page's provider-wiring sample compiles. Fisher itself never takes it. -->
-        <PackageVersion Include="JasperFx.Events.MicrosoftExtensionsAI" Version="3.38.1" />
+        <PackageVersion Include="JasperFx.Events.MicrosoftExtensionsAI" Version="3.38.2" />
 
         <!-- Weasel 9.46.0 (from 9.42.0, spanning 9.43.0, 9.44.0, 9.45.0 and 9.45.1). JasperFx floor
              2.90.2, which Fisher already pins. Reaching Fisher:
@@ -657,9 +660,14 @@
              Weasel.Core is pinned with the rest so the lockstep matrix stays coherent rather than resolving
              transitively. -->
         <!-- Weasel 10.4.1 (from 10.4.0), Fisher 2.4 batch: the matched set for JasperFx 3.36.2. -->
-        <PackageVersion Include="Weasel.Core" Version="10.4.1" />
-        <PackageVersion Include="Weasel.Sqlite" Version="10.4.1" />
-        <PackageVersion Include="Weasel.Storage" Version="10.4.1" />
+        <!-- Weasel 10.5.2 (from 10.4.1, spanning 10.5.0 and 10.5.1), the issue sweep of 2026-12-25: weasel#962's
+             version-checked delete (SqliteVersionCheckedDeleteDialect), which DeleteExpectedVersion /
+             DeleteExpectedRevision are built on (fisher#806), and 10.5.2's index comparison and rollback DDL fixes
+             (weasel#966, #967, #968). Floors unchanged: JasperFx / JasperFx.Events 3.33.0 and Microsoft.Data.Sqlite
+             10.0.15 / 11.0.0, read from the published nuspecs. -->
+        <PackageVersion Include="Weasel.Core" Version="10.5.2" />
+        <PackageVersion Include="Weasel.Sqlite" Version="10.5.2" />
+        <PackageVersion Include="Weasel.Storage" Version="10.5.2" />
 
         <PackageVersion Include="Microsoft.Data.Sqlite" Version="10.0.15" />
         <!-- Override the transitive SQLitePCLRaw 2.1.11 (vulnerable native lib,
