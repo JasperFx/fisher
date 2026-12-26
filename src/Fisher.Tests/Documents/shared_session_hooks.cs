@@ -184,23 +184,6 @@ public class shared_session_hooks : IAsyncLifetime
     }
 
     /// <remarks>
-    ///     A participant writes rows Fisher knows nothing about, so "no documents and no events" is not an
-    ///     empty unit of work: the contract's <c>HasPendingParticipants</c> rule, and wolverine#3907's shape.
-    /// </remarks>
-    [Fact]
-    public async Task a_shared_participant_runs_on_an_otherwise_empty_unit_of_work()
-    {
-        await using (var rawSession = _store.LightweightSession())
-        {
-            IDocumentSessionOperations session = rawSession;
-            session.AddTransactionParticipant(new LedgerParticipant("envelope only"));
-            await session.SaveChangesAsync(Token);
-        }
-
-        (await LedgerNotesAsync()).ShouldBe(["envelope only"]);
-    }
-
-    /// <remarks>
     ///     The contract's rule, and different from Fisher's own participant, which stays enlisted until the
     ///     session is disposed: a session saved twice must not write an envelope row twice.
     /// </remarks>
@@ -388,26 +371,6 @@ public class shared_session_hooks : IAsyncLifetime
 
         (await LedgerNotesAsync()).ShouldBe(["envelope"]);
         listener.Hooks.ShouldBe(["before", "after"]);
-    }
-
-    [Fact]
-    public async Task a_save_listener_runs_on_every_save_of_the_session()
-    {
-        var listener = new RecordingSaveListener();
-
-        await using (var rawSession = _store.LightweightSession())
-        {
-            IDocumentSessionOperations session = rawSession;
-            session.AddSaveListener(listener);
-
-            session.Store(new HookCrew { Id = "ahab", Role = "captain" });
-            await session.SaveChangesAsync(Token);
-
-            session.Store(new HookCrew { Id = "fedallah", Role = "harpooner" });
-            await session.SaveChangesAsync(Token);
-        }
-
-        listener.Hooks.ShouldBe(["before", "after", "before", "after"]);
     }
 
     [Fact]

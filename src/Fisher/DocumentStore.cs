@@ -63,8 +63,9 @@ public partial class DocumentStore : IDocumentStore
 
         // A flat table's physical name folds in the store's logical schema, and this is the first
         // moment that schema is final — the projection and DatabaseSchemaName are usually set in the
-        // same configuration lambda, in whichever order the caller wrote them.
-        foreach (var flatTable in options.Projections.All.OfType<Projections.Flattened.FlatTableProjection>())
+        // same configuration lambda, in whichever order the caller wrote them. A composite's members too
+        // (fisher#811).
+        foreach (var flatTable in options.Projections.AllFlatTableProjections())
         {
             flatTable.ResolveTableName(options.DatabaseSchemaName);
         }

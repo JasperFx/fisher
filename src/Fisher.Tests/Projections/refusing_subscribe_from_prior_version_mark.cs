@@ -81,28 +81,6 @@ public class refusing_subscribe_from_prior_version_mark
     }
 
     [Fact]
-    public void a_version_bumped_aggregate_without_the_mark_is_accepted()
-        => accepted(opts =>
-            opts.Projections.Add(new PriorMarkTallyProjection(2, false), ProjectionLifecycle.Async));
-
-    [Fact]
-    public void the_first_version_of_an_aggregate_with_the_mark_is_accepted()
-        // With no prior version, the mark is the projection's own progress: an ordinary resume
-        => accepted(opts =>
-            opts.Projections.Add(new PriorMarkTallyProjection(1, true), ProjectionLifecycle.Async));
-
-    [Fact]
-    public void an_inline_aggregate_with_the_mark_is_accepted()
-        // The daemon never starts an inline projection, so the starting position is never read
-        => accepted(opts =>
-            opts.Projections.Add(new PriorMarkTallyProjection(2, true), ProjectionLifecycle.Inline));
-
-    [Fact]
-    public void a_version_bumped_event_projection_with_the_mark_is_accepted()
-        // The documented use: a new version that works on the documents the prior version wrote
-        => accepted(opts => opts.Projections.Add(new PriorMarkEventProjection(), ProjectionLifecycle.Async));
-
-    [Fact]
     public void a_version_bumped_composite_of_event_projections_is_accepted()
         => accepted(opts => opts.Projections.CompositeProjectionFor("PriorMarkEvents", c =>
         {

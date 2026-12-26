@@ -614,10 +614,16 @@ public partial class DocumentStore : IEventStore<IDocumentSession, IQuerySession
     ///     The unquoted tables a projection publishes into.
     /// </summary>
     /// <remarks>
-    ///     Normally that means one document table per published type the schema has mapped. A
-    ///     flat-table projection publishes no types at all — its rows are not documents — so it names
-    ///     its table directly through <c>IPublishesTables</c>; without that a rebuild would replay onto
-    ///     the rows the previous run left behind.
+    ///     <para>
+    ///         Normally that means one document table per published type the schema has mapped. A
+    ///         flat-table projection publishes no types at all — its rows are not documents — so it names
+    ///         its table directly through JasperFx's <c>IPublishesTables</c>; without that a rebuild would
+    ///         replay onto the rows the previous run left behind.
+    ///     </para>
+    ///     <para>
+    ///         fisher#811: <see cref="DeclaredTableNamesFor" /> reads that declaration wherever it can be
+    ///         made, not only on the source itself.
+    ///     </para>
     /// </remarks>
     private IReadOnlyList<string> PublishedTableNamesFor(string subscriptionName)
         => Options.Projections.TryFindProjection(subscriptionName, out var source)
@@ -640,12 +646,65 @@ public partial class DocumentStore : IEventStore<IDocumentSession, IQuerySession
             .Where(x => x is not null)
             .Select(x => x!));
 
-        if (source is Projections.Flattened.IPublishesTables publisher)
+        tables.AddRange(DeclaredTableNamesFor(source));
+
+        return tables.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    /// <summary>
+    ///     The tables a projection names outright rather than through a document type (fisher#811).
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         Three places, and the teardown used to read only the first, against a Fisher-internal copy of
+    ///         the interface:
+    ///     </para>
+    ///     <list type="bullet">
+    ///         <item>
+    ///             <description>
+    ///                 The source itself implementing <see cref="JasperFx.Events.Projections.IPublishesTables" />,
+    ///                 which is a <see cref="Projections.Flattened.FlatTableProjection" />.
+    ///             </description>
+    ///         </item>
+    ///         <item>
+    ///             <description>
+    ///                 A <see cref="DeleteTableData" /> clean-up on its options. A wrapper is not the projection it
+    ///                 wraps, so JasperFx's <c>ProjectionWrapper</c> and <c>CompositeProjectionSource</c> record a
+    ///                 bare projection's <c>IPublishesTables</c> there instead; so does
+    ///                 <c>DeleteDataInTableOnTeardown</c>, which Fisher silently ignored until now.
+    ///             </description>
+    ///         </item>
+    ///         <item>
+    ///             <description>
+    ///                 A composite's members, at any depth. A composite's <c>PublishedTypes()</c> fans out to its
+    ///                 members, which is why document tables were already found; table names have no such
+    ///                 fan-out, so a flat table inside a composite was replayed onto.
+    ///             </description>
+    ///         </item>
+    ///     </list>
+    /// </remarks>
+    private static IEnumerable<string> DeclaredTableNamesFor(IProjectionSource<IDocumentSession, IQuerySession> source)
+    {
+        if (source is JasperFx.Events.Projections.IPublishesTables publisher)
         {
-            tables.AddRange(publisher.PublishedTableNames());
+            foreach (var table in publisher.PublishedTableNames())
+            {
+                yield return table;
+            }
         }
 
-        return tables;
+        foreach (var cleanUp in source.Options.CleanUps.OfType<DeleteTableData>())
+        {
+            yield return cleanUp.TableIdentifier;
+        }
+
+        if (source is JasperFx.Events.Projections.Composite.CompositeProjection<IDocumentSession, IQuerySession> composite)
+        {
+            foreach (var table in composite.AllProjections().SelectMany(DeclaredTableNamesFor))
+            {
+                yield return table;
+            }
+        }
     }
 
     private static async Task<HashSet<string>> ReadExistingTableNamesAsync(

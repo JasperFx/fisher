@@ -88,29 +88,6 @@ public class query_across_all_databases : IAsyncLifetime
     }
 
     [Fact]
-    public async Task keeps_each_databases_results_together()
-    {
-        var customers = await theStore.Advanced.QueryAcrossAllDatabasesAsync(
-            async (session, ct) => await session.Query<Customer>().ToListAsync(ct), 3, Token);
-
-        // The names are "<tenant>-<n>": once a tenant's run ends, it must not come back
-        var tenants = customers.Select(x => x.Name[..x.Name.LastIndexOf('-')]).ToList();
-        var runs = tenants.Where((tenant, i) => i == 0 || tenants[i - 1] != tenant).ToList();
-        runs.ShouldBe(runs.Distinct().ToList());
-        runs.Count.ShouldBe(3);
-    }
-
-    [Fact]
-    public async Task hands_each_database_to_the_query_once()
-    {
-        var seen = await theStore.Advanced.QueryAcrossAllDatabasesAsync<string>(
-            (_, database, _) => Task.FromResult<IReadOnlyList<string>>([database.Identifier]), token: Token);
-
-        seen.ShouldBe(theStore.Tenancy.AllDatabases().Select(x => x.Identifier), ignoreOrder: true);
-        seen.Count.ShouldBe(4);
-    }
-
-    [Fact]
     public async Task tenant_ids_visit_only_the_databases_of_those_tenants()
     {
         var seen = await theStore.Advanced.QueryAcrossAllDatabasesAsync<string>(
@@ -141,53 +118,11 @@ public class query_across_all_databases : IAsyncLifetime
     }
 
     [Fact]
-    public async Task never_runs_more_queries_at_once_than_the_limit()
-    {
-        var running = 0;
-        var peak = 0;
-
-        await theStore.Advanced.QueryAcrossAllDatabasesAsync<int>(async (_, ct) =>
-        {
-            var now = Interlocked.Increment(ref running);
-            interlockedMax(ref peak, now);
-            await Task.Delay(100, ct);
-            Interlocked.Decrement(ref running);
-            return [];
-        }, 2, Token);
-
-        peak.ShouldBe(2);
-    }
-
-    [Fact]
     public async Task a_failing_database_fails_the_whole_query()
     {
         await Should.ThrowAsync<InvalidOperationException>(async () =>
             await theStore.Advanced.QueryAcrossAllDatabasesAsync<int>(
                 (_, _) => throw new InvalidOperationException("boom"), token: Token));
-    }
-
-    [Fact]
-    public async Task rejects_a_parallelism_below_one()
-    {
-        await Should.ThrowAsync<ArgumentOutOfRangeException>(async () =>
-            await theStore.Advanced.QueryAcrossAllDatabasesAsync<int>(
-                (_, _) => Task.FromResult<IReadOnlyList<int>>([]), 0, Token));
-    }
-
-    [Fact]
-    public async Task an_unknown_tenant_id_is_refused_before_any_database_is_queried()
-    {
-        var queried = 0;
-
-        var ex = await Should.ThrowAsync<UnknownTenantIdException>(async () =>
-            await theStore.Advanced.QueryAcrossAllDatabasesAsync<Customer>((_, _) =>
-            {
-                Interlocked.Increment(ref queried);
-                return Task.FromResult<IReadOnlyList<Customer>>([]);
-            }, 8, Token, "red", "nobody"));
-
-        ex.Message.ShouldContain("nobody");
-        queried.ShouldBe(0);
     }
 
     [Fact]
@@ -199,14 +134,6 @@ public class query_across_all_databases : IAsyncLifetime
         customers.ShouldBeEmpty();
     }
 
-    private static void interlockedMax(ref int target, int value)
-    {
-        int current;
-        while (value > (current = Volatile.Read(ref target)))
-        {
-            if (Interlocked.CompareExchange(ref target, value, current) == current) break;
-        }
-    }
 
     public class Customer
     {

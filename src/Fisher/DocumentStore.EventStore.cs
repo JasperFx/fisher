@@ -708,7 +708,7 @@ public partial class DocumentStore : IEventStore
 
         // fisher#120 — the line whose absence was the issue. Everything it fills is already built:
         // ProjectionGraph.Describe walks the registered projections and subscriptions, and Fisher's
-        // two source types of its own (CompositeIProjectionSource, FlatTableProjection) implement
+        // source type of its own (FlatTableProjection) and JasperFx's composite wrapper implement
         // Describe. Nothing here is Fisher-specific, which is exactly why it was easy to leave out.
         Options.Projections.Describe(usage, this);
 

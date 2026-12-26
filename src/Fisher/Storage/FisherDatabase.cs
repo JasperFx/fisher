@@ -129,8 +129,8 @@ public partial class FisherDatabase : SqliteDatabase, Weasel.Storage.IStorageDat
 
         // A flat table has no document mapping to be discovered through — the projection itself owns
         // the table definition, which is complete by the time it was registered.
-        schemas.AddRange(_options.Projections.All
-            .OfType<Projections.Flattened.FlatTableProjection>()
+        // A composite's members too (fisher#811).
+        schemas.AddRange(_options.Projections.AllFlatTableProjections()
             .Select(x => new Projections.Flattened.FlatTableFeatureSchema(x)));
 
         return schemas.ToArray();

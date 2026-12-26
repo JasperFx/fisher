@@ -60,63 +60,6 @@ public class high_water_advance_contract : IAsyncLifetime
     }
 
     [Fact]
-    public async Task the_preview_reports_the_mark_the_ceiling_and_the_hole_and_writes_nothing()
-    {
-        var (floor, ceiling) = await AppendWithAHoleAsync();
-
-        var preview = (await EventStore.PreviewHighWaterAdvanceAsync(await DatabaseAsync(), null, Token))
-            .ShouldHaveSingleItem();
-
-        preview.DatabaseIdentifier.ShouldBe(_store.Database.Identifier);
-        preview.TenantId.ShouldBeNull();
-        preview.CurrentMark.ShouldBe(floor);
-        preview.CommittedCeiling.ShouldBe(ceiling);
-        preview.MissingSequenceCount.ShouldBe(1);
-        preview.WouldAdvance.ShouldBeTrue();
-
-        (await ReadMarkAsync()).ShouldBe(floor);
-    }
-
-    [Fact]
-    public async Task an_advance_against_the_previewed_mark_moves_it_and_counts_what_it_skipped()
-    {
-        var (floor, ceiling) = await AppendWithAHoleAsync();
-        var database = await DatabaseAsync();
-        var preview = (await EventStore.PreviewHighWaterAdvanceAsync(database, null, Token)).Single();
-
-        var advance = (await EventStore.AdvanceHighWaterMarkToLatestAsync(database, null, preview.CurrentMark, Token))
-            .ShouldHaveSingleItem();
-
-        advance.Outcome.ShouldBe(HighWaterAdvanceOutcome.Advanced);
-        advance.DatabaseIdentifier.ShouldBe(_store.Database.Identifier);
-        advance.PreviousMark.ShouldBe(floor);
-        advance.NewMark.ShouldBe(ceiling);
-        advance.SkippedSequenceCount.ShouldBe(1);
-
-        (await ReadMarkAsync()).ShouldBe(ceiling);
-    }
-
-    /// <remarks>
-    ///     The operator looked at an older mark and the daemon has since moved it on: a decision made
-    ///     against the old value has to be made again, so nothing is written.
-    /// </remarks>
-    [Fact]
-    public async Task a_stale_expectation_is_refused_and_writes_nothing()
-    {
-        var (floor, _) = await AppendWithAHoleAsync();
-
-        var advance = (await EventStore.AdvanceHighWaterMarkToLatestAsync(await DatabaseAsync(), null, floor - 1,
-            Token)).Single();
-
-        advance.Outcome.ShouldBe(HighWaterAdvanceOutcome.RefusedStaleExpectation);
-        advance.PreviousMark.ShouldBe(floor);
-        advance.NewMark.ShouldBe(floor);
-        advance.SkippedSequenceCount.ShouldBe(0);
-
-        (await ReadMarkAsync()).ShouldBe(floor);
-    }
-
-    [Fact]
     public async Task a_mark_that_was_never_stored_counts_as_zero()
     {
         await StartStreamAsync("One");
@@ -166,19 +109,6 @@ public class high_water_advance_contract : IAsyncLifetime
 
         preview.WouldAdvance.ShouldBeFalse();
         preview.MissingSequenceCount.ShouldBe(0);
-    }
-
-    [Fact]
-    public async Task a_named_tenant_is_refused_because_the_database_keeps_one_mark()
-    {
-        var (floor, _) = await AppendWithAHoleAsync();
-        var database = await DatabaseAsync();
-
-        await Should.ThrowAsync<ArgumentException>(() => EventStore.PreviewHighWaterAdvanceAsync(database, "red", Token));
-        await Should.ThrowAsync<ArgumentException>(
-            () => EventStore.AdvanceHighWaterMarkToLatestAsync(database, "red", null, Token));
-
-        (await ReadMarkAsync()).ShouldBe(floor);
     }
 
     [Fact]

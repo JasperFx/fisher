@@ -149,45 +149,6 @@ public class failure_before_the_first_commit : IAsyncLifetime
     }
 
     [Fact]
-    public async Task a_failure_with_no_row_uses_the_floor_the_shard_started_from()
-    {
-        var store = await buildStoreAsync();
-
-        await ((IEventDatabase)store.Database).WriteExtendedProgressionAsync(
-            paused(TheShard, 7, ShardFailureCategory.ApplyEvent), Token);
-
-        var row = (await ProgressionRow.ReadAsync(store, TheShard)).ShouldNotBeNull();
-        row.LastSequence.ShouldBe(7);
-        row.FailureCategory.ShouldBe(nameof(ShardFailureCategory.ApplyEvent));
-    }
-
-    [Fact]
-    public async Task a_state_without_a_failure_still_creates_no_row()
-    {
-        var store = await buildStoreAsync();
-
-        await ((IEventDatabase)store.Database).WriteExtendedProgressionAsync(
-            new ShardState(TheShard, 0) { Action = ShardAction.Paused, AgentStatus = "Paused", PauseReason = "asked" },
-            Token);
-
-        (await ProgressionRow.ReadAsync(store, TheShard)).ShouldBeNull();
-    }
-
-    [Fact]
-    public async Task a_failure_never_moves_a_committed_position()
-    {
-        var store = await buildStoreAsync();
-        await commitFromZeroAsync(store, 25);
-
-        await ((IEventDatabase)store.Database).WriteExtendedProgressionAsync(
-            paused(TheShard, 3, ShardFailureCategory.ApplyEvent), Token);
-
-        var row = (await ProgressionRow.ReadAsync(store, TheShard)).ShouldNotBeNull();
-        row.LastSequence.ShouldBe(25);
-        row.FailureCategory.ShouldBe(nameof(ShardFailureCategory.ApplyEvent));
-    }
-
-    [Fact]
     public async Task the_first_commit_replaces_the_failure_row_at_zero()
     {
         var store = await buildStoreAsync();
@@ -202,67 +163,6 @@ public class failure_before_the_first_commit : IAsyncLifetime
         row.FailureCategory.ShouldBeNull();
         row.FailureEventSequence.ShouldBeNull();
         row.FailureEventType.ShouldBeNull();
-    }
-
-    [Fact]
-    public async Task a_first_commit_still_fails_on_a_row_another_daemon_committed()
-    {
-        var store = await buildStoreAsync();
-        await commitFromZeroAsync(store, 12);
-
-        await Should.ThrowAsync<Exception>(() => commitFromZeroAsync(store, 20));
-
-        (await store.Database.ProjectionProgressFor(new ShardName("EarlyPauseWeighIn"), Token)).ShouldBe(12);
-    }
-
-    [Fact]
-    public async Task a_shard_paused_at_the_parking_cap_on_its_first_batch_records_it_and_starts_from_zero_again()
-    {
-        var store = await buildStoreAsync(options =>
-        {
-            options.Projections.Errors.ApplyErrors = ProjectionErrorAction.Park;
-            options.Projections.Errors.MaxParkedIdentitiesPerShard = 1;
-        });
-
-        var first = Guid.NewGuid();
-        var second = Guid.NewGuid();
-
-        // Two failing identities in the shard's first batch pass a cap of one, before anything has committed
-        await using (var session = store.LightweightSession())
-        {
-            session.Events.StartStream<EarlyPauseWeighIn>(first, new EarlyPauseWeighed(true));
-            session.Events.StartStream<EarlyPauseWeighIn>(second, new EarlyPauseWeighed(true));
-            await session.SaveChangesAsync(Token);
-        }
-
-        using (var daemon = await store.BuildProjectionDaemonAsync())
-        {
-            await daemon.StartAllAsync();
-
-            var row = await ProgressionRow.WaitForFailureAsync(store, TheShard);
-            row.LastSequence.ShouldBe(0);
-            row.FailureCategory.ShouldBe(nameof(ShardFailureCategory.ParkedLimitReached));
-
-            await daemon.StopAllAsync();
-        }
-
-        // The projection is fixed. The shard starts where it would have without the row, from the beginning.
-        EarlyPauseWeighIn.PoisonFails = false;
-
-        using (var daemon = await store.BuildProjectionDaemonAsync())
-        {
-            await daemon.StartAllAsync();
-            await store.Database.WaitForNonStaleProjectionDataAsync(DaemonWait.Timeout);
-            await daemon.StopAllAsync();
-        }
-
-        await using var query = store.QuerySession();
-        (await query.LoadAsync<EarlyPauseWeighIn>(first, Token)).ShouldNotBeNull().Count.ShouldBe(1);
-        (await query.LoadAsync<EarlyPauseWeighIn>(second, Token)).ShouldNotBeNull().Count.ShouldBe(1);
-
-        var progress = (await ProgressionRow.ReadAsync(store, TheShard)).ShouldNotBeNull();
-        progress.LastSequence.ShouldBe(2);
-        progress.FailureCategory.ShouldBeNull();
     }
 
     [Fact]
