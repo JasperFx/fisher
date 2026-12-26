@@ -28,6 +28,8 @@ public class bulk_inserting : IAsyncLifetime
             o.Schema.For<Angler>();
             o.Schema.For<Numbered>();
             o.Schema.For<Perishable>().SoftDeleted();
+            o.Schema.For<Revised>();
+            o.Schema.For<Craft>().AddSubClass<Skiff>().AddSubClass<Punt>();
         });
         await _store.ApplyAllConfiguredChangesToDatabaseAsync(Token);
     }
@@ -255,6 +257,104 @@ public class bulk_inserting : IAsyncLifetime
         (await check.Query<Perishable>().CountAsync(Token)).ShouldBe(0);
     }
 
+    // ---- Marten parity (the 2026-12-25 sweep) ----
+
+    /// <summary>
+    ///     marten#6439 parity: documents whose Guid id is unassigned each get their own id in every mode Fisher
+    ///     supports, and each loads back by it. Marten assigned them only in InsertsOnly and stored the rest under
+    ///     <see cref="Guid.Empty" />, one row for the lot.
+    /// </summary>
+    [Theory]
+    [InlineData(BulkInsertMode.InsertsOnly)]
+    [InlineData(BulkInsertMode.IgnoreDuplicates)]
+    [InlineData(BulkInsertMode.OverwriteExisting)]
+    public async Task unassigned_ids_are_assigned_in_every_mode(BulkInsertMode mode)
+    {
+        var anglers = Enumerable.Range(1, 5).Select(i => new Angler { Name = $"unassigned-{i}" }).ToList();
+
+        await _store.Advanced.BulkInsertAsync(anglers, mode, token: Token);
+
+        anglers.Select(x => x.Id).ShouldAllBe(x => x != Guid.Empty);
+        anglers.Select(x => x.Id).Distinct().Count().ShouldBe(5);
+
+        await using var session = _store.LightweightSession();
+        (await session.Query<Angler>().CountAsync(Token)).ShouldBe(5);
+        foreach (var angler in anglers)
+        {
+            (await session.LoadAsync<Angler>(angler.Id, Token)).ShouldNotBeNull().Name.ShouldBe(angler.Name);
+        }
+    }
+
+    /// <summary>
+    ///     marten#6440 parity: a bulk overwrite of a stored revisioned document takes the stored revision plus one, as a
+    ///     <c>Store</c> with no revision given does, and a new row starts at 1. Marten wrote revision 1 every time, so
+    ///     a revision went backwards.
+    /// </summary>
+    [Fact]
+    public async Task a_bulk_overwrite_takes_the_stored_revision_plus_one()
+    {
+        var revised = new Revised { Id = Guid.NewGuid(), Name = "one" };
+        for (var i = 0; i < 3; i++)
+        {
+            // A revision of 0 lets the store assign the next one, as the Store remarks say
+            revised.Version = 0;
+            await using var session = _store.LightweightSession();
+            session.Store(revised);
+            await session.SaveChangesAsync(Token);
+        }
+
+        revised.Version.ShouldBe(3);
+
+        // A document still carrying the revision it is stored at is refused by the bulk overwrite as it is by Store,
+        // which is Fisher's numeric-revision contract rather than a silent rewind
+        await Should.ThrowAsync<ConcurrencyException>(() => _store.Advanced.BulkInsertAsync(
+            new List<Revised> { revised }, BulkInsertMode.OverwriteExisting, token: Token));
+
+        var fresh = new Revised { Id = Guid.NewGuid(), Name = "fresh" };
+        revised.Name = "overwritten";
+        revised.Version = 0;
+        await _store.Advanced.BulkInsertAsync(new List<Revised> { revised, fresh }, BulkInsertMode.OverwriteExisting,
+            token: Token);
+
+        await using var query = _store.QuerySession();
+        var loaded = (await query.LoadAsync<Revised>(revised.Id, Token)).ShouldNotBeNull();
+        loaded.Name.ShouldBe("overwritten");
+        loaded.Version.ShouldBe(4);
+        (await query.LoadAsync<Revised>(fresh.Id, Token)).ShouldNotBeNull().Version.ShouldBe(1);
+    }
+
+    /// <summary>
+    ///     marten#6441 parity: a list holding two sub-classes of one hierarchy bulk inserts in every mode Fisher
+    ///     supports, twice over (the second pass meets the stored rows). Marten failed the temporary-table modes with
+    ///     a duplicate temporary table; Fisher has no temporary table.
+    /// </summary>
+    [Theory]
+    [InlineData(BulkInsertMode.InsertsOnly)]
+    [InlineData(BulkInsertMode.IgnoreDuplicates)]
+    [InlineData(BulkInsertMode.OverwriteExisting)]
+    public async Task two_sub_classes_of_one_hierarchy_bulk_insert(BulkInsertMode mode)
+    {
+        var crafts = new List<Craft>
+        {
+            new Skiff { Id = Guid.NewGuid(), Name = "skiff", Oars = 2 },
+            new Punt { Id = Guid.NewGuid(), Name = "punt", PoleLength = 4 }
+        };
+
+        await _store.Advanced.BulkInsertAsync(crafts, mode, token: Token);
+
+        if (mode != BulkInsertMode.InsertsOnly)
+        {
+            crafts[0].Name = "skiff again";
+            await _store.Advanced.BulkInsertAsync(crafts, mode, token: Token);
+        }
+
+        await using var query = _store.QuerySession();
+        (await query.Query<Craft>().CountAsync(Token)).ShouldBe(2);
+        (await query.LoadAsync<Craft>(crafts[0].Id, Token)).ShouldBeOfType<Skiff>().Name
+            .ShouldBe(mode == BulkInsertMode.OverwriteExisting ? "skiff again" : "skiff");
+        (await query.LoadAsync<Craft>(crafts[1].Id, Token)).ShouldBeOfType<Punt>().PoleLength.ShouldBe(4);
+    }
+
     public class Angler
     {
         public Guid Id { get; set; }
@@ -271,5 +371,28 @@ public class bulk_inserting : IAsyncLifetime
     {
         public Guid Id { get; set; }
         public string Name { get; set; } = "";
+    }
+
+    public class Revised : IRevisioned
+    {
+        public Guid Id { get; set; }
+        public string Name { get; set; } = "";
+        public int Version { get; set; }
+    }
+
+    public class Craft
+    {
+        public Guid Id { get; set; }
+        public string Name { get; set; } = "";
+    }
+
+    public class Skiff : Craft
+    {
+        public int Oars { get; set; }
+    }
+
+    public class Punt : Craft
+    {
+        public int PoleLength { get; set; }
     }
 }
