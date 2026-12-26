@@ -196,6 +196,29 @@ public class service_registration : IAsyncLifetime
         ex.Message.ShouldContain("file");
     }
 
+    /// <summary>
+    ///     marten#6319 parity: Marten's <c>MartenDaemonModeIsSolo()</c> looked for an existing coordinator by its
+    ///     implementation <em>type</em>, so one registered through a factory (Wolverine's managed distribution does) was
+    ///     shadowed by a second registration. Fisher has no such helper, and <c>AddAsyncDaemon</c> tests the service
+    ///     type alone, so a factory-registered coordinator stays the only one and no daemon is hosted beside it.
+    /// </summary>
+    [Fact]
+    public void the_daemon_leaves_a_factory_registered_coordinator_alone()
+    {
+        var services = new ServiceCollection();
+        Func<IServiceProvider, IProjectionCoordinator> factory = _ => throw new InvalidOperationException("not resolved");
+        services.AddSingleton(factory);
+
+        var fisher = services.AddFisher(_database.ConnectionString);
+        var hostedBefore = services.Count(x => x.ServiceType == typeof(IHostedService));
+
+        fisher.AddAsyncDaemon();
+
+        services.Where(x => x.ServiceType == typeof(IProjectionCoordinator)).ShouldHaveSingleItem()
+            .ImplementationFactory.ShouldBeSameAs(factory);
+        services.Count(x => x.ServiceType == typeof(IHostedService)).ShouldBe(hostedBefore);
+    }
+
     [Fact]
     public void a_disabled_daemon_registers_no_hosted_service()
     {
