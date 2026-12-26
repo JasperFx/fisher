@@ -119,8 +119,10 @@ public partial class FisherDatabase : SqliteDatabase, Weasel.Storage.IStorageDat
         schemas.AddRange(mappings.Select(mapping => new DocumentFeatureSchema(mapping)));
 
         // Only when something actually needs a Hi-Lo allocation. See HiloFeatureSchema for why the
-        // sequence does not depend on this having run.
-        if (mappings.Any(x => x.IdType == typeof(int) || x.IdType == typeof(long)))
+        // sequence does not depend on this having run. The stored id type, so a strong-typed id around an int or
+        // a long counts too (marten#6436 parity): it is assigned from the same sequence, and asking IdType left
+        // the table out of the schema, so AutoCreate.None failed its first unassigned store.
+        if (mappings.Any(x => x.StoredIdType == typeof(int) || x.StoredIdType == typeof(long)))
         {
             schemas.Add(new HiloFeatureSchema(_options.DatabaseSchemaName));
         }

@@ -137,6 +137,55 @@ public class document_schema_creation : IAsyncLifetime
         columns.Single(x => x.Name == "hi_value").Type.ShouldBe("INTEGER");
     }
 
+    /// <summary>
+    ///     marten#6436 parity: a store whose only numeric ids are strong-typed (a wrapper around an <c>int</c> or a
+    ///     <c>long</c>) still gets the Hi-Lo table from its schema, because those ids are assigned from a Hi-Lo
+    ///     sequence. It used to be left out, so on <c>AutoCreate.None</c> the first store of such a document with its
+    ///     id unassigned failed on the missing table; with auto-create on it appeared at the first id, so it showed only
+    ///     where the schema is applied ahead of time.
+    /// </summary>
+    [Theory]
+    [InlineData("long")]
+    [InlineData("int")]
+    public async Task a_strong_typed_numeric_identity_brings_the_hilo_table_with_it(string inner)
+    {
+        void Register(StoreOptions options)
+        {
+            if (inner == "long") options.Schema.For<Fisher.Tests.Documents.Spoon>();
+            else options.Schema.For<Fisher.Tests.Documents.Swivel>();
+        }
+
+        await using (var database = DatabaseFor(Register))
+        {
+            await database.ApplyAllConfiguredChangesToDatabaseAsync(ct: TestContext.Current.CancellationToken);
+        }
+
+        (await TableNamesAsync()).ShouldContain("fi_hilo");
+
+        await using var store = DocumentStore.For(options =>
+        {
+            options.ConnectionString = _database.ConnectionString;
+            options.AutoCreateSchemaObjects = AutoCreate.None;
+            Register(options);
+        });
+
+        await using var session = store.LightweightSession();
+        if (inner == "long")
+        {
+            var spoon = new Fisher.Tests.Documents.Spoon { Finish = "Copper" };
+            session.Store(spoon);
+            await session.SaveChangesAsync(TestContext.Current.CancellationToken);
+            spoon.Id.Value.ShouldBeGreaterThan(0L);
+        }
+        else
+        {
+            var swivel = new Fisher.Tests.Documents.Swivel { Size = "10" };
+            session.Store(swivel);
+            await session.SaveChangesAsync(TestContext.Current.CancellationToken);
+            swivel.Id.Value.ShouldBeGreaterThan(0);
+        }
+    }
+
     [Fact]
     public async Task a_store_with_no_numeric_identity_gets_no_hilo_table()
     {
