@@ -1014,24 +1014,7 @@ public class document_foreign_key_compliance
     : DocumentForeignKeyCompliance<FisherDocumentComplianceFixture>;
 
 // jasperfx#1473: the shared LINQ suites
-public class linq_where_compliance : LinqWhereCompliance<FisherDocumentComplianceFixture>
-{
-    public override async ValueTask InitializeAsync()
-    {
-        FisherComplianceKnownGaps.SkipIfKnownGap(Gaps);
-        await base.InitializeAsync();
-    }
-
-    private static readonly Dictionary<string, string> Gaps = new()
-    {
-        [nameof(the_equals_method_compares_like_the_operator)] =
-            "Equals() as a method call (x.Number.Equals(5)) is refused in a where clause",
-        [nameof(a_captured_nullable_guard_is_decided_before_the_query_runs)] =
-            "a captured nullable guard (filter.HasValue) is not folded to a constant before translation, and is refused",
-        [nameof(static_members_in_a_predicate_are_constants)] =
-            "Contains over a static collection (List<T>.Contains, MemoryExtensions.Contains) is refused in a where clause"
-    };
-}
+public class linq_where_compliance : LinqWhereCompliance<FisherDocumentComplianceFixture>;
 
 public class linq_string_compliance : LinqStringCompliance<FisherDocumentComplianceFixture>
 {
@@ -1048,20 +1031,7 @@ public class linq_string_compliance : LinqStringCompliance<FisherDocumentComplia
     };
 }
 
-public class linq_date_compliance : LinqDateCompliance<FisherDocumentComplianceFixture>
-{
-    public override async ValueTask InitializeAsync()
-    {
-        FisherComplianceKnownGaps.SkipIfKnownGap(Gaps);
-        await base.InitializeAsync();
-    }
-
-    private static readonly Dictionary<string, string> Gaps = new()
-    {
-        [nameof(date_time_comparison_operators)] =
-            "DateTime.Equals as a method call is refused in a where clause"
-    };
-}
+public class linq_date_compliance : LinqDateCompliance<FisherDocumentComplianceFixture>;
 
 public class linq_ordering_and_paging_compliance : LinqOrderingAndPagingCompliance<FisherDocumentComplianceFixture>
 {

@@ -39,6 +39,17 @@ holds `0.3`.
 
 A second `OrderBy` re-sorts, as LINQ's does: `OrderBy(x => x.A).OrderBy(x => x.B)` orders by `B`, then `A`.
 
+<Badge type="tip" text="New in 2.5" /> `x.Number.Equals(3)` is translated as `x.Number == 3`, for any member
+whose `Equals` takes a value of its own type (numbers, `bool`, `Guid`, `DateTime` and the like). A condition
+that names no document member is decided before the query runs, as Marten and Polecat decide it, so a guard over a
+captured nullable or a static collection works:
+
+```cs
+int? number = filter.Number;
+.Where(x => !number.HasValue || x.Number == number.Value)
+.Where(x => Known.Numbers.Contains(3) || x.Number > 5)
+```
+
 ## CompareTo()
 
 `CompareTo()` compared with 0 is a plain comparison, as in Marten 10. It is how you write a range over a type
