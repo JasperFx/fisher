@@ -1153,8 +1153,9 @@ events with no signal. Do not copy that.
 `Projections.CompositeProjectionFor(name, composite => …)` (fisher#19) — several projections as ordered
 stages under one shard, rebuilt together in one pass. The issue guessed this would be close to free and
 it nearly was: `FisherCompositeProjection` closes JasperFx's `CompositeProjection<,>` over Fisher's
-session pair, and `CompositeIProjectionSource` (ported from Polecat) presents a bare `IProjection` as
-something a stage can hold.
+session pair, and JasperFx's `CompositeProjectionSource<IDocumentSession, IQuerySession>` presents a bare
+`IProjection` as something a stage can hold. Fisher carried its own `CompositeIProjectionSource` (ported
+from Polecat) until fisher#811; see the bullet on that below.
 
 **What a composite buys, precisely: ordered execution in one batch and one rebuild pass.** It does
 *not* let a later stage read an earlier stage's writes with `LoadAsync` — the whole composite commits
@@ -1170,14 +1171,14 @@ the next reader does not have to rediscover it.
 - **The child projections' event types are registered on the event graph by
   `CompositeProjectionFor`**, not by each child — a child inside a composite is never registered on its
   own and would otherwise contribute nothing to what the store knows how to deserialize.
-- **`CompositeIProjectionSource`'s execution does not dispose the batch it is handed.** Every stage
+- **The wrapper's execution does not dispose the batch it is handed.** Every stage
   writes into one batch so the composite commits together; a stage disposing it would commit the
   earlier stages and leave the later ones writing into a disposed session.
 - A document a bare `IProjection` stores still needs a registered mapping, since Fisher only creates
   tables for types the schema has mapped. That is the ordinary on-demand rule, not a composite quirk.
 - **A member held by the wrapper has to be asked what it publishes, or a rebuild replays onto its
   surviving rows** (fisher#63, sibling of marten#5175). `CompositeProjection.PublishedTypes()` walks
-  its stages' members, and `CompositeIProjectionSource` was constructed with a fresh, empty
+  its stages' members, and Fisher's old `CompositeIProjectionSource` was constructed with a fresh, empty
   `AsyncOptions` and never told what the projection inside it writes — so teardown saw the wrapper and
   enumerated nothing, while the progression rows were deleted anyway. It now adopts a `ProjectionBase`
   projection's options and published types, exactly as JasperFx's own `ProjectionWrapper` does.
@@ -1185,8 +1186,25 @@ the next reader does not have to rediscover it.
   changing them orphans every progression row already written.
 - **A raw `IProjection` that is not a `ProjectionBase` declares nothing, and the composite cannot
   invent it** — `Add(projection, options => options.DeleteViewTypeOnTeardown<T>())` is where that is
-  said. Its rows otherwise survive a rebuild, which is pinned as a decision rather than left to look
-  like the bug above.
+  said, unless the projection implements `IPublishesTypes` / `IPublishesTables` itself. Its rows otherwise
+  survive a rebuild, which is pinned as a decision rather than left to look like the bug above.
+- ⚠️ **The wrapper is JasperFx's since fisher#811, and a local copy is what let the bug in.** JasperFx lifted
+  Fisher's `CompositeIProjectionSource` as `CompositeProjectionSource` (jasperfx#750), then gave the shared one
+  `Options.DeleteTablesPublishedBy` / `DeleteTypesPublishedBy` (wolverine#6713). Fisher's copy never got them, so a
+  bare `IProjection, IPublishesTypes` was torn down when registered alone (through `ProjectionWrapper`) and replayed
+  onto inside a composite: `composite_bare_projection_published_types` read 4 for 2 events. Marten had the same bug
+  (marten#6475). Do not reintroduce a local wrapper. The same change found three holes beside it, all fixed there:
+  - **`IPublishesTables` is JasperFx's**; Fisher's internal copy is gone. A wrapper is not the projection it wraps,
+    so the shared wrappers record a bare projection's tables as `DeleteTableData` clean-ups, and
+    `DocumentStore.DeclaredTableNamesFor` reads those (which also makes `DeleteDataInTableOnTeardown` work; it was
+    a silent no-op) and walks a composite's members, which `PublishedTypes()` does for documents but nothing did for
+    tables.
+  - **A flat table inside a composite was never created** (`no such table` on its first batch): the name fold in
+    `DocumentStore`'s constructor and the migration's feature list only read top-level registrations. Both go through
+    `FisherProjectionOptions.AllFlatTableProjections()` now.
+  - **`CompositeProjectionFor` maps the members' published types**, as `Add(ProjectionBase, lifecycle)` does. The
+    teardown clears only mapped types, so a rebuild from a process that had not written the document yet (every
+    `projections rebuild` from the command line) skipped the table.
 - **The composite's own `Options` are its own, and were being dropped.** JasperFx's override returns
   the stages' types and therefore loses the `Options.StorageTypes` the base would have contributed, so
   `composite.Options.DeleteViewTypeOnTeardown<T>()` was a silent no-op;
@@ -4416,7 +4434,8 @@ Three members of JasperFx 3.3.0's contract that a message bus needs (jasperfx#10
 through to throwing defaults. All three are **explicit**, in `FisherSession.SharedHooks.cs`: Fisher's own
 `AddTransactionParticipant(ITransactionParticipant)` would make a public overload ambiguous for any
 participant implementing both. Deleting any of them still compiles; `shared_session_hooks` (19 tests,
-all holding the session as the contract) fails 19 of 19 without them.
+all holding the session as the contract) failed 19 of 19 without them; fisher#812 retired two of those that
+`DocumentWriteContractCompliance` now covers.
 
 - **JasperFx's `DocumentSessionHooks` is composed, not re-implemented.** One per session, created
   through `LazilyCreate` (projection slices enlist concurrently). Its `BeforeSaveAsync` runs after Fisher's
@@ -6156,8 +6175,8 @@ honest to get the state from.
   comes from the daemon this process hosts, reached through `DocumentStore.RunningDaemons` — fisher#173's
   seam. A store under `DaemonMode.ExternallyManaged`, a console in another process and a hand-built
   store all genuinely cannot see the daemon, and saying so beats a confident guess.
-  `a_store_with_no_visible_daemon_reports_unknown_rather_than_stopped` is the load-bearing test;
-  replacing `Unknown` with `"Stopped"` fails three.
+  `ProjectionStatusCompliance.with_no_daemon_visible_the_state_is_unknown_rather_than_stopped` is the
+  load-bearing test (fisher#812 retired the local copy); replacing `Unknown` with `"Stopped"` fails it.
 - **The tracker is reached through `AllDaemonsAsync()`, never `DaemonForDatabase`.** The latter is
   contractually allowed to go looking, and Fisher's implementation *starts daemons* for tenants that
   have appeared since the last poll, then throws when it finds none. Neither belongs in a diagnostics
@@ -6243,8 +6262,8 @@ and Fisher never populated `EventStoreUsage.Subscriptions`.
 
 **The fix is one line — `Options.Projections.Describe(usage, this)` — and that is the uncomfortable
 part rather than the reassuring one.** Everything it fills was already built: `ProjectionGraph.Describe`
-is the shared implementation, and Fisher's two projection source types of its own
-(`CompositeIProjectionSource`, `FlatTableProjection`) already implemented `Describe`. Nothing about
+is the shared implementation, and the projection source types Fisher registers
+(`FlatTableProjection`, and the composite wrapper that was Fisher's own then) already implemented `Describe`. Nothing about
 the gap was Fisher-specific, which is exactly why it survived — there was no dialect decision to
 prompt anybody to look.
 

@@ -118,6 +118,11 @@ publish, and test the rebuild with a row the replay cannot recreate.** An ordina
 catch it, because a replay rewrites every row it can still produce.
 :::
 
+`FlatTableProjection` names its table through JasperFx's `IPublishesTables`, so the same teardown applies
+when it is a member of a [composite projection](/events/projections/composite). A custom `IProjection`
+that writes to a table of its own can implement `IPublishesTables` too, and a rebuild clears that table
+first.
+
 ## Querying it
 
 It is a plain table, so read it with [raw SQL](/documents/querying/raw-sql):

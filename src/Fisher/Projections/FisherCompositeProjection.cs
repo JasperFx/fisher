@@ -78,15 +78,24 @@ public class FisherCompositeProjection : CompositeProjection<IDocumentSession, I
     ///     Add a bare <see cref="IProjection" /> to a stage.
     /// </summary>
     /// <remarks>
-    ///     Wrapped, because a composite stage holds an <c>IProjectionSource</c> — which knows its
-    ///     shards and version — and an <see cref="IProjection" /> only applies events. See
-    ///     <c>CompositeIProjectionSource</c>.
+    ///     <para>
+    ///         Wrapped, because a composite stage holds an <c>IProjectionSource</c> — which knows its
+    ///         shards and version — and an <see cref="IProjection" /> only applies events. The wrapper is
+    ///         JasperFx's <c>CompositeProjectionSource</c>, which Fisher's own copy was lifted into
+    ///         (jasperfx#750).
+    ///     </para>
+    ///     <para>
+    ///         A projection that implements <see cref="IPublishesTypes" /> or <see cref="IPublishesTables" />
+    ///         says what it writes, and a rebuild of the composite clears it first (fisher#811). Fisher's
+    ///         copy of the wrapper never learned to read either, so the replay ran on top of the previous
+    ///         run's rows.
+    ///     </para>
     /// </remarks>
     public void Add(IProjection projection, int stageNumber = 1)
     {
         ArgumentNullException.ThrowIfNull(projection);
 
-        StageFor(stageNumber).Add(new CompositeIProjectionSource(projection));
+        StageFor(stageNumber).Add(new CompositeProjectionSource<IDocumentSession, IQuerySession>(projection));
     }
 
     /// <summary>
@@ -98,14 +107,15 @@ public class FisherCompositeProjection : CompositeProjection<IDocumentSession, I
     ///     neither its storage nor its teardown, and a composite cannot invent either — so without this
     ///     its documents survive a rebuild and the replay writes on top of them. Typically
     ///     <c>options =&gt; options.DeleteViewTypeOnTeardown&lt;MyView&gt;()</c>. A projection that
-    ///     <em>is</em> a <c>ProjectionBase</c> needs no help: the wrapper adopts its options.
+    ///     <em>is</em> a <c>ProjectionBase</c>, or that implements <see cref="IPublishesTypes" /> or
+    ///     <see cref="IPublishesTables" />, needs no help: the wrapper reads what it declares.
     /// </remarks>
     public void Add(IProjection projection, Action<AsyncOptions> configure, int stageNumber = 1)
     {
         ArgumentNullException.ThrowIfNull(projection);
         ArgumentNullException.ThrowIfNull(configure);
 
-        var wrapper = new CompositeIProjectionSource(projection);
+        var wrapper = new CompositeProjectionSource<IDocumentSession, IQuerySession>(projection);
         configure(wrapper.Options);
 
         StageFor(stageNumber).Add(wrapper);

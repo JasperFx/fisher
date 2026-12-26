@@ -240,6 +240,21 @@ public class FisherProjectionOptions : ProjectionGraph<IProjection, IDocumentSes
             }
         }
 
+        // fisher#811: what the members publish is mapped here, as Add(ProjectionBase, lifecycle) maps what a
+        // projection registered on its own publishes. The rebuild teardown only clears a published type the schema
+        // has mapped, so a document a bare IPublishesTypes member writes was replayed onto by a rebuild run from a
+        // process that had not written one yet, which is every `projections rebuild` from the command line. A type
+        // with a registered storage provider is skipped, for fisher#111's reason.
+        foreach (var published in composite.PublishedTypes())
+        {
+            if (StorageProviders.HasProviderFor(published))
+            {
+                continue;
+            }
+
+            _events.Options.Schema.MappingFor(published);
+        }
+
         All.Add(composite);
     }
 
@@ -541,6 +556,33 @@ public class FisherProjectionOptions : ProjectionGraph<IProjection, IDocumentSes
 
     private static string PriorVersionMarkMessage(string subject, uint version) =>
         $"{subject} is at Version {version} and calls Options.SubscribeFromPriorVersionMark(). A new version of an aggregate projection writes its documents to a new, empty table, and Fisher does not run projection backfills (https://github.com/JasperFx/fisher/issues/643), so the events before the prior version's mark would never be applied and every document would be built without its history. Remove SubscribeFromPriorVersionMark() to let the new version catch up over the whole event history, or rebuild it.";
+
+    /// <summary>
+    ///     Every registered flat-table projection, including one that is a member of a composite at any depth
+    ///     (fisher#811).
+    /// </summary>
+    /// <remarks>
+    ///     A flat table's name has to be folded into the store's logical schema and its table put in the
+    ///     migration, and both used to look at the top-level registrations only. So a flat table inside a
+    ///     composite was never created, and its first batch failed with <c>no such table</c>.
+    /// </remarks>
+    internal IEnumerable<Flattened.FlatTableProjection> AllFlatTableProjections()
+    {
+        return All.SelectMany(flatTablesIn);
+
+        static IEnumerable<Flattened.FlatTableProjection> flatTablesIn(
+            IProjectionSource<IDocumentSession, IQuerySession> source)
+        {
+            if (source is Flattened.FlatTableProjection flatTable)
+            {
+                return [flatTable];
+            }
+
+            return source is CompositeProjection<IDocumentSession, IQuerySession> composite
+                ? composite.AllProjections().SelectMany(flatTablesIn)
+                : [];
+        }
+    }
 
     private static IEnumerable<IAggregateProjection> AggregatesIn(
         CompositeProjection<IDocumentSession, IQuerySession> composite)

@@ -66,8 +66,9 @@ namespace Fisher.Projections.Flattened;
 ///             <description>
 ///                 <strong>Rebuild teardown is told the table name directly.</strong> A flat table is
 ///                 not a document, so <see cref="PublishedTypes" /> is empty and the mapped-type sweep
-///                 that empties a snapshot's table cannot see it — see
-///                 <see cref="IPublishesTables" />.
+///                 that empties a snapshot's table cannot see it — see JasperFx's
+///                 <see cref="IPublishesTables" />, which this implements (fisher#811). It used to be a
+///                 Fisher-internal copy of that interface, invisible to the shared wrappers.
 ///             </description>
 ///         </item>
 ///     </list>
@@ -278,17 +279,4 @@ public abstract class FlatTableProjection : ProjectionBase,
     public ISubscriptionExecution BuildExecution(IEventStore<IDocumentSession, IQuerySession> store,
         IEventDatabase database, ILogger logger, ShardName shardName)
         => new ProjectionExecution<IDocumentSession, IQuerySession>(shardName, Options, store, database, this, logger);
-}
-
-/// <summary>
-///     A projection whose output lives in tables the schema has no document mapping for.
-/// </summary>
-/// <remarks>
-///     Rebuild teardown clears a projection's output by looking up each published type's document
-///     table. A flat table publishes no types, so without this it would be replayed on top of the rows
-///     the previous run left — see <c>DocumentStore.TeardownExistingProjectionStateAsync</c>.
-/// </remarks>
-internal interface IPublishesTables
-{
-    IEnumerable<string> PublishedTableNames();
 }

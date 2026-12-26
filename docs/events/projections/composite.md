@@ -59,6 +59,65 @@ composite.Add(projection, options => options.DeleteViewTypeOnTeardown<MyView>())
 ```
 :::
 
+Or let the projection say it itself, by implementing `IPublishesTypes` (documents) or `IPublishesTables`
+(tables no document type maps to) from `JasperFx.Events.Projections`:
+
+<!-- snippet: sample_bare_projection_implementing_ipublishestypes -->
+<a id='snippet-sample_bare_projection_implementing_ipublishestypes'></a>
+```cs
+public class CleaningScheduleProjection : Fisher.Projections.IProjection, IPublishesTypes
+{
+    // What this projection writes. A rebuild clears these documents first, wherever the projection is
+    // registered: on its own, or as a member of a composite.
+    public IEnumerable<Type> PublishedTypes() => [typeof(CleaningSchedule)];
+
+    public async Task ApplyAsync(IDocumentSession operations, IReadOnlyList<IEvent> events,
+        CancellationToken cancellation)
+    {
+        foreach (var stream in events.Where(x => x.Data is RoomCleaned).GroupBy(x => x.StreamId))
+        {
+            var schedule = await operations.LoadAsync<CleaningSchedule>(stream.Key, cancellation)
+                           ?? new CleaningSchedule { Id = stream.Key };
+
+            schedule.Visits += stream.Count();
+            operations.Store(schedule);
+        }
+    }
+}
+```
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Documentation/composite_samples.cs#L43-L63' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_bare_projection_implementing_ipublishestypes' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+Registered as a member, it needs no teardown rule:
+
+<!-- snippet: sample_composite_member_names_what_it_writes -->
+<a id='snippet-sample_composite_member_names_what_it_writes'></a>
+```cs
+var store = DocumentStore.For(options =>
+{
+    options.ConnectionString = connectionString;
+
+    options.Projections.CompositeProjectionFor("reporting", composite =>
+    {
+        // CleaningScheduleProjection implements IPublishesTypes, so a rebuild of "reporting" deletes every
+        // CleaningSchedule before it replays. No teardown rule is needed at registration.
+        composite.Add(new CleaningScheduleProjection());
+    });
+});
+```
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Documentation/composite_samples.cs#L18-L30' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_composite_member_names_what_it_writes' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+::: info fisher#811
+Up to Fisher 2.4.0 ([fisher#811](https://github.com/JasperFx/fisher/issues/811)) `IPublishesTypes` and
+`IPublishesTables` were read for a bare projection registered on its own and **ignored for a member of a
+composite**, so a composite rebuild replayed onto that member's rows and double counted anything that
+accumulates. Fisher now uses JasperFx's shared composite wrapper, as Marten does
+([marten#6475](https://github.com/JasperFx/marten/pull/6475)). In the same change a flat table projection
+works as a composite member (its table is created and cleared on rebuild), and an
+`options.DeleteDataInTableOnTeardown("table")` rule is honoured; Fisher used to ignore it.
+:::
+
 The composite's **own** options are its own, so this works too:
 
 ```cs
