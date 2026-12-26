@@ -103,6 +103,44 @@ public class stored_event_type_resolution : IAsyncLifetime
             async () => await query.Events.LoadAsync(await unknownEventIdAsync(store, sequence), Token));
     }
 
+    /// <summary>
+    ///     marten#6457 parity: a row written by another writer, with an alias this store never registered and no
+    ///     <c>dotnet_type</c> at all (NULL or empty), is an <see cref="UnknownEventTypeException" /> naming the alias.
+    ///     Marten read the NULL column eagerly and threw an <see cref="InvalidCastException" /> instead.
+    /// </summary>
+    [Theory]
+    [InlineData("null")]
+    [InlineData("empty")]
+    public async Task an_unregistered_alias_with_no_dotnet_type_is_an_unknown_event_type(string dotnetType)
+    {
+        await using var store = StoreFor();
+        var streamId = Guid.NewGuid();
+
+        await using (var session = store.LightweightSession())
+        {
+            session.Events.StartStream(streamId, new BeforeTheMove.VesselBerthed("Known"),
+                new BeforeTheMove.VesselBerthed("Foreign"));
+            await session.SaveChangesAsync(Token);
+        }
+
+        await using (var connection = await store.Database.OpenConnectionAsync(Token))
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = "update fi_events set type = 'trip_rerouted_by_the_jvm', dotnet_type = "
+                                  + (dotnetType == "null" ? "null" : "''") + " where version = 2";
+            (await command.ExecuteNonQueryAsync(Token)).ShouldBe(1);
+        }
+
+        await using var query = store.QuerySession();
+
+        var ex = await Should.ThrowAsync<UnknownEventTypeException>(
+            () => query.Events.FetchStreamAsync(streamId, token: Token));
+        ex.Message.ShouldContain("trip_rerouted_by_the_jvm");
+
+        await Should.ThrowAsync<UnknownEventTypeException>(
+            () => query.Events.QueryEventsAsync(x => x.StreamId == streamId, token: Token));
+    }
+
     private static async Task<Guid> unknownEventIdAsync(DocumentStore store, long sequence)
     {
         await using var connection = await store.Database.OpenConnectionAsync(Token);

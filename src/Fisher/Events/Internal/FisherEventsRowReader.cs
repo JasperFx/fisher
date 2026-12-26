@@ -251,6 +251,10 @@ internal static class FisherEventsRowReader
     ///     The refusal for a row whose type resolves to nothing, naming its <c>dotnet_type</c> (or its stored event
     ///     type name when it has none) and its sequence.
     /// </summary>
+    /// <remarks>
+    ///     marten#6457 parity: an empty <c>dotnet_type</c>, as another writer sharing the table may leave, is "none"
+    ///     too, so the message names the alias to register rather than <c>''</c>.
+    /// </remarks>
     internal static UnknownEventTypeException UnknownEventType(DbDataReader reader)
     {
         var (sequence, dotNetTypeName) = ReadUnresolvedIdentity(reader);
@@ -284,7 +288,7 @@ internal static class FisherEventsRowReader
     ///     the one thing the column order contract forbids.
     /// </remarks>
     internal static (long Sequence, string? DotNetTypeName) ReadUnresolvedIdentity(DbDataReader reader)
-        => (reader.GetInt64(0), reader.IsDBNull(8) ? null : reader.GetString(8));
+        => (reader.GetInt64(0), reader.IsDBNull(8) ? null : reader.GetString(8) is { Length: > 0 } name ? name : null);
 
     /// <summary>
     ///     Decode a row whose body is in <c>data_binary</c>.

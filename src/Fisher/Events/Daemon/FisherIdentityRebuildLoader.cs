@@ -221,7 +221,7 @@ internal sealed class FisherIdentityRebuildLoader
                         if (errors.SkipUnknownEvents) continue;
 
                         var (_, dotNetTypeName) = FisherEventsRowReader.ReadUnresolvedIdentity(reader);
-                        throw new UnknownEventTypeException(dotNetTypeName ?? "(null)", floor);
+                        throw new UnknownEventTypeException(dotNetTypeName ?? reader.GetString(5), floor);
                     }
 
                     events.Add(@event);
