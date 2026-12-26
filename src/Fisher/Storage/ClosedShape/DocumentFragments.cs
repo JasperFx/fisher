@@ -55,6 +55,14 @@ internal interface IFisherDocumentStorage
     ///     wrapper rather than the raw value the caller passed (fisher#809).
     /// </summary>
     Weasel.Storage.IDeletion DeleteForObjectId(object id, string tenantId, bool hard);
+
+    /// <summary>
+    ///     The object-id twin of Weasel's <c>DeleteForIdExpectedVersion</c> (when <paramref name="version" /> is set)
+    ///     or <c>DeleteForIdExpectedRevision</c> (when <paramref name="revision" /> is), for the session's
+    ///     <c>DeleteExpectedVersion</c> / <c>DeleteExpectedRevision</c> (fisher#806).
+    /// </summary>
+    Weasel.Storage.IVersionCheckedDeletion VersionCheckedDeletionForObjectId(object id, Guid? version,
+        long? revision, string tenantId);
 }
 
 /// <summary>

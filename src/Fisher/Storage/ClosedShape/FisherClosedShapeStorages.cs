@@ -41,6 +41,12 @@ internal sealed class QueryOnlyFisherStorage<TDoc, TId> : QueryOnlyClosedShapeDo
 
     IDeletion IFisherDocumentStorage.DeleteForObjectId(object id, string tenantId, bool hard)
         => hard ? HardDeleteForId((TId)id, tenantId) : DeleteForId((TId)id, tenantId);
+
+    IVersionCheckedDeletion IFisherDocumentStorage.VersionCheckedDeletionForObjectId(object id, Guid? version,
+        long? revision, string tenantId)
+        => version.HasValue
+            ? DeleteForIdExpectedVersion((TId)id, version.Value, tenantId)
+            : DeleteForIdExpectedRevision((TId)id, revision!.Value, tenantId);
 }
 
 /// <summary>
@@ -70,6 +76,12 @@ internal sealed class LightweightFisherStorage<TDoc, TId> : LightweightClosedSha
 
     IDeletion IFisherDocumentStorage.DeleteForObjectId(object id, string tenantId, bool hard)
         => hard ? HardDeleteForId((TId)id, tenantId) : DeleteForId((TId)id, tenantId);
+
+    IVersionCheckedDeletion IFisherDocumentStorage.VersionCheckedDeletionForObjectId(object id, Guid? version,
+        long? revision, string tenantId)
+        => version.HasValue
+            ? DeleteForIdExpectedVersion((TId)id, version.Value, tenantId)
+            : DeleteForIdExpectedRevision((TId)id, revision!.Value, tenantId);
 
     /// <inheritdoc cref="FisherStorages.LoadManyProjectedAsync{TDoc,TId}" />
     public override Task<IReadOnlyList<TDoc>> LoadManyProjectedAsync(TId[] ids, IStorageDatabase database,
@@ -104,6 +116,12 @@ internal sealed class IdentityMapFisherStorage<TDoc, TId> : IdentityMapClosedSha
 
     IDeletion IFisherDocumentStorage.DeleteForObjectId(object id, string tenantId, bool hard)
         => hard ? HardDeleteForId((TId)id, tenantId) : DeleteForId((TId)id, tenantId);
+
+    IVersionCheckedDeletion IFisherDocumentStorage.VersionCheckedDeletionForObjectId(object id, Guid? version,
+        long? revision, string tenantId)
+        => version.HasValue
+            ? DeleteForIdExpectedVersion((TId)id, version.Value, tenantId)
+            : DeleteForIdExpectedRevision((TId)id, revision!.Value, tenantId);
 
     /// <inheritdoc cref="FisherStorages.LoadManyProjectedAsync{TDoc,TId}" />
     public override Task<IReadOnlyList<TDoc>> LoadManyProjectedAsync(TId[] ids, IStorageDatabase database,
@@ -141,6 +159,12 @@ internal sealed class DirtyTrackingFisherStorage<TDoc, TId> : DirtyTrackingClose
 
     IDeletion IFisherDocumentStorage.DeleteForObjectId(object id, string tenantId, bool hard)
         => hard ? HardDeleteForId((TId)id, tenantId) : DeleteForId((TId)id, tenantId);
+
+    IVersionCheckedDeletion IFisherDocumentStorage.VersionCheckedDeletionForObjectId(object id, Guid? version,
+        long? revision, string tenantId)
+        => version.HasValue
+            ? DeleteForIdExpectedVersion((TId)id, version.Value, tenantId)
+            : DeleteForIdExpectedRevision((TId)id, revision!.Value, tenantId);
 
     /// <inheritdoc cref="FisherStorages.LoadManyProjectedAsync{TDoc,TId}" />
     public override Task<IReadOnlyList<TDoc>> LoadManyProjectedAsync(TId[] ids, IStorageDatabase database,

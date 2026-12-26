@@ -130,6 +130,59 @@ same revision.
 Fisher 1.14.0 and earlier counted writes in that column instead: one save of two events stored revision 1, while the document
 body said 2.
 
+## Deleting at an expected version <Badge type="tip" text="New in 2.5" />
+
+`Delete()` removes a document whatever version it is at. `DeleteExpectedVersion` and `DeleteExpectedRevision`
+delete it only while it is still at the version or revision you read, which closes the gap between reading a
+document and deciding to delete it:
+
+<!-- snippet: sample_fisher_delete_expected_version -->
+<a id='snippet-sample_fisher_delete_expected_version'></a>
+```cs
+await using (var session = _store.LightweightSession())
+{
+    // Deletes the document only if it is still at the version that was read. Otherwise the
+    // whole save fails with a ConcurrencyException and nothing is deleted
+    session.DeleteExpectedVersion<GuardedNet>(doc.Id, version);
+
+    await session.SaveChangesAsync(Token);
+}
+```
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Documents/delete_expected_version.cs#L185-L194' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_fisher_delete_expected_version' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+<!-- snippet: sample_fisher_delete_expected_revision -->
+<a id='snippet-sample_fisher_delete_expected_revision'></a>
+```cs
+await using (var session = _store.LightweightSession())
+{
+    // Deletes the document only while its revision still equals 1
+    session.DeleteExpectedRevision<RevisedNet>(doc.Id, 1);
+
+    await session.SaveChangesAsync(Token);
+}
+```
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Documents/delete_expected_version.cs#L281-L289' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_fisher_delete_expected_revision' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+Both take the document itself, or its id as a `Guid`, `string`, `int`, `long` or `object`. A
+[strong-typed id](/documents/identity#strong-typed-identities) can be passed as the wrapper or as its value, and
+an `int` is accepted for a `long` id.
+
+- **A changed, missing or already deleted row is a failure.** `SaveChangesAsync` throws a
+  `JasperFx.ConcurrencyException` and rolls back the whole unit of work, so nothing else in the save is written.
+- **A revision is matched on equality**, not "at most": a later or an earlier revision both fail.
+- **A soft-deleted type is soft deleted**, as its ordinary `Delete()` is. The version or revision is left as it
+  was, and a row that is already marked deleted does not match, so a second soft delete fails.
+- **On a conjoined table only the session's tenant's row matches.** A `ForTenant()` scope deletes in its own
+  tenant.
+- An identity-map or dirty-tracked session forgets the document, as it does for `Delete()`.
+- `DeleteExpectedVersion` needs a type that uses Guid versions, and `DeleteExpectedRevision` one that uses numeric
+  revisions. Either throws `InvalidOperationException` on a type configured the other way.
+
+The members are on `IDocumentOperations` with default bodies that throw `NotSupportedException`, so a class
+outside Fisher that implements the interface still compiles. This is the same API as Marten's and Polecat's.
+
 ## Which to use
 
 Guid versions are the safer default and need nothing from the caller. Numeric revisions are worth it

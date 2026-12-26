@@ -301,6 +301,32 @@ internal sealed class FisherStorageRules<TDoc, TId> : IClosedShapeStorageRules<T
     }
 
     /// <summary>
+    ///     fisher#806 (port of marten#6285, on weasel#962): the statement behind <c>DeleteExpectedVersion</c> /
+    ///     <c>DeleteExpectedRevision</c>. A Guid version is checked against <c>guid_version</c> and a numeric
+    ///     revision against <c>revision</c>, for equality. A type that soft-deletes is soft deleted, the way its
+    ///     ordinary <c>Delete()</c> is (<c>deleted_at</c> stamped with <see cref="SqliteTimestamp.NowExpression" />),
+    ///     and only a row that is not deleted yet matches; on a conjoined table only the tenant's row matches.
+    ///     Weasel binds it, through the storage's dialect so the Guids are written as the columns hold them, and
+    ///     records JasperFx's <c>ConcurrencyException</c> when nothing matched.
+    /// </summary>
+    public VersionCheckedDeleteStatement BuildVersionCheckedDeleteStatement(IDocumentStorage<TDoc, TId> storage,
+        ExpectedVersionKind kind)
+    {
+        var table = new VersionCheckedDeleteTable(_mapping.QuotedTableName)
+        {
+            GuidVersionColumn = _mapping.UseOptimisticConcurrency ? _mapping.Metadata.Version.Name : null,
+            RevisionColumn = _mapping.UseNumericRevisions ? _mapping.Metadata.Revision.Name : null,
+            TenantIdColumn = _mapping.IsConjoined ? StorageConstants.TenantIdColumn : null,
+            DeletedColumn = _mapping.IsSoftDeleted ? SoftDelete.IsDeletedColumn : null,
+            DeletedAtColumn = _mapping.IsSoftDeleted ? SoftDelete.DeletedAtColumn : null,
+            DeletedAtValueSql = _mapping.IsSoftDeleted ? SqliteTimestamp.NowExpression : null
+        };
+
+        return new VersionCheckedDeleteStatement(SqliteVersionCheckedDeleteDialect.Instance, table,
+            _mapping.IsSoftDeleted ? VersionCheckedDeleteStyle.Soft : VersionCheckedDeleteStyle.Hard, kind);
+    }
+
+    /// <summary>
     ///     The trailing <c>where</c>, in the order <see cref="DocumentByIdCommand{TDoc,TId}" /> binds:
     ///     id, then the tenant when there is a column for it. A guard adds no parameter, so it can sit
     ///     at the end without moving a slot.
