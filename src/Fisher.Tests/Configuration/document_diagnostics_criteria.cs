@@ -438,46 +438,33 @@ public class document_diagnostics_criteria : IAsyncLifetime
     }
 
     /// <summary>
-    ///     What JasperFx's <c>SqlNullSemantics()</c> used to refuse: <c>&lt;&gt;</c>, or <c>not</c> over a comparison,
-    ///     on a member that can be null. fisher#612 dropped the refusal, and since fisher#803 each answers with SQL's
-    ///     three-valued logic, as Marten and Polecat do: a row whose member is null is unknown and left out.
+    ///     fisher#808: JasperFx's <c>SqlNullSemantics()</c> refuses these again, as it does on Marten and Polecat.
+    ///     fisher#612 let them run because the provider answered them as C# does; since fisher#803 it answers with
+    ///     SQL's three-valued logic, so a row whose member is null is left out where the text read as C# keeps it.
+    ///     The first two rows are the ones CritterWatch's <c>DocumentPredicateParityTests</c> found returning
+    ///     nothing on Fisher 2.4.0.
     /// </summary>
-    private static readonly Dictionary<string, Func<CriteriaOrder, bool>> NullableInequalities = new()
-    {
-        ["Note <> \"fragile\""] = x => x.Note != null && x.Note != "fragile",
-        ["not (Note = \"fragile\")"] = x => x.Note != null && x.Note != "fragile",
-        ["Discount <> 5"] = x => x.Discount != null && x.Discount != 5,
-        ["not (Discount > 2)"] = x => x.Discount != null && !(x.Discount > 2),
-        ["ShipTo.City <> \"Austin\""] = x => x.ShipTo?.City != null && x.ShipTo.City != "Austin",
-        // With no ShipTo both arms are unknown (Region is null too), so only a known City other than Austin passes
-        ["ShipTo.City <> \"Austin\" or ShipTo = null and ShipTo.Region <> \"TX\""] =
-            x => x.ShipTo?.City != null && x.ShipTo.City != "Austin",
-        ["Items.Any(Sku <> \"A1\") and ShipTo.Region <> \"TX\""] =
-            x => x.Items.Any(i => i.Sku != null && i.Sku != "A1") && x.ShipTo?.Region != null
-                                                                  && x.ShipTo.Region != "TX"
-    };
-
     [Theory]
-    [InlineData("Note <> \"fragile\"")]
-    [InlineData("not (Note = \"fragile\")")]
-    [InlineData("Discount <> 5")]
-    [InlineData("not (Discount > 2)")]
-    [InlineData("ShipTo.City <> \"Austin\"")]
-    [InlineData("ShipTo.City <> \"Austin\" or ShipTo = null and ShipTo.Region <> \"TX\"")]
-    [InlineData("Items.Any(Sku <> \"A1\") and ShipTo.Region <> \"TX\"")]
-    public async Task an_inequality_on_a_member_that_can_be_null_answers_with_sql_null_semantics(string where)
+    [InlineData("Note <> \"fragile\"", "Note")]
+    [InlineData("not (Note = \"fragile\")", "Note")]
+    [InlineData("Discount <> 5", "Discount")]
+    [InlineData("not (Discount > 2)", "Discount")]
+    [InlineData("ShipTo.City <> \"Austin\"", "ShipTo")]
+    [InlineData("ShipTo.City <> \"Austin\" or ShipTo = null and ShipTo.Region <> \"TX\"", "ShipTo")]
+    [InlineData("Items.Any(Sku <> \"A1\") and ShipTo.Region <> \"TX\"", "ShipTo")]
+    [InlineData("not (Note = \"fragile\" or Discount = 5)", "Note")]
+    public async Task an_inequality_on_a_member_that_can_be_null_is_refused(string where, string member)
     {
-        var expected = _orders.Where(NullableInequalities[where]).Select(x => x.Id).Order().ToList();
+        var refused = await Should.ThrowAsync<DocumentCriteriaNotSupportedException>(() => WhereAsync(where));
 
-        var result = await WhereAsync(where);
-
-        result.Documents.Select(x => Guid.Parse(x.Id)).Order().ToList().ShouldBe(expected);
-        result.TotalCount.ShouldBe(expected.Count);
+        refused.Criterion.ShouldBe(nameof(DocumentQueryOptions.Where));
+        refused.Message.ShouldContain($"'{member}");
+        refused.Message.ShouldContain("can be null");
     }
 
     /// <remarks>
-    ///     The one shape fisher#612 left refused: a string method on a member that can be null keeps SQL's
-    ///     answer in the provider (C# would throw), so negating it drops the rows where the member is null.
+    ///     A string method on a member that can be null is unknown to SQL, so negating it drops the rows where the
+    ///     member is null. Refused since fisher#612 and still refused by the full rule (fisher#808, not #805).
     /// </remarks>
     [Theory]
     [InlineData("not Note.StartsWith(\"f\")", "Note")]

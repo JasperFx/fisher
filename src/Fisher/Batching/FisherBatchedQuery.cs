@@ -143,6 +143,9 @@ internal sealed class FisherBatchedQuery : IBatchedQuery, IBatchEvents
 
     public IBatchEvents Events => this;
 
+    // fisher#818 (marten#6464): through the session's own LoadAsync, so the tenant filter is the one a direct load applies.
+    public Task<IEvent?> Load(Guid id) => Enqueue(t => _events.LoadAsync(id, t));
+
     public Task<StreamState?> FetchStreamState(Guid streamId)
         => Enqueue(t => _events.FetchStreamStateAsync(streamId, t));
 

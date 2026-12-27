@@ -29,6 +29,14 @@ public interface IBatchEvents
     /// <inheritdoc cref="FetchStreamState(Guid)" />
     Task<StreamState?> FetchStreamState(string streamKey);
 
+    /// <summary>
+    ///     A single event by its id, or null when there is none, as <c>Events.LoadAsync(id)</c> reads it: under
+    ///     conjoined tenancy only the session's tenant (fisher#818). Marten's <c>batch.Events.Load(id)</c>.
+    /// </summary>
+    /// <remarks>Default-implemented so an <see cref="IBatchEvents" /> written before it still loads.</remarks>
+    Task<IEvent?> Load(Guid id)
+        => throw new NotSupportedException($"{GetType().Name} does not implement {nameof(Load)}.");
+
     /// <summary>The events of a stream, optionally bounded by version or time.</summary>
     Task<IReadOnlyList<IEvent>> FetchStream(Guid streamId, long version = 0, DateTimeOffset? timestamp = null,
         long fromVersion = 0);

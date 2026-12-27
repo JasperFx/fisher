@@ -91,6 +91,8 @@ Before 2.3 the batch had no `DateOnly` overload, so such a document was always l
 The event store reads are on `batch.Events`, in the shape Marten's batch has: `FetchStream`, `FetchStreamState`,
 and `FetchForWriting`, `FetchForWriting(id, expectedVersion)`, `FetchForExclusiveWriting` and `FetchLatest`, each by
 stream id, strong-typed id or [natural key](/events/natural-keys#batch-queries).
+<Badge type="tip" text="New in 2.5" /> `batch.Events.Load(eventId)` loads one event by its id, as
+`session.Events.LoadAsync(eventId)` does, tenant filter included.
 
 <!-- snippet: sample_batching_natural_key_fetches -->
 <a id='snippet-sample_batching_natural_key_fetches'></a>
