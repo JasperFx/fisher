@@ -12,7 +12,7 @@ equivalent for and never will.
 [CLAUDE.md](CLAUDE.md) has the architecture and the SQLite traps. This document is the compliance
 scoreboard and the things that are true right now but not obvious from either.
 
-**6212 tests green on net10.0 and 6247 on net11.0** — 6065 (net10.0) / 6100 (net11.0) in `Fisher.Tests`, 91 in
+**6217 tests green on net10.0 and 6252 on net11.0** — 6070 (net10.0) / 6105 (net11.0) in `Fisher.Tests`, 91 in
 `Fisher.AspNetCore.Tests` and 56 in `Fisher.EntityFrameworkCore.Tests`. 2467 (2469 on net11.0) of
 them are shared cross-store compliance tests — 1479 event sourcing and 988 (990 on net11.0) document.
 The 30 tests only net11.0 runs are `Fisher.Tests.Unions` and the union-typed events docs sample

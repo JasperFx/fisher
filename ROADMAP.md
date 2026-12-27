@@ -3,7 +3,7 @@
 Where Fisher is, what comes next, and why in this order. See [CLAUDE.md](CLAUDE.md) for
 architecture and the SQLite-specific decisions.
 
-Status: **five open issues: one for 2.1, and four LINQ and criteria items the 2.4.0 batch leaves open.** The issue sweep of 2026-12-25 on main adds `DeleteExpectedVersion` / `DeleteExpectedRevision` ([#806](https://github.com/JasperFx/fisher/issues/806)), pins that a deleted document leaves the identity map and lets `Delete<T>(id)` reach a strong-typed id ([#809](https://github.com/JasperFx/fisher/issues/809)), translates three of #804's shapes, and ports the Marten 10.7 fixes that applied to Fisher. 2.1 on main adds `KeepUnchangedMembers` for composite projections
+Status: **six open issues: one for 2.1, one LINQ item the 2.4.0 batch leaves open, and four adoption and parity items for the next train.** The 2026-12-26 batch scopes `Events.LoadAsync(eventId)` and a batch's new `Events.Load(eventId)` to the session's tenant under conjoined tenancy ([#818](https://github.com/JasperFx/fisher/issues/818), marten#6464), puts back the full `SqlNullSemantics()` refusals in the document diagnostics criteria ([#808](https://github.com/JasperFx/fisher/issues/808)), and closes [#805](https://github.com/JasperFx/fisher/issues/805) (the opposite of #808) and [#800](https://github.com/JasperFx/fisher/issues/800) (its remainder is #804). The issue sweep of 2026-12-25 on main adds `DeleteExpectedVersion` / `DeleteExpectedRevision` ([#806](https://github.com/JasperFx/fisher/issues/806)), pins that a deleted document leaves the identity map and lets `Delete<T>(id)` reach a strong-typed id ([#809](https://github.com/JasperFx/fisher/issues/809)), translates three of #804's shapes, and ports the Marten 10.7 fixes that applied to Fisher. 2.1 on main adds `KeepUnchangedMembers` for composite projections
 ([#109](https://github.com/JasperFx/fisher/issues/109)), documents union-typed events
 ([#752](https://github.com/JasperFx/fisher/issues/752)) and turns runtime-async back on for the `net11.0` assemblies
 ([#727](https://github.com/JasperFx/fisher/issues/727)): the `ready-to-run` lane publishes Fisher, Fisher.AspNetCore and
@@ -488,17 +488,12 @@ now registers the projection-lag health check JasperFx 3.22.0 shares with Marten
      holds this region to the real set at release prep (fisher#265). What a release FINISHED belongs
      in the Status block too — just outside these markers. -->
 
-What is left is five items: one for 2.1, and four LINQ and criteria items the 2.4.0 batch leaves open.
+What is left is six items: one for 2.1, one LINQ item the 2.4.0 batch leaves open, and four adoption and parity items for the next train.
 
 [#643](https://github.com/JasperFx/fisher/issues/643): the projection backfill seam JasperFx 3.7.0 added to
 `IEventStore`. The event-range marks and the stored-event rewrite are done. The backfill itself is deferred: Jeremy is
 holding projection backfill, so #648 was reverted, and `BackfillCompliance` is excused until it lands, as it is on
 Marten and Polecat.
-
-[#800](https://github.com/JasperFx/fisher/issues/800): the LINQ wrong answers and crashes the shared suites found. The
-2.4.0 batch fixes the wrong answers and the crashes: a projected collection `Count`, a negative index in a `Select`,
-`OrderBy` with a comparer, and the .NET 11 tuple `Join`, which is now refused cleanly. The refusal-parity shapes it
-also listed carry on as #804.
 
 [#804](https://github.com/JasperFx/fisher/issues/804): the rest of #800. The 2026-12-25 sweep translates `Equals()`
 calls, captured nullable guards and `Contains` over a static collection, and their shared facts run again. A join of a
@@ -507,12 +502,17 @@ joins, so that one is Jeremy's call. The rest are features Fisher refuses cleanl
 them: chained string methods, ordering after a `Select`, a composite `GroupBy` key, and a `Select` or projected-shape
 predicate after a join.
 
-[#805](https://github.com/JasperFx/fisher/issues/805): with LINQ following SQL null semantics (#803),
-`CriteriaShapeRules` no longer needs to refuse a negated string method on a nullable member, so the refusal goes and
-the shape is translated. To be decided together with #808.
+[#811](https://github.com/JasperFx/fisher/issues/811): adopt shared code that has already been lifted into JasperFx,
+`CompositeProjectionSource` first.
 
-[#808](https://github.com/JasperFx/fisher/issues/808): the other direction for the document diagnostics criteria
-path: refuse the `SqlNullSemantics()` shapes again, as Marten and Polecat do, now that Fisher's answers follow SQL.
+[#814](https://github.com/JasperFx/fisher/issues/814): take JasperFx 3.39, enrolling its new shared suites, the
+`ForTenant` read scope, rollout compliance and `DatabaseDescriptor.Port`.
+
+[#815](https://github.com/JasperFx/fisher/issues/815): adopt JasperFx.Events.AspNetCore for Fisher.AspNetCore's ETags,
+conditional responses and cursor pages.
+
+[#816](https://github.com/JasperFx/fisher/issues/816): projection rollouts on Fisher (`StartWhenReleased`,
+`KeepPriorVersion` and build slots), for marten#6420 parity.
 
 <!-- /open-issues -->
 
