@@ -3,6 +3,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Text;
 using Fisher.Linq;
+using JasperFx.Events.AspNetCore;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Metadata;
@@ -98,23 +99,14 @@ public sealed class StreamOne<T> : IResult, IEndpointMetadataProvider where T : 
                 await _queryable.ToJsonFirstWithVersionAsync(httpContext.RequestAborted).ConfigureAwait(false))
         };
 
-        if (json is null || etag is null)
+        // The 404 / 304 / ETag decision is JasperFx's, shared by the three stores (jasperfx#1537, fisher#815)
+        if (JasperFx.Events.AspNetCore.ConditionalResponses.Apply(httpContext, json is not null && etag is not null, etag)
+            != ConditionalOutcome.WriteBody)
         {
-            httpContext.Response.StatusCode = StatusCodes.Status404NotFound;
             return;
         }
 
-        if (ETagHelpers.IfNoneMatchMatches(httpContext, etag))
-        {
-            httpContext.Response.StatusCode = StatusCodes.Status304NotModified;
-            httpContext.Response.Headers.ETag = etag;
-            httpContext.Response.ContentLength = 0;
-            return;
-        }
-
-        httpContext.Response.Headers.ETag = etag;
-
-        await WriteAsync(httpContext, json).ConfigureAwait(false);
+        await WriteAsync(httpContext, json!).ConfigureAwait(false);
     }
 
     /// <summary>The stored JSON and the ETag its version reads as, or two nulls for no match.</summary>

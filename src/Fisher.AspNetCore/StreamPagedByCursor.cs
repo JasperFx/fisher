@@ -1,9 +1,8 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Text;
-using System.Text.Encodings.Web;
-using System.Text.Json;
 using Fisher.Linq;
+using JasperFx.Events.AspNetCore;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Metadata;
@@ -72,48 +71,11 @@ public sealed class StreamPagedByCursor<T> : IResult, IEndpointMetadataProvider 
             .ToJsonCursorPageAsync(Math.Max(1, _pageSize), _cursor, httpContext.RequestAborted)
             .ConfigureAwait(false);
 
-        httpContext.Response.StatusCode = OnFoundStatus;
-        httpContext.Response.ContentType = ContentType;
-
-        if (page.NextCursor is not null)
-        {
-            httpContext.Response.Headers[ContinuationHeader] = page.NextCursor;
-        }
-
-        var envelope = new StringBuilder("{\"items\":[");
-
-        for (var i = 0; i < page.Items.Count; i++)
-        {
-            if (i > 0)
-            {
-                envelope.Append(',');
-            }
-
-            envelope.Append(page.Items[i]);
-        }
-
-        // Encoded rather than interpolated: a cursor is base64 of JSON, so it cannot contain a quote
-        // today — but "cannot today" is how a JSON injection gets written, and the encoder costs a
-        // string.
-        envelope.Append("],\"nextCursor\":")
-            .Append(page.NextCursor is null
-                ? "null"
-                : JsonSerializer.Serialize(page.NextCursor, StringOptions))
-            .Append('}');
-
-        var bytes = Encoding.UTF8.GetBytes(envelope.ToString());
-        httpContext.Response.ContentLength = bytes.Length;
-
-        await httpContext.Response.Body.WriteAsync(bytes, httpContext.RequestAborted).ConfigureAwait(false);
+        // The envelope is JasperFx's, shared by the three stores (jasperfx#1537, fisher#815). The cursor is written
+        // as a JSON string, byte-for-byte as before, and the header is still Fisher's x-next-cursor.
+        await CursorPageEnvelope.WriteAsync(httpContext, page.Items, page.NextCursor, ContinuationHeader,
+            OnFoundStatus, ContentType).ConfigureAwait(false);
     }
-
-    /// <remarks>
-    ///     The default encoder escapes <c>+</c> and <c>/</c>, which base64 is full of — producing a
-    ///     valid but unreadable cursor. Relaxed encoding is safe here because the value is written
-    ///     into a JSON string, not into HTML.
-    /// </remarks>
-    private static readonly JsonSerializerOptions StringOptions =
-        new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     /// <summary>Advertises <c>200: CursorPagedResult&lt;T&gt;</c> to OpenAPI (fisher#769; it used to say <c>object</c>).</summary>
     public static void PopulateMetadata(MethodInfo method, EndpointBuilder builder)

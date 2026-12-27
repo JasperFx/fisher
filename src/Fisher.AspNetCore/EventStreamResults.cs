@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Text;
 using Fisher.Internal;
 using JasperFx.Events;
+using JasperFx.Events.AspNetCore;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Metadata;
@@ -111,13 +112,7 @@ public sealed class StreamEventState : IResult, IEndpointMetadataProvider
 
         var state = await _stream.FetchStateAsync(_session, httpContext.RequestAborted).ConfigureAwait(false);
 
-        if (state is null)
-        {
-            httpContext.Response.StatusCode = StatusCodes.Status404NotFound;
-            return;
-        }
-
-        if (EmitETag && await httpContext.TryWriteNotModifiedAsync(state.Version).ConfigureAwait(false))
+        if (!httpContext.ApplyConditionalResponse(state, EmitETag))
         {
             return;
         }
@@ -273,14 +268,8 @@ public sealed class StreamAggregate<T> : IResult, IEndpointMetadataProvider wher
 
         var state = await _stream.FetchStateAsync(_session, httpContext.RequestAborted).ConfigureAwait(false);
 
-        if (state is null)
-        {
-            httpContext.Response.StatusCode = StatusCodes.Status404NotFound;
-            return;
-        }
-
         // Before the fold, not after — a 304 should cost one row read and no aggregation.
-        if (EmitETag && await httpContext.TryWriteNotModifiedAsync(state.Version).ConfigureAwait(false))
+        if (!httpContext.ApplyConditionalResponse(state, EmitETag))
         {
             return;
         }
@@ -346,21 +335,16 @@ internal static class ConditionalResponses
         await context.Response.Body.WriteAsync(bytes, context.RequestAborted).ConfigureAwait(false);
     }
 
-    internal static Task<bool> TryWriteNotModifiedAsync(this HttpContext context, long version)
+    /// <summary>
+    ///     The 404 / 304 / <c>ETag</c> decision for a stream, JasperFx's since 3.39 (jasperfx#1537, fisher#815): a
+    ///     complete <c>404</c> when there is no such stream, a complete <c>304</c> when the request's
+    ///     <c>If-None-Match</c> matches the stream's version, and otherwise the <c>ETag</c> header (when
+    ///     <paramref name="emitETag" />) ahead of the body the caller writes.
+    /// </summary>
+    /// <returns>True when the caller should write the body.</returns>
+    internal static bool ApplyConditionalResponse(this HttpContext context, StreamState? state, bool emitETag)
     {
-        var etag = ETagHelpers.Format(version);
-
-        if (!ETagHelpers.IfNoneMatchMatches(context, etag))
-        {
-            // Emitted on the way out too, or a client has nothing to send back next time.
-            context.Response.Headers.ETag = etag;
-            return Task.FromResult(false);
-        }
-
-        context.Response.StatusCode = StatusCodes.Status304NotModified;
-        context.Response.Headers.ETag = etag;
-        context.Response.ContentLength = 0;
-
-        return Task.FromResult(true);
+        var etag = emitETag && state is not null ? HttpETags.Format(state.Version) : null;
+        return JasperFx.Events.AspNetCore.ConditionalResponses.Apply(context, state is not null, etag) == ConditionalOutcome.WriteBody;
     }
 }

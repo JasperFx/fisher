@@ -13,6 +13,7 @@
 
     <ItemGroup>
         <ProjectReference Include="..\Fisher\Fisher.csproj" />
+        <PackageReference Include="JasperFx.Events.AspNetCore" />
     </ItemGroup>
 
     <ItemGroup>

@@ -444,6 +444,8 @@
              EF Core projections, the vector projection). Source-only like the package above. -->
         <PackageVersion Include="JasperFx.Events.ComplianceTests.DotNet" Version="3.39.0-local.1" />
         <PackageVersion Include="JasperFx.Events.SourceGenerator" Version="3.39.0-local.1" />
+        <!-- fisher#815: the shared ETag, conditional-response and cursor-page helpers Fisher.AspNetCore forwards to. -->
+        <PackageVersion Include="JasperFx.Events.AspNetCore" Version="3.39.0-local.1" />
         <!-- Fisher.Tests only: the Microsoft.Extensions.AI adapter to IEmbeddingProvider, so the
              vector projection page's provider-wiring sample compiles. Fisher itself never takes it. -->
         <PackageVersion Include="JasperFx.Events.MicrosoftExtensionsAI" Version="3.39.0-local.1" />
