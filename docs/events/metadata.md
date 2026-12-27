@@ -27,6 +27,8 @@ They also gate the matching filters on [event queries](/events/querying#querying
 on metadata the store does not write is ignored rather than answered from empty columns.
 :::
 
+To follow the same correlation, causation and user metadata from a Wolverine message through to the events it writes, see [Metadata All the Way Down: Correlation, Causation, and Headers Across Wolverine, Marten, and Polecat](https://jasperfx.net/news/event-and-message-metadata-in-the-critter-stack).
+
 ## Where the values come from
 
 The session, copied onto each event that does not already carry its own:

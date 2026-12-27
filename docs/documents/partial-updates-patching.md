@@ -18,6 +18,8 @@ session.Patch<Order>(x => x.Status == Status.Open)
     .Set(x => x.Status, Status.Cancelled);
 ```
 
+Marten and Polecat share this API. [Change Documents Without Loading Them: The Patching API in Marten, Polecat, and Fisher](https://jasperfx.net/news/patching-api-marten-polecat-fisher) compares the three and shows what each database does underneath.
+
 ## This is the strongest single case for SQLite
 
 json1 is built in — Marten needs a PL/pgSQL patch function installed on the server — there are no

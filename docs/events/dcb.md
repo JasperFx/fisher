@@ -8,6 +8,8 @@ the aggregate you chose.
 For a worked tutorial, see [Event Sourcing with Dynamic Consistency Boundaries](https://jasperfx.net/news/event-sourcing-with-dynamic-consistency-boundaries) on jasperfx.net.
 :::
 
+The idea is the same in every Critter Stack event store. [Dynamic Consistency Boundaries in Practice](https://jasperfx.net/news/dynamic-consistency-boundaries-in-practice) works through it with Marten and Wolverine.
+
 ## Registering a tag type
 
 A tag type wraps one primitive value: a `Guid`, `string`, `int`, `long`, `short` or, since Fisher 2.2, a

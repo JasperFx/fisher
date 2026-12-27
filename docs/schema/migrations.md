@@ -8,6 +8,8 @@ await store.ApplyAllConfiguredChangesToDatabaseAsync();
 
 Applying the same configuration twice is a no-op.
 
+For an overview of how this works across the Critter Stack, see [Clone n' Go with Stateful Resources and Weasel](https://jasperfx.net/news/stateful-resources-and-database-migrations).
+
 ## Previewing a migration
 
 `ApplyAllConfiguredChangesToDatabaseAsync` applies the delta; these compute it and hand it back.

@@ -34,6 +34,8 @@ Fisher is built on:
 Fisher supplies the SQLite dialects and the storage seams. Everything above them is shared with
 Marten and Polecat, which is why a projection written for one store runs unaltered on another.
 
+See also [Fisher: A Document Database for Anywhere SQLite is a Good Choice](https://jasperfx.net/news/fisher-document-database-for-embedded-storage) on the JasperFx blog.
+
 ## Main Features
 
 | Feature | Description |
