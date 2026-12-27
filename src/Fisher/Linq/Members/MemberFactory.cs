@@ -687,11 +687,9 @@ internal class MemberFactory : IMemberResolver
 
         try
         {
-            // As the union shapes do: a query runs after the store is configured, and GetTypeInfo needs the
-            // options read-only
-            if (!_serializerOptions.IsReadOnly) _serializerOptions.MakeReadOnly(populateMissingResolver: true);
-
-            var typeInfo = _serializerOptions.GetTypeInfo(type);
+            // GetTypeInfo needs read-only options, so read through a read-only copy and leave the store's own
+            // options configurable (polecat#1295)
+            var typeInfo = ReadOnlyJsonOptions.For(_serializerOptions).GetTypeInfo(type);
             if (typeInfo.Kind != System.Text.Json.Serialization.Metadata.JsonTypeInfoKind.Object)
             {
                 return new UnregisteredWrapper(info, null);
