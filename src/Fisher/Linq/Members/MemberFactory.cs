@@ -310,12 +310,11 @@ internal class MemberFactory : IMemberResolver
     {
         var unionType = unionMember.Type;
         var segments = UnionPathSegments(unionMember);
-        var test = UnionCaseTests.For(unionType, caseType, _serializerOptions, _enumStorage == EnumStorage.AsString);
-
         var memberType = caseChain.Length == 0 ? caseType : GetMemberType(caseChain[^1]);
         var described = caseChain.Length == 0
             ? $"({caseType.Name}){unionMember}.Value"
             : $"(({caseType.Name}){unionMember}.Value).{string.Join(".", caseChain.Select(x => x.Name))}";
+        var test = UnionCaseTestFor(unionType, caseType, described);
 
         if (caseChain.Length == 0 && test.Kind is UnionCaseJsonKind.Object or UnionCaseJsonKind.Array)
         {
@@ -361,10 +360,22 @@ internal class MemberFactory : IMemberResolver
             return new WhereFragment($"coalesce(json_type({_dataExpression}, '{path}'), 'null') = 'null'");
         }
 
-        var test = UnionCaseTests.For(unionMember.Type, caseType, _serializerOptions,
-            _enumStorage == EnumStorage.AsString);
+        var test = UnionCaseTestFor(unionMember.Type, caseType, $"{unionMember}.Value is {caseType.Name}");
         return ((IUnionSqlDialect)SqliteUnionSqlDialect.Instance).TypeTestFragment(_dataExpression, segments, test);
     }
+
+    /// <summary>
+    ///     How one case of a union is recognised in its stored JSON, by Weasel's shared <see cref="UnionShape" /> (Q12,
+    ///     weasel#978): the rules Marten and Polecat use. A case the stored JSON cannot tell from another, a type that is
+    ///     no case, and the cases beside a nested union, a dictionary or a custom converter are refused by name.
+    /// </summary>
+    /// <remarks>
+    ///     The shape is cached per serializer options instance. Weasel describes the cases through a read-only copy of
+    ///     the store's options, so a query never makes them read-only (polecat#1295).
+    /// </remarks>
+    private UnionCaseTest UnionCaseTestFor(Type unionType, Type caseType, string described)
+        => UnionShape.For(unionType, _serializerOptions, _enumStorage == EnumStorage.AsString)
+            .TestFor(caseType, refusal => new BadLinqExpressionException($"Cannot translate '{described}' to SQL: {refusal}"));
 
     /// <summary>
     ///     fisher#782: the <c>$.path</c> of a whole union-typed member, for a patch that sets the union. A patch has a

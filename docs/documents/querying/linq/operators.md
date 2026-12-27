@@ -431,6 +431,21 @@ whole union as an ordering key, a type that is not one of the cases, an object c
 two cases the stored JSON cannot tell apart (an `int` and a `long` case, or two object cases where neither
 always writes a property the other lacks).
 
+<Badge type="tip" text="New in 2.5" /> Which cases can be told apart follows Weasel's shared rules, the ones Marten and
+Polecat use (weasel#978):
+
+- A property counts as always written when nothing omits it: under `WhenWritingNull` (Fisher's default) a non-nullable
+  value type or a reference type annotated as not null (`string Code`, not `string? Code`); under `WhenWritingDefault`
+  a reference type annotated as not null. A property with its own `[JsonIgnore(Condition = ...)]` never counts.
+- A case's JSON kind decides first. `Half`, `Int128` and `UInt128` are numbers, and `byte[]` is a string.
+- Refused along with every case beside it: a `Dictionary<,>` case beside an object case (a dictionary has no fixed
+  property names), a type with a custom `[JsonConverter]` (what it writes is unknown), and a nested union (what it
+  writes depends on its own case).
+
+Before 2.5 Fisher had rules of its own. They refused the not-null reference and `Half` / `Int128` shapes above, and
+translated the dictionary, converter and nested-union shapes into tests that could match rows of the wrong case. See
+[the migration guide](/migration-guide#union-typed-properties-and-events-net11-0-only).
+
 <Badge type="tip" text="New in 2.2" /> An object case is recognised by the properties only the other cases write and,
 where those can't rule a case out, by the properties it always writes that the other case never does (marten#6329).
 Adding a property to a case therefore leaves the rows stored before the change visible to a type test on that case, as

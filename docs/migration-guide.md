@@ -758,6 +758,19 @@ available on the `net11.0` build only. Fisher supports union-typed events and un
 - Fisher refuses with `BadLinqExpressionException`, rather than guessing, the shapes SQLite cannot answer:
   a type that is no case, cases the stored JSON cannot tell apart, a nested union, and a union compared,
   ordered or grouped as a whole. See [Union-typed members](/documents/querying/linq/operators#union-typed-members).
+- **Since 2.5, which union cases can be told apart follows Marten and Polecat** (weasel#978). Fisher now uses
+  Weasel's shared `UnionShape`, so a query that worked on 2.4 can be refused on 2.5, and the other way round:
+  - **Now translated** (2.4 refused them): two object cases told apart by a not-null reference property (`string
+    Code`, not `string? Code`) under the default `WhenWritingNull` or under `WhenWritingDefault`, and a `Half`,
+    `Int128` or `UInt128` case beside a `string` case, which are numbers.
+  - **Now refused** (2.4 translated them): an object case beside a `Dictionary<,>` case, any case beside a type with a
+    custom `[JsonConverter]` (2.4 assumed it wrote a string), and the cases beside a nested union (2.4 refused only the
+    nested union itself). 2.4 matched rows of the wrong case for these whenever a row happened to look like the other
+    case, such as a dictionary row with the object case's keys.
+  - The refusal text changed, and the required and absent properties in the generated SQL are no longer sorted.
+
+  If a query is now refused, give the cases shapes the stored JSON can tell apart, or load the documents and test the
+  case in memory.
 
 On `net10.0` no type is a union, so none of this applies, and nothing changes for an application that does
 not use unions.

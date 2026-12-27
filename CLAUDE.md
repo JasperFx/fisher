@@ -1985,8 +1985,15 @@ union registers its cases. `Apply(TUnion)` needs nothing from Fisher, since the 
 per case. `QueryEventDataAsync<TUnion>` cannot be written: it is class-constrained and a union is a
 struct, so querying a case is the only spelling.
 
-**Document members.** These go over Weasel's `SqliteUnionSqlDialect` (weasel#744). Fisher supplies the
-two halves it left to the stores: building each `UnionCaseTest`, and the LINQ translation.
+**Document members.** These go over Weasel's `SqliteUnionSqlDialect` (weasel#744) and, since Q12, Weasel's
+shared `UnionShape` (weasel#978), which builds each `UnionCaseTest` by the rules Marten and Polecat use.
+`MemberFactory.UnionCaseTestFor` calls `UnionShape.For(...).TestFor(caseType, refusal => new
+BadLinqExpressionException(...))`. Fisher supplies only the LINQ translation. Its own `UnionCaseTests` is
+gone (Jeremy: "Fisher adopts Weasel rules"), and `union_case_shape_rules` pins every rule that changed: a
+not-null reference property now counts as always written under `WhenWritingNull`/`WhenWritingDefault`,
+`Half`/`Int128` are numbers, and the cases beside a dictionary, a custom-converter type or a nested union are
+refused, where Fisher used to translate them. Do not reintroduce Fisher-local shape rules; a rule change
+goes to Weasel so the three stores keep refusing the same shapes.
 
 - ⚠️ **C# refuses a union pattern in an expression tree** (`x.Payment is Card` is CS8122). Every
   translatable shape goes through `Value`: `x.P.Value is Card` (a `TypeIs`), `((Card)x.P.Value).Last4`
@@ -1998,19 +2005,20 @@ two halves it left to the stores: building each `UnionCaseTest`, and the LINQ tr
   reads the member as NULL. The member is then typed by `CreateScalarMember`, so timestamps, enums and
   decimals inside a case compare as they do anywhere else. Removing the wrapper fails two tests.
 - ⚠️ **A property is required only when it is always written.** The default `WhenWritingNull` omits a
-  null reference, so requiring it would drop that case's own rows. Absence is always safe: a property a
+  null reference, so requiring a `string?` would drop that case's own rows; a `string` annotated not null
+  counts as written (Weasel's rule, relying on nullable annotations). Absence is always safe: a property a
   case does not have is never in its JSON.
 - **Indistinguishable cases are refused by name**, never answered with a test that matches both. That
-  covers two primitive cases of one JSON kind (`int`/`long`, `string`/`Guid`), and two object cases
+  covers two primitive cases of one JSON kind (`int`/`long`, `string`/`Guid`), two object cases
   where neither always writes a property the other lacks (`Deposited(Amount)` against
-  `Note(Amount, string? Reason)`).
+  `Note(Amount, string? Reason)`), and every case beside a dictionary, custom-converter or nested-union case.
 - **Also refused by name:**
   - a bare `Value`;
   - the whole union as a value, wherever a member resolves to a column (pinned for `OrderBy`);
   - a type that is not a case;
   - an object case compared whole;
   - a collection inside a case;
-  - a nested union.
+  - a nested union, and the cases beside it.
 - `x.P.Value == null` is `coalesce(json_type(...), 'null') = 'null'`, so a missing key counts as null, as
   it does everywhere else in Fisher's LINQ.
 - ⚠️ **System.Text.Json cannot deserialize a union with two object cases without a type classifier.**
