@@ -22,7 +22,7 @@ public partial class EventOperations
     ///     scope, which reads its own tenant.
     /// </summary>
     /// <remarks>
-    ///     Applies to <c>FetchStreamAsync</c>, <c>AggregateStreamAsync</c> and the raw event queries, as
+    ///     Applies to <c>FetchStreamAsync</c>, <c>AggregateStreamAsync</c>, <c>LoadAsync(eventId)</c> and the raw event queries, as
     ///     Marten's does. <c>FetchStreamStateAsync</c>, natural keys and DCB tag reads keep the session's
     ///     own tenant.
     /// </remarks>
@@ -255,6 +255,11 @@ public partial class EventOperations
     /// <remarks>
     ///     An archived event is returned, with <see cref="IEvent.IsArchived" /> set. Naming one event by
     ///     its id is asking for it, so this read has no implicit archive filter, as on Marten.
+    ///     <para>
+    ///         Under conjoined tenancy it reads only the session's tenant, as the other event reads do
+    ///         (fisher#818, marten#6464): another tenant's event loads as null. A session opened by
+    ///         <c>QueryAcrossAllDatabasesAsync</c> reads the tenants of its scope instead.
+    ///     </para>
     /// </remarks>
     public async Task<IEvent?> LoadAsync(Guid id, CancellationToken token = default)
     {
@@ -262,8 +267,25 @@ public partial class EventOperations
 
         var connection = await _session.EventConnectionAsync(token).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
-        command.CommandText =
-            $"select {FisherEventsRowReader.ComposeSelectColumns(options)} from {Graph.EventsTableName} where id = @id";
+
+        var sql = new StringBuilder("select ")
+            .Append(FisherEventsRowReader.ComposeSelectColumns(options))
+            .Append(" from ")
+            .Append(Graph.EventsTableName)
+            .Append(" where id = @id");
+
+        if (ReadScope is { } scope)
+        {
+            // fisher#665: the scope's tenants, or every tenant, in place of the session's own.
+            sql.Append(scope.SqlFilter(command));
+        }
+        else if (IsConjoined)
+        {
+            sql.Append(" and tenant_id = @tenant_id");
+            command.Parameters.Add(new SqliteParameter("tenant_id", TenantId) { SqliteType = SqliteType.Text });
+        }
+
+        command.CommandText = sql.ToString();
         command.CommandTimeout = _session.Options.CommandTimeout;
         command.Parameters.Add(new SqliteParameter("id", id.ToString()) { SqliteType = SqliteType.Text });
 
