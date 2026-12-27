@@ -2147,7 +2147,10 @@ polecat#1031.
   type. `IMemberResolver.ResolveIndexed` is the entry point for a bare index; a member reached through one
   (`x.Items[0].Name`) comes through `ResolveMember`, which builds the path with `IndexedPathOf`. Never a duplicated
   column. The index must be a non-negative value (refused when negative or read from the row). Past the end is
-  NULL: no match, sorts first. A `Select` still indexes in .NET, so it throws as LINQ to Objects does.
+  NULL: no match, sorts first. A `Select` reads the element from SQL as well (Q6, `SelectProjection`'s
+  `MemberCollector` captures `ResolveIndexed` and its `IsDocumentMember` walks through an index), so past the end it
+  selects the element type's default, as Marten and Polecat do; it used to index in .NET and throw.
+  `SelectsAnIndexPastTheEndAsDefault` is on.
   ⚠️ Every "is this rooted at the parameter" walk had to learn to step through an index — `IsRootedAtParameter`,
   the where parser's `IsDocumentMember`, and the join, element and row resolvers' root walks all use
   `IndexedAccess.RootOf` now. A walk that stops at the index reads `x.Items[0].Name` as `$.name`.

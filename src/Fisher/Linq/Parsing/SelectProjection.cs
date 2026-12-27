@@ -175,6 +175,11 @@ internal sealed class SelectProjection
                 && Members.IndexedAccess.RootOf(node) == _document)
             {
                 Members.IndexedAccess.ValueOf(index, node);
+
+                // Q6: the element is read from the database, as Marten and Polecat read it, so an index past the end
+                // is the element type's default. It used to select the whole collection and index it in .NET, which
+                // threw IndexOutOfRangeException.
+                return CaptureMember(_members.ResolveIndexed(node), node.Type);
             }
 
             if (_translateArithmetic && node is not null
@@ -366,9 +371,13 @@ internal sealed class SelectProjection
                 return base.VisitMember(node);
             }
 
+            return CaptureMember(_members.ResolveMember(node), node.Type);
+        }
+
+        private Expression CaptureMember(IQueryableMember member, Type type)
+        {
             // fisher#609: a decimal is read as the number written, not as json_extract's REAL, and its
             // column is collated so a Distinct or an OrderBy over it compares it as a decimal.
-            var member = _members.ResolveMember(node);
             var locator = DecimalPrecision.ColumnFor(member);
 
             if (!_indexes.TryGetValue(locator, out var index))
@@ -377,13 +386,13 @@ internal sealed class SelectProjection
                 _indexes[locator] = index;
                 Locators.Add(locator);
                 DistinctKeys.Add(DecimalPrecision.OrderingFor(member));
-                ColumnTypes.Add(node.Type);
+                ColumnTypes.Add(type);
             }
 
             // The value arrives already converted to the member's CLR type by the provider, so this is
             // an unbox rather than a coercion.
             return Expression.Convert(
-                Expression.ArrayIndex(Values, Expression.Constant(index)), node.Type);
+                Expression.ArrayIndex(Values, Expression.Constant(index)), type);
         }
 
         /// <summary>fisher#800: an array member's Length, as a collection's Count.</summary>
@@ -410,17 +419,10 @@ internal sealed class SelectProjection
         ///     Whether this member chain is rooted at the document parameter — as opposed to a captured
         ///     local, a static, or a member of something the caller closed over.
         /// </summary>
-        private bool IsDocumentMember(MemberExpression node)
-        {
-            Expression? current = node;
-
-            while (current is MemberExpression member)
-            {
-                // A member of a union case is read through a cast of the union's Value (fisher#466).
-                current = Members.UnionMemberAccess.ParentOf(member);
-            }
-
-            return current == _document;
-        }
+        /// <remarks>
+        ///     A member of a union case is read through a cast of the union's Value (fisher#466), and a member of an
+        ///     element through its index (Q6: <c>x.Items[7].Name</c> is a path the database reads, null past the end).
+        /// </remarks>
+        private bool IsDocumentMember(MemberExpression node) => Members.IndexedAccess.RootOf(node) == _document;
     }
 }

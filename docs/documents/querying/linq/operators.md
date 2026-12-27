@@ -104,8 +104,10 @@ the same way.
 The index has to be a value: a literal, a captured local or a static. A negative index is refused, since C#
 throws on it, and so is one computed from the document, because the index is part of the SQL text.
 
-A `Select` that indexes (`Select(x => x.Values[1])`) reads the array and indexes it in .NET, as before, so
-it answers exactly as LINQ to Objects does.
+<Badge type="tip" text="New in 2.5" /> A `Select` that indexes (`Select(x => x.Values[1])`, `x.Items[0].Name`) reads
+the element from the database too, so an index past the end selects the element type's default (`0`, `null`), as
+Marten and Polecat do. Before 2.5 Fisher selected the whole array and indexed it in .NET, which threw
+`IndexOutOfRangeException` past the end, and `NullReferenceException` for a member of a missing element.
 
 ## Ordering by a computed key
 

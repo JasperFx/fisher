@@ -131,8 +131,11 @@ public partial class FisherDocumentComplianceFixture
     /// <summary>An index past the end, or into a missing array, matches nothing in a <c>Where</c>.</summary>
     public override bool ReadsAnIndexPastTheEndAsMissing => true;
 
-    // SelectsAnIndexPastTheEndAsDefault stays false, a divergence for now: Fisher's Select throws
-    // IndexOutOfRangeException past the end, where Marten and Polecat read the element type's default.
+    /// <summary>
+    ///     Q6: a <c>Select</c> of an index past the end reads the element type's default, as on Marten and Polecat. It
+    ///     threw <c>IndexOutOfRangeException</c> before.
+    /// </summary>
+    public override bool SelectsAnIndexPastTheEndAsDefault => true;
 
     /// <summary>A missing element sorts first in ascending order, as SQLite sorts NULL.</summary>
     public override ComplianceMissingValueOrder MissingArrayElementsSort => ComplianceMissingValueOrder.First;
