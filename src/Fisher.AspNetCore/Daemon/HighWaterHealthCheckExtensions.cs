@@ -133,22 +133,27 @@ public static class HighWaterHealthCheckExtensions
     ///     Null to judge by the poll cycle exactly when the store's <see cref="EventStoreOptions.HighWaterLivenessInterval" />
     ///     is above zero; false to judge by the sequence gap regardless, as the shared compliance facts do.
     /// </param>
+    /// <param name="judgeAsMode">
+    ///     Null to scope by the store's own <c>DaemonSettings.AsyncMode</c>; otherwise the mode to scope by, for a store
+    ///     whose daemon is built by hand rather than hosted, as the shared compliance facts' is.
+    /// </param>
     internal static HealthCheckRegistration CreateRegistration<TStore>(string name,
-        HighWaterHealthCheckSettings settings, bool? judgeByPollCycle = null) where TStore : class, IDocumentStore
+        HighWaterHealthCheckSettings settings, bool? judgeByPollCycle = null, DaemonMode? judgeAsMode = null)
+        where TStore : class, IDocumentStore
     {
         var shared = settings.ToShared();
         var tracker = new HighWaterMarkTracker();
 
         return new HealthCheckRegistration(name,
             services => new FisherHighWaterMarkHealthCheck(services.GetRequiredService<TStore>(), shared,
-                services.GetService<TimeProvider>(), tracker, judgeByPollCycle),
+                services.GetService<TimeProvider>(), tracker, judgeByPollCycle, judgeAsMode),
             failureStatus: null,
             tags: Tags);
     }
 
-    internal static HighWaterMarkScope ScopeFor(IDocumentStore store)
+    internal static HighWaterMarkScope ScopeFor(IDocumentStore store, DaemonMode? judgeAsMode = null)
         => HighWaterMarkHealth.ScopeFor(store.Options.Projections.HasAnyAsyncProjections(),
-            store.Options.DaemonSettings.AsyncMode, includeExternallyManaged: false);
+            judgeAsMode ?? store.Options.DaemonSettings.AsyncMode, includeExternallyManaged: false);
 
     internal static async ValueTask<IReadOnlyList<IEventDatabase>> DatabasesOfAsync(IDocumentStore store,
         CancellationToken token)
@@ -232,7 +237,7 @@ public static class HighWaterHealthCheckExtensions
             ArgumentNullException.ThrowIfNull(tracker);
 
             _inner = new FisherHighWaterMarkHealthCheck(store, settings.ToShared(), timeProvider, tracker.Shared,
-                judgeByPollCycle: null);
+                judgeByPollCycle: null, judgeAsMode: null);
         }
 
         /// <inheritdoc />
@@ -248,8 +253,9 @@ public static class HighWaterHealthCheckExtensions
     private sealed class FisherHighWaterMarkHealthCheck : HighWaterMarkHealthCheck, IHealthCheck
     {
         public FisherHighWaterMarkHealthCheck(IDocumentStore store, HighWaterMarkHealthSettings settings,
-            TimeProvider? timeProvider, HighWaterMarkTracker tracker, bool? judgeByPollCycle)
-            : base(() => ScopeFor(store), token => DatabasesOfAsync(store, token),
+            TimeProvider? timeProvider, HighWaterMarkTracker tracker, bool? judgeByPollCycle,
+            DaemonMode? judgeAsMode)
+            : base(() => ScopeFor(store, judgeAsMode), token => DatabasesOfAsync(store, token),
                 (database, token) => ObserveAsync(store, database, judgeByPollCycle, token), settings, timeProvider,
                 tracker)
         {

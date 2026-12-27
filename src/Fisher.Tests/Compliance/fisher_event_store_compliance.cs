@@ -640,7 +640,23 @@ public class document_search_compliance
  */
 
 public class document_conjoined_tenancy_compliance
-    : DocumentConjoinedTenancyCompliance<FisherDocumentComplianceFixture>;
+    : DocumentConjoinedTenancyCompliance<FisherDocumentComplianceFixture>
+{
+    public override async ValueTask InitializeAsync()
+    {
+        FisherComplianceKnownGaps.SkipIfKnownGap(Gaps);
+        await base.InitializeAsync();
+    }
+
+    // fisher#814 / jasperfx#1502
+    private static readonly Dictionary<string, string> Gaps = new()
+    {
+        [nameof(each_tenant_view_keeps_its_own_identity_map)] =
+            "a divergence rather than a gap: storing a second instance under an id an identity map already holds "
+            + "throws in Fisher (Weasel.Storage's IdentityMapClosedShapeDocumentStorage, docs/documents/sessions.md), "
+            + "where the fact expects the tenant view's Store to replace the mapped instance"
+    };
+}
 
 /*
  * jasperfx#870 (JasperFx 2.77.0), fisher#364 — IDocumentStoreDiagnostics and its write sibling, the

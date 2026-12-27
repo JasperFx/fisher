@@ -99,12 +99,14 @@ public partial class FisherComplianceFixture
     /// <summary>
     ///     Fisher's registration, judged by the sequence gap as the facts expect: with
     ///     <c>HighWaterLivenessInterval</c> above zero, as it is by default, Fisher's check reads the poll-cycle age
-    ///     instead, which the facts leave to each store's own tests.
+    ///     instead, which the facts leave to each store's own tests. Scoped as <see cref="DaemonMode.Solo" />, as the
+    ///     in-memory reference fixture's is: the facts build and run the daemon by hand, so the store's own
+    ///     <c>AsyncMode</c> says <c>Disabled</c>, and a store that hosts no daemon is never judged.
     /// </summary>
     public override HealthCheckRegistration HighWaterMarkHealthCheckRegistration(HighWaterMarkHealthSettings settings)
         => HighWaterHealthCheckExtensions.CreateRegistration<IDocumentStore>(HighWaterMarkHealthCheck.DefaultName,
             new HighWaterHealthCheckExtensions.HighWaterHealthCheckSettings(settings.StaleThreshold,
-                settings.MinimumGap), judgeByPollCycle: false);
+                settings.MinimumGap), judgeByPollCycle: false, judgeAsMode: DaemonMode.Solo);
 
     // ------------------------------------------------------------------ jasperfx#1524: ProjectLatestForCommit
 
