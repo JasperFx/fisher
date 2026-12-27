@@ -434,21 +434,24 @@
         <!-- JasperFx 3.39.0 (from 3.38.2): fisher#814 (the shared suites and validations of jasperfx#1538 and
              #1545) and fisher#815 (JasperFx.Events.AspNetCore, jasperfx#1537). Every JasperFx.* package moves
              together. -->
-        <PackageVersion Include="JasperFx" Version="3.39.0" />
-        <PackageVersion Include="JasperFx.Events" Version="3.39.0" />
+        <!-- JasperFx 3.40.0 (from 3.39.0): jasperfx#1549 (a timeout inside a subscription pauses the shard as a
+             transient failure, fisher#822), the ProjectionRolloutCompliance suite (excused: Fisher has no rollouts
+             yet, fisher#816) and ProjectionGraph.CanStoreRollouts (default false). -->
+        <PackageVersion Include="JasperFx" Version="3.40.0" />
+        <PackageVersion Include="JasperFx.Events" Version="3.40.0" />
         <!-- The shared cross-store event sourcing compliance suites. Source-only package: the
              suites compile inside Fisher.Tests so JasperFx's aggregate source generator binds
              Fisher's own session types. See src/Fisher.Tests/Compliance. -->
-        <PackageVersion Include="JasperFx.Events.ComplianceTests" Version="3.39.0" />
+        <PackageVersion Include="JasperFx.Events.ComplianceTests" Version="3.40.0" />
         <!-- jasperfx#1475 (fisher#790): the shared suites for the .NET integrations (ASP.NET Core streaming results,
              EF Core projections, the vector projection). Source-only like the package above. -->
-        <PackageVersion Include="JasperFx.Events.ComplianceTests.DotNet" Version="3.39.0" />
-        <PackageVersion Include="JasperFx.Events.SourceGenerator" Version="3.39.0" />
+        <PackageVersion Include="JasperFx.Events.ComplianceTests.DotNet" Version="3.40.0" />
+        <PackageVersion Include="JasperFx.Events.SourceGenerator" Version="3.40.0" />
         <!-- fisher#815: the shared ETag, conditional-response and cursor-page helpers Fisher.AspNetCore forwards to. -->
-        <PackageVersion Include="JasperFx.Events.AspNetCore" Version="3.39.0" />
+        <PackageVersion Include="JasperFx.Events.AspNetCore" Version="3.40.0" />
         <!-- Fisher.Tests only: the Microsoft.Extensions.AI adapter to IEmbeddingProvider, so the
              vector projection page's provider-wiring sample compiles. Fisher itself never takes it. -->
-        <PackageVersion Include="JasperFx.Events.MicrosoftExtensionsAI" Version="3.39.0" />
+        <PackageVersion Include="JasperFx.Events.MicrosoftExtensionsAI" Version="3.40.0" />
 
         <!-- Weasel 9.46.0 (from 9.42.0, spanning 9.43.0, 9.44.0, 9.45.0 and 9.45.1). JasperFx floor
              2.90.2, which Fisher already pins. Reaching Fisher:
@@ -670,9 +673,12 @@
              DeleteExpectedRevision are built on (fisher#806), and 10.5.2's index comparison and rollback DDL fixes
              (weasel#966, #967, #968). Floors unchanged: JasperFx / JasperFx.Events 3.33.0 and Microsoft.Data.Sqlite
              10.0.15 / 11.0.0, read from the published nuspecs. -->
-        <PackageVersion Include="Weasel.Core" Version="10.5.2" />
-        <PackageVersion Include="Weasel.Sqlite" Version="10.5.2" />
-        <PackageVersion Include="Weasel.Storage" Version="10.5.2" />
+        <!-- Weasel 10.6.1 (from 10.5.2, spanning 10.6.0): the shared union case-shape rules (UnionShape,
+             weasel#978), which Fisher adopts in place of its own, the ForeignKeyWriteOrder lift and index
+             comparison fixes. -->
+        <PackageVersion Include="Weasel.Core" Version="10.6.1" />
+        <PackageVersion Include="Weasel.Sqlite" Version="10.6.1" />
+        <PackageVersion Include="Weasel.Storage" Version="10.6.1" />
 
         <PackageVersion Include="Microsoft.Data.Sqlite" Version="10.0.15" />
         <!-- Override the transitive SQLitePCLRaw 2.1.11 (vulnerable native lib,

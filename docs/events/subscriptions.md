@@ -160,6 +160,11 @@ A subscription's failures follow the same shard error policy as a projection's, 
 `SkipApplyErrors` quarantining a poison event into
 [`fi_dead_letters`](/events/storage#dead-letters) rather than stopping the shard.
 
+<Badge type="tip" text="New in 2.5" /> A timeout inside the subscription is a failure too. An `HttpClient` call that
+times out throws a `TaskCanceledException`, and the subscription used to discard it as if the daemon were stopping it:
+the shard stayed "running" and the page was dropped. Now only the subscription's own stop is discarded, so a timeout
+pauses the shard as a transient failure and a supervisor restarts it (jasperfx#1549, fisher#822).
+
 ## Subscriptions vs projections
 
 | | Projection | Subscription |

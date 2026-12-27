@@ -19,7 +19,11 @@ public class compliance_suite_inventory
         [typeof(BackfillCompliance<,,>)] =
             "Fisher does not run projection backfills yet (fisher#643, the backfill half, deferred: Jeremy is "
             + "holding projection backfill; the rewrite half is done), as Marten (marten#5632) and Polecat (polecat#1055) do not. SupportsBackfills stays false "
-            + "until then"
+            + "until then",
+        [typeof(ProjectionRolloutCompliance<,,>)] =
+            "New in JasperFx 3.40.0 (jasperfx#1504, StartWhenReleased). Fisher's side is fisher#816, deferred; until it "
+            + "lands Fisher's projection graph keeps CanStoreRollouts false and refuses StartWhenReleased at startup, as "
+            + "Marten (marten#6421) and Polecat (polecat#1285) do. SupportsProjectionRollouts stays false until then"
     };
 
     [Fact]
