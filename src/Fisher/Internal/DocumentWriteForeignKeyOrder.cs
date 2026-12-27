@@ -31,6 +31,11 @@ namespace Fisher.Internal;
 ///         foreign keys form a cycle, which no order satisfies.
 ///     </para>
 ///     <para>
+///         <b>The arranging is Weasel's</b> <see cref="ForeignKeyWriteOrder" /> (weasel#972, lifted from this class and
+///         Polecat's, fisher#811). Fisher supplies what is movable, each operation's table, the tables a table
+///         references, and the table as the conflict key.
+///     </para>
+///     <para>
 ///         The queue itself is not reordered, only the list the batch is executed from, so a retried save starts from
 ///         the order the caller queued.
 ///     </para>
@@ -39,36 +44,12 @@ internal static class DocumentWriteForeignKeyOrder
 {
     public static IReadOnlyList<IStorageOperation> Arrange(IReadOnlyList<IStorageOperation> operations,
         Func<Type, DocumentMapping?> mappingFor)
-    {
-        if (operations.Count < 2) return operations;
-
-        List<IStorageOperation>? arranged = null;
-
-        var start = 0;
-        while (start < operations.Count)
-        {
-            if (!keyed(operations[start]))
-            {
-                start++;
-                continue;
-            }
-
-            var end = start + 1;
-            while (end < operations.Count && keyed(operations[end])) end++;
-
-            if (end - start > 1 && ordered(operations, start, end, mappingFor) is { } inOrder)
-            {
-                arranged ??= [.. operations];
-                for (var i = 0; i < inOrder.Length; i++) arranged[start + i] = inOrder[i];
-            }
-
-            start = end;
-        }
-
-        return arranged ?? operations;
-    }
-
-    private static bool isDelete(IStorageOperation operation) => operation is IDeletion;
+        => ForeignKeyWriteOrder.Arrange(operations,
+            isMovable: keyed,
+            tableOf: operation => mappingFor(operation.DocumentType),
+            references: mapping => mapping.ForeignKeys.Select(x => mappingFor(x.ReferencedType)).OfType<DocumentMapping>(),
+            isDelete: operation => operation is IDeletion,
+            conflictKey: operation => mappingFor(operation.DocumentType)!);
 
     private static bool keyed(IStorageOperation operation)
         => operation switch
@@ -78,102 +59,4 @@ internal static class DocumentWriteForeignKeyOrder
                 or OperationRole.Upsert,
             _ => false
         };
-
-    /// <summary>
-    ///     The run [start, end) in foreign key order, or null when it needs none or must be left as queued.
-    /// </summary>
-    private static IStorageOperation[]? ordered(IReadOnlyList<IStorageOperation> operations, int start, int end,
-        Func<Type, DocumentMapping?> mappingFor)
-    {
-        // The run's tables, in the order they first appear. A sub-class shares its root's mapping, and so its table.
-        var tables = new List<DocumentMapping>();
-        var tableOf = new DocumentMapping[end - start];
-        for (var i = start; i < end; i++)
-        {
-            if (mappingFor(operations[i].DocumentType) is not { } mapping) return null;
-            tableOf[i - start] = mapping;
-            if (!tables.Contains(mapping)) tables.Add(mapping);
-        }
-
-        if (tables.Count < 2) return null;
-
-        // What each table references among the run's other tables
-        var references = new Dictionary<DocumentMapping, List<DocumentMapping>>();
-        var anyReference = false;
-        foreach (var table in tables)
-        {
-            var referenced = new List<DocumentMapping>();
-            foreach (var foreignKey in table.ForeignKeys)
-            {
-                if (mappingFor(foreignKey.ReferencedType) is not { } target) continue;
-                if (ReferenceEquals(target, table) || !tables.Contains(target) || referenced.Contains(target)) continue;
-                referenced.Add(target);
-            }
-
-            references[table] = referenced;
-            anyReference |= referenced.Count > 0;
-        }
-
-        if (!anyReference) return null;
-
-        if (rank(tables, references) is not { } ranks) return null;
-
-        // A table both written and deleted in the run keeps the run as queued
-        var written = new HashSet<DocumentMapping>();
-        var deleted = new HashSet<DocumentMapping>();
-        for (var i = start; i < end; i++)
-        {
-            (isDelete(operations[i]) ? deleted : written).Add(tableOf[i - start]);
-        }
-
-        if (written.Overlaps(deleted)) return null;
-
-        // Deletes first, referencing tables before referenced ones; then writes, referenced tables first
-        int sortKey(int index)
-        {
-            var table = tableOf[index - start];
-            return isDelete(operations[index]) ? -1 - ranks[table] : ranks[table];
-        }
-
-        var indexes = Enumerable.Range(start, end - start).ToArray();
-        var sorted = indexes.OrderBy(sortKey).ToArray(); // OrderBy is stable
-
-        if (sorted.SequenceEqual(indexes)) return null;
-
-        return sorted.Select(i => operations[i]).ToArray();
-    }
-
-    /// <summary>
-    ///     Each table's place in an order where every table comes after the tables it references, or null for a cycle.
-    ///     Ties keep the order the tables first appeared in.
-    /// </summary>
-    private static Dictionary<DocumentMapping, int>? rank(List<DocumentMapping> tables,
-        Dictionary<DocumentMapping, List<DocumentMapping>> references)
-    {
-        var ranks = new Dictionary<DocumentMapping, int>();
-        var visiting = new HashSet<DocumentMapping>();
-        var next = 0;
-
-        bool visit(DocumentMapping table)
-        {
-            if (ranks.ContainsKey(table)) return true;
-            if (!visiting.Add(table)) return false; // a cycle
-
-            foreach (var referenced in references[table])
-            {
-                if (!visit(referenced)) return false;
-            }
-
-            visiting.Remove(table);
-            ranks[table] = next++;
-            return true;
-        }
-
-        foreach (var table in tables)
-        {
-            if (!visit(table)) return null;
-        }
-
-        return ranks;
-    }
 }

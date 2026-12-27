@@ -108,7 +108,7 @@ internal partial class FisherSession : IDocumentSession, ITenantOperations, ISto
     private Dictionary<Type, object>? _itemMap;
     private IStorageSerializer? _storageSerializer;
     private int _tempTableNumber;
-    private FisherVersionTracker? _versionTracker;
+    private StorageVersionTracker? _versionTracker;
     private Storage.Sequences.EnlistedStorageDatabase? _enlistedDatabase;
 
     private IFisherSessionLogger _logger = NulloFisherLogger.Flyweight;
@@ -2083,7 +2083,7 @@ internal partial class FisherSession : IDocumentSession, ITenantOperations, ISto
         : LazilyCreate(ref _enlistedDatabase, () => new Storage.Sequences.EnlistedStorageDatabase(FisherDatabase));
 
     IVersionTracker IStorageSession.Versions
-        => LazilyCreate(ref _versionTracker, static () => new FisherVersionTracker());
+        => LazilyCreate(ref _versionTracker, static () => new StorageVersionTracker());
 
     /// <summary>
     ///     Build <paramref name="field" /> once, however many threads ask at once — see

@@ -124,7 +124,7 @@ These are the decisions that don't transfer from the sibling stores, and the rea
 | Transient retry | none needed | real Polly retry on `SQLITE_BUSY` / `SQLITE_LOCKED` |
 
 **Audit of fisher#463's three code items (2026-11-10): none needed a change.**
-`FisherVersionTracker`, `FisherSession._operationsLock` and `_lazyLock` already use `System.Threading.Lock`.
+`FisherVersionTracker` (since fisher#811 Weasel's `StorageVersionTracker`), `FisherSession._operationsLock` and `_lazyLock` already use `System.Threading.Lock`.
 `ReusedCommand` is already per connection-and-transaction, being constructed inside each execute loop, so a
 shared map would add lifetime risk for nothing. `HiloSequence.EnsureTableSync` blocks on the migration because
 `IIdentification.AssignIfMissing` and `HiloSequenceBase`'s sync advance are synchronous contracts; it is
@@ -939,7 +939,8 @@ Six things that are decisions rather than mechanics:
   guarded write compares against a version the session no longer remembers reading — a spurious
   `ConcurrencyException` at best, a stale write accepted at worst. One layer down,
   `FisherVersionTracker`'s two `Dictionary<Type, object>` fields were mutated unguarded by
-  `ForType`/`RevisionsFor`, which is the shape that loses an entry outright.
+  `ForType`/`RevisionsFor`, which is the shape that loses an entry outright. (The guarded tracker was lifted into
+  Weasel as `StorageVersionTracker`, lock included, and Fisher's copy was deleted for fisher#811.)
   **This is marten#4657/#4667 reached from the other side**: there, concurrent slices were handed
   separate sessions that *shared* a `VersionTracker`, an `ItemMap` and a `ChangeTrackers` list; here
   they share the session itself, which is a shorter route to the same place. `FisherSession.LazilyCreate`
@@ -3379,7 +3380,8 @@ discovered the hard way, and it means a document foreign key bites the moment it
   (referenced first), stably; a patch or `DeleteWhere` is a fence. Where Polecat compares document ids to leave a run
   that writes and deletes one document as queued, Fisher's write operations carry no untyped id, so a run that writes
   and deletes the same *table* is left as queued. `DocumentSchema.HasAnyForeignKeys` skips the pass for a store with
-  no keys.
+  no keys. Since fisher#811 the arranging itself is Weasel's `ForeignKeyWriteOrder` (weasel#972, lifted from this
+  class and Polecat's); Fisher passes `keyed`, the mapping as the table and the table as the conflict key.
 - **The identity can be the foreign key** (fisher#797): `DocumentMapping.IsIdentity` keeps a key on the id member
   from being duplicated (into a generated column called `id`, which `DuplicatedField` refuses), and the table puts
   the constraint on `id` itself.
