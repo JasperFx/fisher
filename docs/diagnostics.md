@@ -330,16 +330,16 @@ the container for the main store and for each ancillary store. What the contract
   Native AOT criteria are refused, since they need runtime code generation. The dialect itself, what it
   locks down and its shape rules are described in JasperFx's
   [Dynamic LINQ Queries](https://shared-libs.jasperfx.net/linq/dynamic-query).
-- **`<>`, and `not` over a comparison, follow SQL null semantics on a member that can be null**
-  <Badge type="tip" text="New in 2.4" />: `Note <> "x"` leaves out the documents with no note, as Marten and Polecat
-  do (it kept them before 2.4, [fisher#803](https://github.com/JasperFx/fisher/issues/803)). Reading a part of a date or time that Fisher cannot translate
-  (`DueDate.Date`, `Window.TotalHours`) is refused; compare the whole value against a range instead.
-- **One shape is refused because Fisher would answer it wrongly**, not because it fails to parse: `not`
-  over a string method (`Contains`, `StartsWith`, `EndsWith`, `Equals`) on a member that can be null. A
-  string method on a null member is unknown to SQL, so the negation leaves those rows out where the text,
-  read with null propagation, keeps them. Say what null should do — `not Note.Contains("x") or Note = null`,
-  or `Note != null and not Note.Contains("x")` — and it runs. A member the document declares non-nullable
-  is not affected.
+- **Reading a part of a date or time that Fisher cannot translate** (`DueDate.Date`, `Window.TotalHours`) is
+  refused; compare the whole value against a range instead.
+- **`<>`, `not` over a comparison, and `not` over a string method on a member that can be null are refused**
+  <Badge type="tip" text="New in 2.5" />, as Marten and Polecat refuse them. Fisher follows SQL null semantics
+  since 2.4 ([fisher#803](https://github.com/JasperFx/fisher/issues/803)), so `Note <> "x"`, `not (Note = "x")` or
+  `not Note.Contains("x")` would leave out the documents with no note, where the text read as C# keeps them. Say
+  what null should do — `Note <> "x" or Note = null` keeps those rows, `Note != null and Note <> "x"` drops them —
+  and it runs. A member the document declares non-nullable is not affected. In 2.4.0 only the string-method form
+  was refused, and the others silently left the null rows out
+  ([fisher#808](https://github.com/JasperFx/fisher/issues/808)).
 
 - **`OrderByMetadata` orders by a metadata column** (jasperfx#1058, JasperFx 2.93) —
   `DocumentMetadataOrder.NewestFirst` is "newest first". The metadata key comes first, then a given

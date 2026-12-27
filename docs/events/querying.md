@@ -18,6 +18,9 @@ var state = await session.Events.FetchStreamStateAsync(streamId);
 var @event = await session.Events.LoadAsync(eventId);
 ```
 
+<Badge type="tip" text="New in 2.5" /> Under conjoined tenancy, `LoadAsync()` only finds events of the session's
+tenant: loading another tenant's event by id returns `null`, as in Marten. <!-- Jeremy to review -->
+
 ## Aggregating
 
 ```cs

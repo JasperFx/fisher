@@ -270,6 +270,33 @@ public class query_across_all_sharded_databases : IAsyncLifetime
         aggregate.Single().Tenants.ShouldBe(["red"]);
     }
 
+    /// <summary>
+    ///     fisher#818 (marten#6464): loading an event by id is filtered by tenant now, and a session opened by
+    ///     <c>QueryAcrossAllDatabasesAsync</c> keeps its scope: every tenant, or only the tenants it names.
+    /// </summary>
+    [Fact]
+    public async Task loading_an_event_by_id_keeps_the_query_scope()
+    {
+        var eventIds = new Dictionary<string, Guid>();
+        foreach (var tenant in _streams.Keys)
+        {
+            await using var session = theStore.QuerySession(tenant);
+            eventIds[tenant] = (await session.Events.FetchStreamAsync(_streams[tenant], token: Token)).Single().Id;
+        }
+
+        var all = await queryAll<IEvent>(async (session, ct) =>
+            await session.Events.LoadAsync(eventIds["blue"], ct) is { } found ? [found] : []);
+        all.Single().TenantId.ShouldBe("blue");
+
+        var scoped = await queryTenants<IEvent>(async (session, ct) =>
+            await session.Events.LoadAsync(eventIds["red"], ct) is { } found ? [found] : [], "blue", "green");
+        scoped.ShouldBeEmpty();
+
+        await using var red = theStore.QuerySession("red");
+        (await red.Events.LoadAsync(eventIds["blue"], Token)).ShouldBeNull();
+        (await red.Events.LoadAsync(eventIds["red"], Token)).ShouldNotBeNull().TenantId.ShouldBe("red");
+    }
+
     [Fact]
     public async Task tenant_ids_read_only_those_tenants_in_only_their_files()
     {
