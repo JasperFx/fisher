@@ -564,12 +564,16 @@ builder.Services.AddHealthChecks().AddFisherParkedIdentitiesHealthCheck();
 ```
 
 While Degraded, the description lists the parked identities too, at most ten per projection, with the stream's
-[natural key](/events/natural-keys) in brackets when the aggregate has one:
+[natural key](/events/natural-keys) in brackets when the aggregate has one, and the result's `Data` carries the
+listed identities by projection name:
 
 ```
-3 projection identities are parked: WeighIn (tenant *DEFAULT*): 1, Order (tenant *DEFAULT*): 2. Parked:
-WeighIn: 0b0e5c1e-...; Order: 5d2f9a10-... (ORD-1001), 8c41e7b2-...
+3 projection identities are parked: WeighIn (tenant *DEFAULT*): 1, Order (tenant *DEFAULT*): 2. Parked identities:
+Order: 5d2f9a10-... (ORD-1001), 8c41e7b2-...; WeighIn: 0b0e5c1e-...
 ```
+
+Since JasperFx 3.39 the check is JasperFx's shared `ParkedIdentityHealthCheck`, as in Marten and Polecat. The
+listing now starts `Parked identities:`, orders the projections by name, and ends a long list with ` and N more`.
 
 It reports **Unhealthy** while a shard is paused at the parking cap
 (`Projections.Errors.MaxParkedIdentitiesPerShard`), and names the shard. A parked identity holds back one

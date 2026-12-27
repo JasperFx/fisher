@@ -105,62 +105,13 @@ namespace Fisher.Tests.Unions
             _database.Dispose();
         }
 
-        private static async Task<string[]> names(IQueryable<EvolvingV2.EvolvingInvoice> query)
-            => (await query.Select(x => x.Name).ToListAsync(Token)).Order().ToArray();
-
-        [Fact]
-        public async Task rows_stored_before_a_case_gained_a_property_are_still_that_case()
-        {
-            // Version 2 adds ExpiryYear to the card and reads the same table
-            await using (var session = _store.LightweightSession())
-            {
-                session.Store(new EvolvingV2.EvolvingInvoice
-                {
-                    Id = Guid.NewGuid(), Name = "new card", Payment = new EvolvingV2.EvolvingCard("1234", 2029)
-                });
-                await session.SaveChangesAsync(Token);
-            }
-
-            await using var query = _store.QuerySession();
-            var docs = query.Query<EvolvingV2.EvolvingInvoice>();
-
-            // What loads, and what LINQ now agrees with
-            var loaded = await docs.ToListAsync(Token);
-            loaded.Where(x => x.Payment.Value is EvolvingV2.EvolvingCard).Select(x => x.Name).Order()
-                .ShouldBe(["new card", "old card"]);
-
-            (await names(docs.Where(x => x.Payment.Value is EvolvingV2.EvolvingCard))).ShouldBe(["new card", "old card"]);
-            (await names(docs.Where(x => !(x.Payment.Value is EvolvingV2.EvolvingCard)))).ShouldBe(["old cash"]);
-            (await names(docs.Where(x => x.Payment.Value is EvolvingCash))).ShouldBe(["old cash"]);
-
-            // A member that did not change still finds the old row
-            (await names(docs.Where(x => ((EvolvingV2.EvolvingCard)x.Payment.Value!).Last4 == "1234")))
-                .ShouldBe(["new card", "old card"]);
-        }
-
         [Fact]
         public async Task a_case_still_requires_the_property_that_tells_it_from_another_case()
         {
-            await using (var session = _store.LightweightSession())
-            {
-                session.Store(new EvolvingV2.EvolvingLedger
-                {
-                    Id = Guid.NewGuid(), Name = "deposit", Entry = new EvolvingV2.Deposit(10m)
-                });
-                session.Store(new EvolvingV2.EvolvingLedger
-                {
-                    Id = Guid.NewGuid(), Name = "withdrawal", Entry = new EvolvingV2.Withdrawal(5m, 3, 12)
-                });
-                await session.SaveChangesAsync(Token);
-            }
-
+            // The rows themselves are the shared one_case_whose_shape_contains_the_other_is_told_apart_by_what_it_lacks
+            // (jasperfx#1529, fisher#814); what is Fisher's is the SQL.
             await using var query = _store.QuerySession();
             var docs = query.Query<EvolvingV2.EvolvingLedger>();
-
-            (await docs.Where(x => x.Entry.Value is EvolvingV2.Deposit).Select(x => x.Name).ToListAsync(Token))
-                .ShouldBe(["deposit"]);
-            (await docs.Where(x => x.Entry.Value is EvolvingV2.Withdrawal).Select(x => x.Name).ToListAsync(Token))
-                .ShouldBe(["withdrawal"]);
 
             // Withdrawal is told from Deposit by what Deposit lacks, Code and Teller, so those stay required;
             // Amount, which Deposit writes too, tells nothing apart and is not required
@@ -207,69 +158,6 @@ namespace Fisher.Tests.Unions
             session.Store(new Till { Id = id, Name = "x", Tender = new Card("1234", DateTimeOffset.UnixEpoch) });
             await session.SaveChangesAsync(Token);
             return id;
-        }
-
-        [Fact]
-        public async Task patching_the_value_of_a_union_is_refused_and_nothing_is_written()
-        {
-            var id = await storeAsync();
-
-            await using (var session = _store.LightweightSession())
-            {
-                // fisher#782: the patch's own wording, the one Marten and Polecat use, not the LINQ one
-                Should.Throw<BadLinqExpressionException>(() =>
-                        session.Patch<Till>(id).Set(x => x.Tender.Value, (object)7))
-                    .Message.ShouldContain("a member of a case has no fixed path");
-
-                Should.Throw<BadLinqExpressionException>(() =>
-                        session.Patch<Till>(id).Set(x => ((Card)x.Tender.Value!).Last4, "9999"))
-                    .Message.ShouldContain("a member of a case has no fixed path");
-
-                Should.Throw<BadLinqExpressionException>(() =>
-                        session.Patch<Till>(id).Set(x => (x.Tender.Value as Card)!.Last4, "9999"))
-                    .Message.ShouldContain("a member of a case has no fixed path");
-
-                await session.SaveChangesAsync(Token);
-            }
-
-            await using var query = _store.QuerySession();
-            (await query.LoadAsync<Till>(id, Token))!.Tender.Value.ShouldBe(new Card("1234", DateTimeOffset.UnixEpoch));
-        }
-
-        /// <summary>
-        ///     fisher#782. The whole union member has a fixed path, so <c>Set</c> writes the new active case in place of
-        ///     the old one, as Marten and Polecat do (polecat#1234's <c>patching_the_whole_union_member_still_works</c>).
-        /// </summary>
-        [Fact]
-        public async Task patching_the_whole_union_member_writes_the_new_case()
-        {
-            var id = await storeAsync();
-
-            await using (var session = _store.LightweightSession())
-            {
-                session.Patch<Till>(id).Set(x => x.Tender, new Tender(7));
-                await session.SaveChangesAsync(Token);
-            }
-
-            await using (var query = _store.QuerySession())
-            {
-                (await query.LoadAsync<Till>(id, Token))!.Tender.Value.ShouldBe(7);
-            }
-
-            // Back to an object case, and the LINQ type test sees the new case too
-            var card = new Card("5678", DateTimeOffset.UnixEpoch);
-            await using (var session = _store.LightweightSession())
-            {
-                session.Patch<Till>(id).Set(x => x.Tender, new Tender(card));
-                await session.SaveChangesAsync(Token);
-            }
-
-            await using (var query = _store.QuerySession())
-            {
-                (await query.LoadAsync<Till>(id, Token))!.Tender.Value.ShouldBe(card);
-                (await query.Query<Till>().Where(x => x.Tender.Value is Card).Select(x => x.Id).ToListAsync(Token))
-                    .ShouldBe([id]);
-            }
         }
 
         [Fact]

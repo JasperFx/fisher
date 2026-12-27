@@ -119,47 +119,6 @@ public class aggregate_write_cache_interleaving : IAsyncLifetime
         await session.SaveChangesAsync();
     }
 
-    /// <summary>A fetch whose unit of work commits, so the write-back runs.</summary>
-    private async Task<IEventStream<VoteTally>> FetchAndCommitOtherWorkAsync()
-    {
-        await using var session = _store.LightweightSession();
-
-        var stream = await session.Events.FetchForWriting<VoteTally>(_streamId, Token);
-
-        session.Store(new VoteReceipt { Id = Guid.NewGuid() });
-        await session.SaveChangesAsync(Token);
-
-        return stream;
-    }
-
-    private async Task<int> VotesOnANewFetchAsync()
-    {
-        await using var session = _store.LightweightSession();
-        return (await session.Events.FetchForWriting<VoteTally>(_streamId, Token)).Aggregate!.Votes;
-    }
-
-    [Fact]
-    public async Task a_commit_between_the_reads_on_a_cache_miss_is_not_folded_twice()
-    {
-        _cache.BeforeNextTake = AppendAsync;
-
-        await FetchAndCommitOtherWorkAsync();
-
-        (await VotesOnANewFetchAsync()).ShouldBe(2);
-    }
-
-    [Fact]
-    public async Task a_commit_between_the_reads_on_a_cache_hit_is_not_folded_twice()
-    {
-        await FetchAndCommitOtherWorkAsync();
-
-        _cache.BeforeNextTake = AppendAsync;
-
-        await FetchAndCommitOtherWorkAsync();
-
-        (await VotesOnANewFetchAsync()).ShouldBe(2);
-    }
-
     /// <summary>The aggregate agrees with the version it is labelled with, which is what the fix provides.</summary>
     [Fact]
     public async Task the_aggregate_handed_back_is_at_the_version_read()

@@ -148,6 +148,18 @@ ETagHelpers.Format(revision);
 ETagHelpers.IfNoneMatchMatches(httpContext, etag);
 ```
 
+### Shared with Marten and Polecat
+
+Since JasperFx 3.39 the entity tags, the `404` / `304` / `ETag` decision and the cursor-page envelope come from
+the shared `JasperFx.Events.AspNetCore` package, which `Fisher.AspNetCore` references. `ETagHelpers` forwards to
+its `HttpETags`, `StreamOne`, `StreamEventState` and `StreamAggregate` decide through `ConditionalResponses`, and
+`StreamPagedByCursor` writes its page with `CursorPageEnvelope`, still sending the cursor in `x-next-cursor`. The
+responses are the same as before, with two rules that are now the same in all three stores:
+
+- **An empty entity tag never matches**, not even `If-None-Match: *`. Fisher's own results never send an empty tag,
+  so this only shows in a result of your own built on `ETagHelpers`.
+- **A lower-case `w/` prefix counts as weak**, as `W/` always has.
+
 ## Health check
 
 ```cs
@@ -176,6 +188,11 @@ journal mode is not WAL, because that misconfiguration presents as a slow projec
 operator finds out the warning mattered, and its stuck-mark message says so.
 
 What it reads is the **poll-cycle age**, with the gap heuristic as the secondary signal.
+
+Since JasperFx 3.39 the check is JasperFx's shared `HighWaterMarkHealthCheck`, as in Marten and Polecat, judging a
+store whose daemon runs in `Solo` or `HotCold` mode. With `HighWaterLivenessInterval` above zero it judges the
+poll-cycle age; with the touch turned off it judges the sequence gap. The WAL hint is still added to a stuck mark's
+description.
 
 ::: warning
 The extended progression `heartbeat` column is **not** an option and cannot be used for this. JasperFx

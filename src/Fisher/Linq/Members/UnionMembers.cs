@@ -52,18 +52,29 @@ internal static class UnionMemberAccess
     }
 
     /// <summary>
-    ///     <c>(Card)x.Payment.Value</c>: a conversion of a union's <c>Value</c> to one of its cases.
+    ///     <c>(Card)x.Payment.Value</c>, or <c>(x.Payment.Value as Card)</c>: a conversion of a union's <c>Value</c> to
+    ///     one of its cases.
     /// </summary>
+    /// <remarks>
+    ///     fisher#814 (jasperfx#1529): the <c>as</c> form reads a case member exactly as the cast does, matching only
+    ///     rows holding that case. It used to fall through to a plain member path that matched nothing at all. An
+    ///     <c>as</c> to a nullable primitive names its underlying case.
+    /// </remarks>
     internal static bool TryMatchCaseConversion(Expression expression,
         [NotNullWhen(true)] out MemberExpression? unionMember, [NotNullWhen(true)] out Type? caseType)
     {
         unionMember = null;
         caseType = null;
 
-        if (expression is UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked } convert
+        if (expression is UnaryExpression
+            {
+                NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked or ExpressionType.TypeAs
+            } convert
             && TryMatchValueAccess(convert.Operand, out unionMember))
         {
-            caseType = convert.Type;
+            caseType = convert.NodeType == ExpressionType.TypeAs
+                ? Nullable.GetUnderlyingType(convert.Type) ?? convert.Type
+                : convert.Type;
             return true;
         }
 

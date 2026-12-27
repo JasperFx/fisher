@@ -122,90 +122,6 @@ public class union_members : IAsyncLifetime
     private static Guid[] Sorted(params Guid[] ids) => ids.OrderBy(x => x).ToArray();
 
     [Fact]
-    public async Task a_document_with_a_union_member_round_trips()
-    {
-        await using var session = _store.QuerySession();
-        var till = await session.LoadAsync<Till>(_card, Token);
-
-        till!.Tender.Value.ShouldBe(new Card("1234", Expiry));
-        (await session.LoadAsync<Till>(_cash, Token))!.Tender.Value.ShouldBe(7);
-    }
-
-    [Fact]
-    public async Task a_type_test_finds_an_object_case()
-        => (await TillsAsync(x => x.Tender.Value is Card)).ShouldBe(Sorted(_card, _otherCard));
-
-    [Fact]
-    public async Task a_type_test_finds_a_primitive_case()
-    {
-        (await TillsAsync(x => x.Tender.Value is int)).ShouldBe([_cash]);
-        (await TillsAsync(x => x.Tender.Value is string)).ShouldBe([_voucher]);
-    }
-
-    [Fact]
-    public async Task a_negated_type_test_keeps_the_other_cases()
-        => (await TillsAsync(x => !(x.Tender.Value is Card) && x.Tender.Value != null))
-            .ShouldBe(Sorted(_cash, _voucher));
-
-    [Fact]
-    public async Task the_default_union_is_a_null_test()
-    {
-        (await TillsAsync(x => x.Tender.Value == null)).ShouldBe([_empty]);
-        (await TillsAsync(x => x.Tender.Value != null)).ShouldBe(Sorted(_card, _otherCard, _cash, _voucher));
-    }
-
-    [Fact]
-    public async Task a_case_member_is_compared()
-        => (await TillsAsync(x => ((Card)x.Tender.Value!).Last4 == "1234")).ShouldBe([_card]);
-
-    [Fact]
-    public async Task a_case_member_does_not_match_a_row_of_another_case_holding_the_same_text()
-        // The voucher row's whole value is "1234"; only the card's Last4 may match.
-        => (await TillsAsync(x => ((Card)x.Tender.Value!).Last4 != "5678")).ShouldBe([_card]);
-
-    [Fact]
-    public async Task a_timestamp_inside_a_case_compares_as_an_instant()
-        => (await TillsAsync(x => ((Card)x.Tender.Value!).Expires > Expiry.AddYears(1))).ShouldBe([_otherCard]);
-
-    [Fact]
-    public async Task a_primitive_case_is_compared_through_its_cast()
-    {
-        (await TillsAsync(x => (int)x.Tender.Value! > 5)).ShouldBe([_cash]);
-        (await TillsAsync(x => (string)x.Tender.Value! == "1234")).ShouldBe([_voucher]);
-    }
-
-    [Fact]
-    public async Task a_nullable_union_member_is_tested_through_its_value()
-        => (await TillsAsync(x => x.Maybe!.Value.Value is Card)).ShouldBe([_card]);
-
-    [Fact]
-    public async Task a_case_member_can_be_ordered_and_selected()
-    {
-        await using var session = _store.QuerySession();
-
-        var last4 = await session.Query<Till>()
-            .Where(x => x.Tender.Value is Card)
-            .OrderByDescending(x => ((Card)x.Tender.Value!).Last4)
-            .Select(x => ((Card)x.Tender.Value!).Last4)
-            .ToListAsync(Token);
-
-        last4.ShouldBe(["5678", "1234"]);
-    }
-
-    [Fact]
-    public async Task overlapping_object_cases_are_told_apart_by_what_one_lacks()
-    {
-        (await AccountsAsync(x => x.Last.Value is Deposited)).ShouldBe(Sorted(_smallDeposit, _bigDeposit));
-        (await AccountsAsync(x => x.Last.Value is Withdrawn)).ShouldBe([_bigWithdrawal]);
-    }
-
-    [Fact]
-    public async Task a_member_shared_by_two_cases_is_read_only_for_the_cast_case()
-        // Withdrawn(500) also stores amount = 500 at the same path. Without the case test in the locator
-        // it would come back here.
-        => (await AccountsAsync(x => ((Deposited)x.Last.Value!).Amount > 100m)).ShouldBe([_bigDeposit]);
-
-    [Fact]
     public async Task the_sql_carries_the_json_type_test()
     {
         await using var session = _store.QuerySession();
@@ -218,48 +134,12 @@ public class union_members : IAsyncLifetime
     // ---- refusals ----
 
     [Fact]
-    public async Task a_bare_value_is_refused_by_name()
-    {
-        await using var session = _store.QuerySession();
-        var ex = Should.Throw<BadLinqExpressionException>(() =>
-            session.ToSql(session.Query<Till>().Where(x => x.Tender.Value == (object)"1234")));
-        ex.Message.ShouldContain("is a union");
-    }
-
-    [Fact]
-    public async Task the_whole_union_is_refused_as_an_ordering_key()
-    {
-        await using var session = _store.QuerySession();
-        var ex = Should.Throw<BadLinqExpressionException>(() =>
-            session.ToSql(session.Query<Till>().OrderBy(x => x.Tender)));
-        ex.Message.ShouldContain("union member 'Tender'");
-    }
-
-    [Fact]
-    public async Task a_type_that_is_not_a_case_is_refused_naming_the_cases()
-    {
-        await using var session = _store.QuerySession();
-        var ex = Should.Throw<BadLinqExpressionException>(() =>
-            session.ToSql(session.Query<Till>().Where(x => x.Tender.Value is DateTime)));
-        ex.Message.ShouldContain("Card, Int32, String");
-    }
-
-    [Fact]
     public async Task an_object_case_compared_whole_is_refused()
     {
         var card = new Card("1234", Expiry);
         await using var session = _store.QuerySession();
         Should.Throw<BadLinqExpressionException>(() =>
             session.ToSql(session.Query<Till>().Where(x => (Card)x.Tender.Value! == card)));
-    }
-
-    [Fact]
-    public async Task two_primitive_cases_of_one_json_kind_are_refused()
-    {
-        await using var session = _store.QuerySession();
-        var ex = Should.Throw<BadLinqExpressionException>(() =>
-            session.ToSql(session.Query<Oddity>().Where(x => x.Size.Value is int)));
-        ex.Message.ShouldContain("Int64");
     }
 
     [Fact]

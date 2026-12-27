@@ -12,12 +12,32 @@ equivalent for and never will.
 [CLAUDE.md](CLAUDE.md) has the architecture and the SQLite traps. This document is the compliance
 scoreboard and the things that are true right now but not obvious from either.
 
-**6217 tests green on net10.0 and 6252 on net11.0** — 6070 (net10.0) / 6105 (net11.0) in `Fisher.Tests`, 91 in
-`Fisher.AspNetCore.Tests` and 56 in `Fisher.EntityFrameworkCore.Tests`. 2467 (2469 on net11.0) of
-them are shared cross-store compliance tests — 1479 event sourcing and 988 (990 on net11.0) document.
-The 30 tests only net11.0 runs are `Fisher.Tests.Unions` and the union-typed events docs sample
-(`union_event_samples`): C# 15 union types compile there alone.
-On JasperFx **3.38.2** / Weasel **10.5.2**, and the .NET 11 GA (11.0.0) Microsoft packages on net11.0.
+**6649 tests green on net10.0 and 6679 on net11.0** — 6509 (net10.0) / 6539 (net11.0) in `Fisher.Tests`, 84 in
+`Fisher.AspNetCore.Tests` and 56 in `Fisher.EntityFrameworkCore.Tests`. 3022 (3044 on net11.0) of
+them are shared cross-store compliance tests — 1920 (1925 on net11.0) event sourcing and 1102 (1119 on net11.0) document.
+The 30 tests only net11.0 runs are the union facts of the shared suites (jasperfx#1529), what is left of
+`Fisher.Tests.Unions` and the union-typed events docs sample (`union_event_samples`): C# 15 union types compile there
+alone.
+On JasperFx **3.39.0** / Weasel **10.5.2**, and the .NET 11 GA (11.0.0) Microsoft packages on net11.0.
+
+## JasperFx 3.39: fisher#814 and fisher#815
+
+JasperFx 3.39 (from 3.38.2) adds no compliance suite, only facts behind new capability flags (jasperfx#1538, #1545).
+`FisherComplianceFixture.Jfx339.cs` and `FisherDocumentComplianceFixture.Jfx339.cs` turn on what Fisher supports, which
+is nearly all of it, and say why beside each flag left off: `SupportsIdentityMapForAggregates` (never read),
+`ExcludesArchivedEventsFromLiveFetchesForWriting` (Fisher keeps archived events in the fold),
+`SupportsExpectedVersionAssertions` (Fisher has none), `SelectsAnIndexPastTheEndAsDefault` (Fisher's `Select` throws
+`IndexOutOfRangeException` past the end) and `SupportsHoldingASaveAtCommit` (SQLite serializes writers). One fact is
+skipped by name: `each_tenant_view_keeps_its_own_identity_map`, because storing a second instance under a mapped id
+throws in Fisher. The union fact found one Fisher bug: `(x.U.Value as Case).Member` matched nothing, and now reads the
+case as the cast does. Fisher's copies of the natural-key and prior-version-mark validations, the side-effect scan,
+`BuildEvent`'s envelope branch and the tag value-type checks are deleted in favour of JasperFx's (jasperfx#1526, #1533).
+The parked-identities and high-water health checks forward to JasperFx's (jasperfx#1532), keeping their public types;
+the high-water check now judges `HotCold` as well as `Solo`. `IDocumentWriteOperations.ForTenant` forwards to the
+session's own (jasperfx#1502). Local tests a shared fact now covers are deleted; those asserting more (raw rows, SQL
+text, Fisher-only shapes, doc samples) stay. fisher#815: `Fisher.AspNetCore` takes `JasperFx.Events.AspNetCore` for its
+ETags, conditional responses and cursor envelope, with every public type where it was. Projection rollouts (#816) are
+not in the package yet, so `ProjectionRolloutCompliance` is not enrolled.
 
 ## The issue sweep of 2026-12-25: fisher#806, #809, part of #804, Marten 10.7 parity, JasperFx 3.38.2 and Weasel 10.5.2
 
@@ -1855,9 +1875,9 @@ Three of the seven turned up a real defect or a wrong premise, which is the usef
 
 ## Where we are against the compliance suites
 
-`JasperFx.Events.ComplianceTests` 3.38.2 ships 132 suites; Fisher enrolls **132 of them, 2467 (2469 on net11.0) tests**, counting
+`JasperFx.Events.ComplianceTests` 3.39.0 ships 132 suites; Fisher enrolls **132 of them, 3022 (3044 on net11.0) tests**, counting
 the vector projection suite from `JasperFx.Events.ComplianceTests.DotNet` in place of the one excused (`BackfillCompliance`).
-Fisher passes **2467 (2469 on net11.0) of them, across all
+Fisher passes **3022 (3044 on net11.0) of them, across all
 132 suites**. Every suite compiles; every one is also subclassed and running. The five that did not
 pass on the 2.65.0 pin were the upstream ones described at the top of this file, and 2.66.0 closed
 all five.
@@ -2027,9 +2047,9 @@ naming.
 **Green on all one hundred thirty-two is not the same as feature-complete.** The suites cover what is portable
 across stores; "Deliberate gaps" below is still the honest list of what Fisher does not do.
 
-### Green — 132 suites, 2467 (2469 on net11.0) tests
+### Green — 132 suites, 3022 (3044 on net11.0) tests
 
-Event sourcing — 100 suites, 1479 tests:
+Event sourcing — 100 suites, 1920 (1925 on net11.0) tests:
 
 | Suite | Tests |
 |---|---|
@@ -2048,7 +2068,7 @@ Event sourcing — 100 suites, 1479 tests:
 | `StringStreamIdentityCompliance` | 21 |
 | `EventStoreExplorerCompliance` | 18 |
 | `NaturalKeyCompliance` | 27 |
-| `NaturalKeyRegistrationCompliance` | 13 |
+| `NaturalKeyRegistrationCompliance` | 15 |
 | `MappedNaturalKeyCompliance` | 7 |
 | `AggregateStreamStatsCompliance` | 13 |
 | `StreamArchivingCompliance` | 35 |
@@ -2057,28 +2077,28 @@ Event sourcing — 100 suites, 1479 tests:
 | `ProjectionStepThroughCompliance` | 4 |
 | `StreamStateQueryCompliance` | 15 |
 | `EventDataQueryCompliance` | 15 |
-| `AggregateWriteCacheCompliance` | 14 |
-| `StrongTypedIdentityCompliance` | 14 |
+| `AggregateWriteCacheCompliance` | 144 |
+| `StrongTypedIdentityCompliance` | 17 |
 | `FetchForWritingCompliance` | 33 |
 | `StreamQueryPlanCompliance` | 13 |
-| `FetchLatestCompliance` | 17 |
+| `FetchLatestCompliance` | 59 |
 | `PendingEventAgeCompliance` | 12 |
 | `EventRangeCountCompliance` | 12 |
-| `ProjectionLagHealthCheckCompliance` | 6 |
+| `ProjectionLagHealthCheckCompliance` | 16 |
 | `DcbStreamIdentityTagCompliance` | 13 |
-| `SingleTagProjectionCompliance` | 14 |
+| `SingleTagProjectionCompliance` | 20 |
 | `TagValueListingCompliance` | 20 |
 | `EventTagReadCompliance` | 10 |
 | `SingleStreamRebuildCompliance` | 12 |
 | `AlwaysEnforceConsistencyCompliance` | 11 |
 | `ConjoinedEventTenancyCompliance` | 26 |
-| `EventDataMaskingCompliance` | 13 |
+| `EventDataMaskingCompliance` | 21 |
 | `RebuildAndCatchUpCompliance` | 11 |
-| `StreamCompactingCompliance` | 19 |
+| `StreamCompactingCompliance` | 24 |
 | `StreamReadCompliance` | 11 |
 | `SubscriptionCompliance` | 11 |
 | `FlatTableProjectionCompliance` | 10 |
-| `MultiStreamProjectionCompliance` | 14 |
+| `MultiStreamProjectionCompliance` | 17 |
 | `EventMetadataCompliance` | 23 |
 | `ProjectionStatusCompliance` | 9 |
 | `ProjectionSideEffectCompliance` | 12 |
@@ -2091,7 +2111,7 @@ Event sourcing — 100 suites, 1479 tests:
 | `BinaryEventSerializationCompliance` | 6 |
 | `DcbHasTagLinqCompliance` | 6 |
 | `DeadLetterCompliance` | 6 |
-| `ProjectionCoordinatorCompliance` | 14 |
+| `ProjectionCoordinatorCompliance` | 16 |
 | `SnapshotLifecycleCompliance` | 15 |
 | `StringIdentitySingleStreamCompliance` | 6 |
 | `AggregateToLinqOperatorCompliance` | 5 |
@@ -2107,34 +2127,34 @@ Event sourcing — 100 suites, 1479 tests:
 | `DcbDateOnlyTagCompliance` | 6 |
 | `AggregationConventionCompliance` | 30 |
 | `AsyncFetchForWritingCompliance` | 41 |
-| `AsyncFetchLatestCompliance` | 24 |
+| `AsyncFetchLatestCompliance` | 68 |
 | `DaemonErrorHandlingCompliance` | 3 |
-| `DcbConjoinedTenancyCompliance` | 11 |
-| `DcbTagLifecycleCompliance` | 31 |
-| `EventAppendCompliance` | 13 |
+| `DcbConjoinedTenancyCompliance` | 12 |
+| `DcbTagLifecycleCompliance` | 40 |
+| `EventAppendCompliance` | 13 (18 on net11.0) |
 | `EventFailureCategoryCompliance` | 6 |
 | `EventSkippingCompliance` | 6 |
 | `EventTypeMappingCompliance` | 5 |
 | `ExtendedProgressionCompliance` | 21 |
 | `HighWaterAdvanceCompliance` | 7 |
 | `LiveFetchForWritingCompliance` | 33 |
-| `LiveFetchLatestCompliance` | 17 |
+| `LiveFetchLatestCompliance` | 59 |
 | `MultiDatabaseDaemonCompliance` | 3 |
-| `MultiDatabaseTenancyCompliance` | 17 |
+| `MultiDatabaseTenancyCompliance` | 23 |
 | `ProjectionValidationCompliance` | 7 |
 | `ReadYourWritesCompliance` | 9 |
 | `StreamIdentityGuardCompliance` | 18 |
 | `StringKeyedAsyncFetchForWritingCompliance` | 41 |
-| `StringKeyedAsyncFetchLatestCompliance` | 24 |
+| `StringKeyedAsyncFetchLatestCompliance` | 68 |
 | `StringKeyedFetchForWritingCompliance` | 33 |
-| `StringKeyedFetchLatestCompliance` | 17 |
+| `StringKeyedFetchLatestCompliance` | 59 |
 | `StringKeyedLiveFetchForWritingCompliance` | 33 |
-| `StringKeyedLiveFetchLatestCompliance` | 17 |
+| `StringKeyedLiveFetchLatestCompliance` | 59 |
 | `TenantPartitionedEventsCompliance` | 11 |
 | `TransientBatchBuildCompliance` | 9 |
 | `VectorProjectionCompliance` | 10 |
 
-Documents — 32 suites, 988 (990 on net11.0) tests, through `FisherDocumentComplianceFixture`:
+Documents — 32 suites, 1102 (1119 on net11.0) tests, through `FisherDocumentComplianceFixture`:
 
 | Suite | Tests |
 |---|---|
@@ -2142,33 +2162,33 @@ Documents — 32 suites, 988 (990 on net11.0) tests, through `FisherDocumentComp
 | `SoftDeleteCompliance` | 17 |
 | `DocumentMetadataCompliance` | 16 |
 | `DocumentQueryCompliance` | 17 |
-| `DocumentConjoinedTenancyCompliance` | 15 |
+| `DocumentConjoinedTenancyCompliance` | 20 |
 | `DocumentSearchCompliance` | 15 |
 | `DocumentLoadAndStoreCompliance` | 15 |
 | `DocumentCommitListenerCompliance` | 10 |
 | `DocumentDeleteCompliance` | 10 |
-| `NumericRevisionCompliance` | 9 |
+| `NumericRevisionCompliance` | 19 |
 | `PendingStreamActionsCompliance` | 9 |
 | `DocumentSessionCompliance` | 7 |
 | `DocumentSessionEventsCompliance` | 5 |
-| `GuidOptimisticConcurrencyCompliance` | 10 |
+| `GuidOptimisticConcurrencyCompliance` | 28 |
 | `DocumentIndexUsageCompliance` | 10 |
 | `DateOnlyIdDocumentCompliance` | 7 |
-| `BinaryDocumentCompliance` | 8 |
+| `BinaryDocumentCompliance` | 25 |
 | `DocumentForeignKeyCompliance` | 15 |
-| `DocumentHierarchyCompliance` | 15 |
+| `DocumentHierarchyCompliance` | 17 |
 | `DocumentIdentityAssignmentCompliance` | 6 |
 | `DocumentWriteContractCompliance` | 15 |
 | `LinqAggregateCompliance` | 42 |
-| `LinqChildCollectionCompliance` | 45 |
+| `LinqChildCollectionCompliance` | 107 |
 | `LinqDateCompliance` | 13 |
 | `LinqGroupByCompliance` | 27 |
 | `LinqJoinCompliance` | 26 (28 on net11.0) |
 | `LinqOrderingAndPagingCompliance` | 115 |
 | `LinqSelectCompliance` | 107 |
 | `LinqStringCompliance` | 19 |
-| `LinqWhereCompliance` | 174 |
-| `PatchingCompliance` | 77 |
+| `LinqWhereCompliance` | 174 (187 on net11.0) |
+| `PatchingCompliance` | 77 (79 on net11.0) |
 | `StrongTypedDocumentIdCompliance` | 18 |
 
 ### Nothing in the fixture throws any more

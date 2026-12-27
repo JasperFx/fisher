@@ -17,143 +17,67 @@ namespace Fisher.AspNetCore.Daemon;
 ///     (<c>Events.EnableExtendedProgressionTracking</c>), so it works from any process, whichever one runs the shard.
 ///     Without extended tracking the check can only see what is parked.
 ///     While Degraded, the description lists the parked identities, at most ten per projection, with the stream's
-///     natural key beside its id when the aggregate has one (fisher#667).
+///     natural key beside its id when the aggregate has one (fisher#667), and the result's <c>Data</c> carries the
+///     listed identities by projection name.
 /// </remarks>
 public static class ParkedIdentitiesHealthCheckExtensions
 {
+    private static readonly string[] Tags = ["Fisher", "AsyncDaemon", "Parked"];
+
     /// <summary>Register the parked identities health check for the store <c>AddFisher</c> registered.</summary>
+    /// <remarks>
+    ///     Since JasperFx 3.39 the check is JasperFx's shared <see cref="ParkedIdentityHealthCheck" /> (jasperfx#1532), read
+    ///     over every database of the store. Fisher writes the shard failure columns, so the progression alone finds a
+    ///     shard paused at the cap, and no running daemon is consulted.
+    /// </remarks>
     public static IHealthChecksBuilder AddFisherParkedIdentitiesHealthCheck(this IHealthChecksBuilder builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
 
-        return builder.Add(new HealthCheckRegistration(nameof(ParkedIdentitiesHealthCheck),
-            services => new ParkedIdentitiesHealthCheck(services.GetRequiredService<IDocumentStore>()),
-            failureStatus: null,
-            tags: ["Fisher", "AsyncDaemon", "Parked"]));
+        return builder.Add(ParkedIdentityHealthCheck.CreateRegistration<IDocumentStore>(
+            ParkedIdentityHealthCheck.DefaultName, DatabasesOf, runningDaemons: null, Tags));
     }
 
     /// <summary>Register the parked identities health check for a store registered with <c>AddFisherStore&lt;T&gt;()</c>.</summary>
+    /// <inheritdoc cref="AddFisherParkedIdentitiesHealthCheck(IHealthChecksBuilder)" path="/remarks" />
     public static IHealthChecksBuilder AddFisherParkedIdentitiesHealthCheck<T>(this IHealthChecksBuilder builder)
         where T : class, IDocumentStore
     {
         ArgumentNullException.ThrowIfNull(builder);
 
-        return builder.Add(new HealthCheckRegistration($"{nameof(ParkedIdentitiesHealthCheck)}:{typeof(T).Name}",
-            services => new ParkedIdentitiesHealthCheck(services.GetRequiredService<T>()),
-            failureStatus: null,
-            tags: ["Fisher", "AsyncDaemon", "Parked"]));
+        return builder.Add(ParkedIdentityHealthCheck.CreateRegistration<T>(
+            ParkedIdentityHealthCheck.NameFor(typeof(T)), (store, token) => DatabasesOf(store, token),
+            runningDaemons: null, Tags));
     }
+
+    internal static ValueTask<IReadOnlyList<IEventDatabase>> DatabasesOf(IDocumentStore store, CancellationToken _)
+        => new(store.Tenancy.AllDatabases().Cast<IEventDatabase>().ToList());
 
     /// <summary>
     ///     Degraded while any identity is parked, Unhealthy while any shard is paused at the parking cap, in any of the
     ///     store's databases.
     /// </summary>
+    /// <remarks>
+    ///     Kept for applications that build the check themselves. It forwards to JasperFx's shared
+    ///     <see cref="ParkedIdentityHealthCheck" /> (jasperfx#1532), which the registration methods above add directly.
+    /// </remarks>
     public sealed class ParkedIdentitiesHealthCheck : IHealthCheck
     {
-        private readonly IDocumentStore _store;
+        private readonly ParkedIdentityHealthCheck _inner;
 
         /// <summary>Construct the check over a store.</summary>
         public ParkedIdentitiesHealthCheck(IDocumentStore store)
         {
-            _store = store;
+            ArgumentNullException.ThrowIfNull(store);
+            _inner = new ParkedIdentityHealthCheck(token => DatabasesOf(store, token));
         }
 
         /// <inheritdoc />
-        public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context,
+        public Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context,
             CancellationToken cancellationToken = default)
-        {
-            try
-            {
-                var atCap = new List<string>();
-                var parked = new List<string>();
-                var total = 0;
-
-                // Projection name -> how many identities are parked, and which databases have any
-                var byProjection = new Dictionary<string, int>();
-                var parkedIn = new List<(IEventDatabase Database, string[] Projections)>();
-
-                foreach (var database in _store.Tenancy.AllDatabases())
-                {
-                    var progress = await database.AllProjectionProgress(cancellationToken).ConfigureAwait(false);
-                    atCap.AddRange(progress
-                        .Where(x => x.Failure?.Category == ShardFailureCategory.ParkedLimitReached)
-                        .Select(x => x.ShardName));
-
-                    var counts = await ((IEventDatabase)database)
-                        .FetchParkedCountsAsync(null, cancellationToken).ConfigureAwait(false);
-
-                    foreach (var count in counts)
-                    {
-                        total += count.Count;
-                        parked.Add($"{count.ProjectionName} (tenant {count.TenantId}): {count.Count}");
-                        byProjection[count.ProjectionName] =
-                            byProjection.GetValueOrDefault(count.ProjectionName) + count.Count;
-                    }
-
-                    if (counts.Count > 0)
-                    {
-                        parkedIn.Add(((IEventDatabase)database,
-                            counts.Select(x => x.ProjectionName).Distinct().ToArray()));
-                    }
-                }
-
-                if (atCap.Count > 0)
-                {
-                    return HealthCheckResult.Unhealthy(
-                        $"Paused at the parking cap: {string.Join(", ", atCap)}. Fix the projection, replay or discard what's parked, then restart the shard.");
-                }
-
-                if (total == 0)
-                {
-                    return HealthCheckResult.Healthy("No projection identities are parked.");
-                }
-
-                var identities = await describeIdentitiesAsync(byProjection, parkedIn, cancellationToken)
-                    .ConfigureAwait(false);
-
-                return HealthCheckResult.Degraded(
-                    $"{total} projection {(total == 1 ? "identity is" : "identities are")} parked: {string.Join(", ", parked)}. {identities}");
-            }
-            catch (Exception e)
-            {
-                return HealthCheckResult.Unhealthy($"Unhealthy: {e.Message}", e);
-            }
-        }
-
-        /// <summary>
-        ///     fisher#667 (marten#6132): which identities are parked, at most <see cref="MaxIdentitiesPerProjection" />
-        ///     per projection, each as <c>id (natural key)</c> when its aggregate has a natural key, e.g.
-        ///     <c>Parked: Order: 3f1c... (ORD-1001), 9a2e..., and 4 more</c>.
-        /// </summary>
-        private static async Task<string> describeIdentitiesAsync(Dictionary<string, int> byProjection,
-            List<(IEventDatabase Database, string[] Projections)> parkedIn, CancellationToken token)
-        {
-            var shown = byProjection.Keys.ToDictionary(x => x, _ => new List<string>());
-
-            foreach (var (database, projections) in parkedIn)
-            {
-                foreach (var projection in projections)
-                {
-                    var room = MaxIdentitiesPerProjection - shown[projection].Count;
-                    if (room <= 0) continue;
-
-                    var identities = await database.FetchParkedIdentitiesAsync(
-                        new ParkedIdentityQuery { ProjectionName = projection, Limit = room }, token).ConfigureAwait(false);
-
-                    shown[projection].AddRange(identities.Select(x =>
-                        x.NaturalKey is null ? x.IdentityText : $"{x.IdentityText} ({x.NaturalKey})"));
-                }
-            }
-
-            return "Parked: " + string.Join("; ", byProjection.Select(pair =>
-            {
-                var list = shown[pair.Key];
-                var more = pair.Value - list.Count;
-                return $"{pair.Key}: {string.Join(", ", list)}{(more > 0 ? $", and {more} more" : "")}";
-            }));
-        }
+            => _inner.CheckHealthAsync(context, cancellationToken);
 
         /// <summary>The most parked identities the check's description lists for one projection.</summary>
-        public const int MaxIdentitiesPerProjection = 10;
+        public const int MaxIdentitiesPerProjection = ParkedIdentityHealthCheck.IdentitiesListedPerProjection;
     }
 }

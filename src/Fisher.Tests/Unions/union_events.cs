@@ -75,68 +75,6 @@ public class union_events : IAsyncLifetime
     }
 
     [Fact]
-    public async Task a_union_is_stored_as_its_active_case()
-    {
-        var id = await StartAsync();
-
-        await using var session = _store.QuerySession();
-        var events = await session.Events.FetchStreamAsync(id, token: Token);
-
-        events.Select(x => x.Data.GetType()).ShouldBe([typeof(LedgerOpened), typeof(FundsDeposited), typeof(FundsWithdrawn)]);
-        events[1].EventTypeName.ShouldBe(_store.Options.EventGraph.EventMappingFor(typeof(FundsDeposited)).EventTypeName);
-        events[2].Data.ShouldBe(new FundsWithdrawn(30m, "rent"));
-    }
-
-    [Fact]
-    public async Task an_apply_over_the_union_folds_live_and_inline()
-    {
-        var id = await StartAsync();
-
-        await using var session = _store.QuerySession();
-        var live = await session.Events.AggregateStreamAsync<Ledger>(id, token: Token);
-        live!.Balance.ShouldBe(70m);
-        live.Movements.ShouldBe(2);
-
-        var inline = await session.LoadAsync<Ledger>(id, Token);
-        inline!.Balance.ShouldBe(70m);
-        inline.Owner.ShouldBe("Ann");
-    }
-
-    [Fact]
-    public async Task appending_to_an_existing_stream_unwraps_too()
-    {
-        var id = await StartAsync();
-
-        await using (var session = _store.LightweightSession())
-        {
-            session.Events.Append(id, (LedgerEvent)new FundsDeposited(5m));
-            await session.SaveChangesAsync(Token);
-        }
-
-        await using var query = _store.QuerySession();
-        var events = await query.Events.FetchStreamAsync(id, token: Token);
-        events[^1].Data.ShouldBe(new FundsDeposited(5m));
-    }
-
-    [Fact]
-    public void a_default_union_is_refused()
-    {
-        Should.Throw<InvalidOperationException>(() => _store.Options.EventGraph.BuildEvent(default(LedgerEvent)));
-    }
-
-    [Fact]
-    public void registering_the_union_registers_its_cases()
-    {
-        var graph = _store.Options.EventGraph;
-        graph.AddEventType(typeof(LedgerEvent));
-
-        var known = graph.AllKnownEventTypes().Select(x => x.EventType).ToList();
-        known.ShouldContain(typeof(FundsDeposited));
-        known.ShouldContain(typeof(FundsWithdrawn));
-        known.ShouldNotContain(typeof(LedgerEvent));
-    }
-
-    [Fact]
     public async Task a_case_is_still_queryable_as_an_event_body()
     {
         await StartAsync();

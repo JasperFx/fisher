@@ -134,42 +134,6 @@ public class aggregate_write_cache : IAsyncLifetime
     }
 
     /// <remarks>
-    ///     Nothing is stored at fetch time — see <c>RecordAggregateCacheWriteBack</c>. An entry written
-    ///     while the caller still holds the instance can be claimed by another session, which folds its
-    ///     delta onto the object the first caller is still reading.
-    /// </remarks>
-    [Fact]
-    public async Task a_fetch_that_never_commits_leaves_nothing_behind()
-    {
-        var streamId = await anOpenTabAsync();
-
-        await using (var session = _store.LightweightSession())
-        {
-            await session.Events.FetchForWriting<BarTab>(streamId, Token);
-        }
-
-        _cache.Stored.ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task the_entry_is_written_back_once_the_unit_of_work_is_written()
-    {
-        var streamId = await anOpenTabAsync();
-
-        await using var session = _store.LightweightSession();
-        var stream = await session.Events.FetchForWriting<BarTab>(streamId, Token);
-        stream.AppendOne(new TabCharged(10));
-        await session.SaveChangesAsync(Token);
-
-        var (aggregate, version) = _cache.Stored.ShouldHaveSingleItem().Value;
-
-        // The version read *before* this unit of work appended anything, and the aggregate as of it.
-        // Behind the stream by exactly what was appended, which is the delta the next fetch folds.
-        version.ShouldBe(2);
-        aggregate.ShouldBeOfType<BarTab>().Balance.ShouldBe(100);
-    }
-
-    /// <remarks>
     ///     A cached baseline saves the fold of everything below it, which on Fisher is the whole point:
     ///     <c>FetchForWriting</c> folds the stream on every call, so a hit is the difference between
     ///     reading one event and reading the stream. Counted through the store's own query surface rather
@@ -204,33 +168,6 @@ public class aggregate_write_cache : IAsyncLifetime
     }
 
     /// <remarks>
-    ///     Caching is per aggregate type. A store that turned it on globally the moment one type opted in
-    ///     would pass every behavioural fact, since an uncached fetch is correct by construction — so
-    ///     this asserts on the cache rather than on the aggregate.
-    /// </remarks>
-    [Fact]
-    public async Task a_type_that_did_not_opt_in_never_reaches_the_cache()
-    {
-        var streamId = Guid.NewGuid();
-
-        await using (var session = _store.LightweightSession())
-        {
-            session.Events.StartStream<SideTab>(streamId, new TabOpened("Hilda"), new TabCharged(100));
-            await session.SaveChangesAsync(Token);
-        }
-
-        await using (var session = _store.LightweightSession())
-        {
-            var stream = await session.Events.FetchForWriting<SideTab>(streamId, Token);
-            stream.AppendOne(new TabCharged(10));
-            await session.SaveChangesAsync(Token);
-        }
-
-        _cache.Takes.ShouldBe(0);
-        _cache.Stored.ShouldBeEmpty();
-    }
-
-    /// <remarks>
     ///     The delta fold is what a hit turns the read into, so an aggregate whose fold deletes it must
     ///     leave no entry — otherwise the next fetch resurrects it from a baseline. Nothing is stored
     ///     because there is nothing to store; <c>TryTake</c> has already removed whatever was there.
@@ -246,52 +183,6 @@ public class aggregate_write_cache : IAsyncLifetime
         await session.SaveChangesAsync(Token);
 
         _cache.Stored.ShouldBeEmpty();
-    }
-
-    /// <remarks>
-    ///     The key has to carry the tenant, or under conjoined tenancy two tenants' streams — which share
-    ///     an id space — would share an entry, and one tenant would read the other's aggregate. Checked
-    ///     on the keys rather than through a read, because a read would have to be wrong twice to fail.
-    /// </remarks>
-    [Fact]
-    public async Task the_key_separates_two_tenants_sharing_a_stream_id()
-    {
-        using var tenanted = TemporaryDatabase.Create("tenanted-aggregate-cache");
-        var cache = new CountingAggregateWriteCache();
-
-        await using var store = DocumentStore.For(options =>
-        {
-            options.ConnectionString = tenanted.ConnectionString;
-            options.AutoCreateSchemaObjects = AutoCreate.All;
-            options.Events.TenancyStyle = TenancyStyle.Conjoined;
-            options.Projections.Snapshot<BarTab>(SnapshotLifecycle.Inline);
-
-            // Two tenants share streamId below, so a single-tenant snapshot would fold both tenants'
-            // tabs into one row — which is what fisher#335's guard now refuses, and what this test was
-            // silently doing before it existed.
-            options.Schema.For<BarTab>().MultiTenanted();
-            options.Events.AggregateWriteCaching.Cache = cache;
-            options.Events.CacheAggregatesForWriting<BarTab>();
-        });
-
-        await store.ApplyAllConfiguredChangesToDatabaseAsync(Token);
-
-        var streamId = Guid.NewGuid();
-
-        foreach (var tenant in new[] { "north", "south" })
-        {
-            await using var opening = store.LightweightSession(tenant);
-            opening.Events.StartStream<BarTab>(streamId, new TabOpened(tenant), new TabCharged(100));
-            await opening.SaveChangesAsync(Token);
-
-            await using var session = store.LightweightSession(tenant);
-            var stream = await session.Events.FetchForWriting<BarTab>(streamId, Token);
-            stream.AppendOne(new TabCharged(10));
-            await session.SaveChangesAsync(Token);
-        }
-
-        cache.Stored.Keys.Select(x => x.TenantId).OrderBy(x => x).ShouldBe(["north", "south"]);
-        cache.Stored.Keys.Select(x => x.Id).Distinct().ShouldHaveSingleItem().ShouldBe(streamId);
     }
 
     /// <remarks>

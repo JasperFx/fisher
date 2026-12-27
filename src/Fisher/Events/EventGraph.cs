@@ -284,40 +284,6 @@ public partial class EventGraph : EventRegistry, IAggregationSourceFactory<IQuer
     internal IAggregator<T, IQuerySession> AggregatorFor<T>() where T : class
         => _options.Projections.AggregatorFor<T>();
 
-    /// <summary>
-    ///     Wrap raw event data into an <see cref="IEvent" /> carrying type metadata.
-    /// </summary>
-    public override IEvent BuildEvent(object eventData)
-    {
-        ArgumentNullException.ThrowIfNull(eventData);
-
-        if (eventData is IEvent e)
-        {
-            var mapping = EventMappingFor(e.EventType);
-            e.EventTypeName = mapping.EventTypeName;
-            e.DotNetTypeName = mapping.DotNetTypeName;
-
-            // fisher#716 / jasperfx#1343: every tag source, in the one shared place -- an explicit WithTag
-            // (refused when its type is not registered, marten#6226), then [DcbTag] members, then the tag
-            // rules. Idempotent, which matters here: a boundary's AppendOne and the session's Append both
-            // build the same event.
-            ApplyEventTags(e);
-            return e;
-        }
-
-        // A C# 15 union is stored as its active case (jasperfx#1166, fisher#466): each case gets its own
-        // event type name, and the JSON is unchanged because System.Text.Json writes the bare case
-        // anyway. JasperFx's base BuildEvent does this, and this override does not end in it, so it has
-        // to unwrap for itself. Before .NET 11 no type is a union and this hands the value back.
-        eventData = UnionTypes.Unwrap(eventData);
-
-        var wrapped = EventMappingFor(eventData.GetType()).Wrap(eventData);
-
-        // fisher#716: the base BuildEvent applies the tags, and this override does not end in it.
-        ApplyEventTags(wrapped);
-        return wrapped;
-    }
-
     /// <remarks>
     ///     A new mapping is announced to <see cref="EventRegistry" />'s name cache
     ///     (<c>RegisterDotNetTypeNames</c>), because nothing else tells the base class a registration
