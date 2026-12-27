@@ -12,13 +12,28 @@ equivalent for and never will.
 [CLAUDE.md](CLAUDE.md) has the architecture and the SQLite traps. This document is the compliance
 scoreboard and the things that are true right now but not obvious from either.
 
-**6654 tests green on net10.0 and 6685 on net11.0** — 6514 (net10.0) / 6545 (net11.0) in `Fisher.Tests`, 84 in
-`Fisher.AspNetCore.Tests` and 56 in `Fisher.EntityFrameworkCore.Tests`. 3022 (3044 on net11.0) of
-them are shared cross-store compliance tests — 1920 (1925 on net11.0) event sourcing and 1102 (1119 on net11.0) document.
-The 30 tests only net11.0 runs are the union facts of the shared suites (jasperfx#1529), what is left of
-`Fisher.Tests.Unions` and the union-typed events docs sample (`union_event_samples`): C# 15 union types compile there
+**6660 tests green on net10.0 and 6699 on net11.0** — 6520 (net10.0) / 6559 (net11.0) in `Fisher.Tests`, 84 in
+`Fisher.AspNetCore.Tests` and 56 in `Fisher.EntityFrameworkCore.Tests`. 3023 (3045 on net11.0) of
+them are shared cross-store compliance tests — 1921 (1926 on net11.0) event sourcing and 1102 (1119 on net11.0) document.
+The 39 tests only net11.0 runs are the union facts of the shared suites (jasperfx#1529), what is left of
+`Fisher.Tests.Unions` (with `union_case_shape_rules`, Q12) and the union-typed events docs sample (`union_event_samples`): C# 15 union types compile there
 alone.
-On JasperFx **3.39.0** / Weasel **10.5.2**, and the .NET 11 GA (11.0.0) Microsoft packages on net11.0.
+On JasperFx **3.40.0** / Weasel **10.6.1**, and the .NET 11 GA (11.0.0) Microsoft packages on net11.0.
+
+## The batch of 2026-12-27: JasperFx 3.40, Weasel 10.6.1, fisher#822, Q12, Q6, part of #811
+
+JasperFx 3.40.0 (from 3.39.0) and Weasel 10.6.1 (from 10.5.2), no compile break. The jasperfx#1549 fact
+(`SubscriptionCompliance.a_timeout_inside_the_subscription_pauses_the_shard_as_a_transient_failure`, fisher#822) passes
+with no Fisher change: Fisher runs subscriptions through JasperFx's shared execution, and has no tenant-partitioned
+enrolment for jasperfx#1553 to bite. The new `ProjectionRolloutCompliance` suite is excused in
+`compliance_suite_inventory` until fisher#816, as Marten and Polecat excuse it; `CanStoreRollouts` stays false.
+**Q12** (Jeremy: "Fisher adopts Weasel rules"): union case tests come from Weasel's shared `UnionShape` (weasel#978) and
+Fisher's `UnionCaseTests` is gone. That changes which union queries are refused in both directions; the table is in the
+migration guide and `union_case_shape_rules` pins each row. **Q6**: a `Select` of an index past the end reads the
+element type's default, as on Marten and Polecat, so `SelectsAnIndexPastTheEndAsDefault` is on now. **#811**: the
+session's version tracker is Weasel's `StorageVersionTracker` and the foreign-key write order runs on Weasel's
+`ForeignKeyWriteOrder`; items 3 and 4 (flat tables, the events row reader) are still open. The marten#6497, #6485 and
+#6490 parity tests are in `Fisher.Tests/Events/marten_parity_64*`; none of the three bugs is present in Fisher.
 
 ## JasperFx 3.39: fisher#814 and fisher#815
 
@@ -1875,9 +1890,10 @@ Three of the seven turned up a real defect or a wrong premise, which is the usef
 
 ## Where we are against the compliance suites
 
-`JasperFx.Events.ComplianceTests` 3.39.0 ships 132 suites; Fisher enrolls **132 of them, 3022 (3044 on net11.0) tests**, counting
-the vector projection suite from `JasperFx.Events.ComplianceTests.DotNet` in place of the one excused (`BackfillCompliance`).
-Fisher passes **3022 (3044 on net11.0) of them, across all
+`JasperFx.Events.ComplianceTests` 3.40.0 ships 133 suites; Fisher enrolls **132 of them, 3023 (3045 on net11.0) tests**, counting
+the vector projection suite from `JasperFx.Events.ComplianceTests.DotNet` beside the two excused (`BackfillCompliance`,
+`ProjectionRolloutCompliance`).
+Fisher passes **3023 (3045 on net11.0) of them, across all
 132 suites**. Every suite compiles; every one is also subclassed and running. The five that did not
 pass on the 2.65.0 pin were the upstream ones described at the top of this file, and 2.66.0 closed
 all five.
@@ -2047,9 +2063,9 @@ naming.
 **Green on all one hundred thirty-two is not the same as feature-complete.** The suites cover what is portable
 across stores; "Deliberate gaps" below is still the honest list of what Fisher does not do.
 
-### Green — 132 suites, 3022 (3044 on net11.0) tests
+### Green — 132 suites, 3023 (3045 on net11.0) tests
 
-Event sourcing — 100 suites, 1920 (1925 on net11.0) tests:
+Event sourcing — 100 suites, 1921 (1926 on net11.0) tests:
 
 | Suite | Tests |
 |---|---|
@@ -2096,7 +2112,7 @@ Event sourcing — 100 suites, 1920 (1925 on net11.0) tests:
 | `RebuildAndCatchUpCompliance` | 11 |
 | `StreamCompactingCompliance` | 24 |
 | `StreamReadCompliance` | 11 |
-| `SubscriptionCompliance` | 11 |
+| `SubscriptionCompliance` | 12 |
 | `FlatTableProjectionCompliance` | 10 |
 | `MultiStreamProjectionCompliance` | 17 |
 | `EventMetadataCompliance` | 23 |
