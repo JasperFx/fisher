@@ -245,10 +245,9 @@ internal static class UnionCaseTests
             return new CaseShape(caseType, kind, [], []);
         }
 
-        if (!options.IsReadOnly)
-        {
-            options.MakeReadOnly(populateMissingResolver: true);
-        }
+        // GetTypeInfo needs read-only options. These are the store's own, so read through a read-only copy and leave
+        // them configurable (polecat#1295)
+        options = ReadOnlyJsonOptions.For(options);
 
         var info = options.GetTypeInfo(target);
         switch (info.Kind)

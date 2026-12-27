@@ -27,7 +27,7 @@ process**. There is no server to install, nothing to provision, and nothing to k
 > `Fisher.AspNetCore` and `Fisher.EntityFrameworkCore` companion packages all work and are tested.
 >
 > Fisher passes **all 132 suites and 3022 (3044 on net11.0) tests** it enrolls from `JasperFx.Events.ComplianceTests`,
-> the shared cross-store suite Marten and Polecat also enroll in, alongside its own 6,509 (6,539 on net11.0).
+> the shared cross-store suite Marten and Polecat also enroll in, alongside its own 6,514 (6,545 on net11.0).
 > The facts it skips on a known gap are named, with the reason, in the enrolment file and listed in HANDOFF.md.
 >
 > That suite pins **API portability, not behavioural equivalence** — code written against one store
