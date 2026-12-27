@@ -279,6 +279,12 @@ internal partial class FisherSession : IDocumentSession, ITenantOperations, ISto
         // than holding its own. See the Logger property for why.
     }
 
+    /// <summary>
+    ///     The shared contract's tenant scope (jasperfx#1502) is this session's own <see cref="ForTenant" />. Explicit,
+    ///     because interface implementation is not return-type covariant.
+    /// </summary>
+    IDocumentWriteOperations IDocumentWriteOperations.ForTenant(string tenantId) => ForTenant(tenantId);
+
     /// <inheritdoc cref="IDocumentSession.ForTenant" />
     public ITenantOperations ForTenant(string tenantId)
     {

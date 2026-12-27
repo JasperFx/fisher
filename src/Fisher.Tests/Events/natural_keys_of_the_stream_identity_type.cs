@@ -23,22 +23,9 @@ public class natural_keys_of_the_stream_identity_type
             configure(options);
         });
 
-    [Fact]
-    public void a_bare_string_key_on_a_string_identity_store_is_refused()
-    {
-        using var database = TemporaryDatabase.Create("nk-692-string");
-
-        var ex = Should.Throw<InvalidProjectionException>(() => StoreFor(database, StreamIdentity.AsString,
-            options => options.Projections.Snapshot<StringKeyedLedger>(SnapshotLifecycle.Inline)));
-
-        ex.Message.ShouldContain(
-            "Natural key Fisher.Tests.Events.StringKeyedLedger.Code has type string, the same type as this store's "
-            + "stream identity (AsString), so fetching by it would fetch by stream identity instead. Wrap it in a "
-            + "strong-typed identifier, such as a record struct with a single Value property.");
-    }
-
-    // A Guid key on a Guid store never reaches this check: JasperFx refuses every Guid natural key ("A natural key must
-    // be an int, long or string, or a strong-typed identifier wrapping one"), so only the string case is Fisher's.
+    // The refusal itself is JasperFx's since jasperfx#1533, and NaturalKeyRegistrationCompliance pins it
+    // (a_natural_key_of_the_stream_identity_type_is_refused). The shared fact for the Guid store only builds the store;
+    // this one fetches by the key as well.
 
     [Fact]
     public async Task a_bare_string_key_on_a_guid_identity_store_is_a_natural_key()
@@ -84,16 +71,6 @@ public class natural_keys_of_the_stream_identity_type
 public record LedgerCoded(string Code);
 
 public readonly record struct LedgerCode(string Value);
-
-public class StringKeyedLedger
-{
-    public string Id { get; set; } = "";
-
-    [NaturalKey] public string Code { get; set; } = "";
-
-    [NaturalKeySource]
-    public static StringKeyedLedger Create(LedgerCoded e) => new() { Code = e.Code };
-}
 
 public class GuidStreamStringKeyedLedger
 {

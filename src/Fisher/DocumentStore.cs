@@ -130,11 +130,14 @@ public partial class DocumentStore : IDocumentStore
         // Builds the async shard registry and fails fast on duplicate projection names.
         options.Projections.AssertValidity(options);
 
-        // fisher#692: after AssertValidity, which resolves the mapped keys this reads.
-        options.Projections.AssertNaturalKeysAreNotStreamIdentities();
+        // fisher#692: after AssertValidity, which resolves the mapped keys this reads. JasperFx's since jasperfx#1533.
+        options.Projections.AssertNaturalKeysAreNotStreamIdentities(options.Events.StreamIdentity);
 
-        // fisher#696: Fisher runs no backfills, so a version-bumped aggregate cannot start from the prior mark.
-        options.Projections.AssertNoPriorVersionMarkOnVersionedAggregates();
+        // fisher#696: Fisher runs no backfills, so a version-bumped aggregate cannot start from the prior mark. A
+        // composite member keeps its own version (KeepUnchangedMembers, fisher#109), so only members above version 1
+        // are named. JasperFx's since jasperfx#1533.
+        options.Projections.AssertNoPriorVersionMarkOnVersionedAggregates("Fisher",
+            "https://github.com/JasperFx/fisher/issues/643", compositeMembersKeepTheirOwnVersions: true);
 
         // Built once here rather than per session: BuildForInline compiles each projection.
         options.Projections.BuildInlineProjections();
@@ -508,32 +511,7 @@ public partial class DocumentStore : IDocumentStore
     {
         if (!options.Events.EnableSideEffectsOnInlineProjections) return [];
 
-        return options.Projections.All
-            .OfType<JasperFx.Events.Projections.ProjectionBase>()
-            .Where(x => x.Lifecycle == JasperFx.Events.Projections.ProjectionLifecycle.Inline &&
-                        OverridesRaiseSideEffects(x.GetType()))
-            .Select(x => x.Name)
-            .ToList();
-    }
-
-    [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2070",
-        Justification = "Projection types are registered by the application. A trimmed RaiseSideEffects override only means the startup warning is not written.")]
-    private static bool OverridesRaiseSideEffects(Type projectionType)
-    {
-        try
-        {
-            // An override the application's own projection declares, not one inherited from JasperFx or Fisher
-            return projectionType
-                .GetMethods(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance)
-                .Any(m => m.Name == "RaiseSideEffects"
-                          && m.DeclaringType != m.GetBaseDefinition().DeclaringType
-                          && m.DeclaringType!.Assembly != typeof(JasperFx.Events.Projections.ProjectionBase).Assembly
-                          && m.DeclaringType.Assembly != typeof(DocumentStore).Assembly);
-        }
-        catch (Exception)
-        {
-            // Only feeds a warning, so a reflection failure must never stop the store from building
-            return false;
-        }
+        // jasperfx#1533: the scan is JasperFx's; an override declared in Fisher's own assembly does not count.
+        return options.Projections.InlineProjectionsThatRaiseSideEffects(typeof(DocumentStore).Assembly);
     }
 }

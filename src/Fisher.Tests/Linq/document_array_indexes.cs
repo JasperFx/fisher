@@ -130,46 +130,19 @@ public class document_array_indexes : IAsyncLifetime
 
     private static Dictionary<string, Expression<Func<IndexedArrayDoc, bool>>> Predicates()
     {
-        var one = 1;
-        var zero = 0;
-
+        // The shapes the shared LinqChildCollectionCompliance covers went with jasperfx#1523 (fisher#814); these are
+        // Fisher's own.
         return new()
         {
-            ["value_array_literal"] = x => x.Values[1] == 7,
-            ["value_array_local"] = x => x.Values[one] > 6,
-            ["list_literal"] = x => x.List[1] == 4,
-            ["list_local"] = x => x.List[zero] >= 8,
-            ["element_at"] = x => x.Values.ElementAt(2) > 9,
-            ["string_array"] = x => x.Names[1] == "m4",
-            ["string_list"] = x => x.NameList[1] != "q2",
             ["string_method"] = x => x.Names[0].StartsWith("n2"),
             ["string_length"] = x => x.NameList[0].Length == 2 && x.Number < 4,
-            ["double_array"] = x => x.Ratios[0] > 1.0,
             ["decimal_array"] = x => x.Prices[1] < 9.97m,
-            ["enum_array"] = x => x.Shades[0] == IndexedShade.Mid,
-            ["timestamp_array"] = x => x.Stamps[1] < Noon.AddHours(-3),
-            ["bool_array"] = x => x.Flags[1],
-            ["not_bool_array"] = x => !x.Flags[0],
-            ["bool_array_compared"] = x => x.Flags[0] == true && x.Number < 5,
             ["nullable_element"] = x => x.Maybes[0] == null,
             ["nullable_element_value"] = x => x.Maybes[0] > 3,
-            ["jagged_literal"] = x => x.Grid[1][0] == 4,
-            ["jagged_locals"] = x => x.Grid[one][zero] > 6,
-            ["jagged_not_equal"] = x => x.Grid[0][1] != 3,
-            ["nested_list"] = x => x.Nested[1][0] == 0,
-            ["jagged_string"] = x => x.Words[1][0] == "c1",
-            ["three_deep"] = x => x.Cube[1][1][1] == 3,
-            ["indexed_child_member"] = x => x.Children[1].Score > 6,
-            ["list_indexed_child_member"] = x => x.ChildList[0].Name == "y3",
-            ["jagged_indexed_child_member"] = x => x.ChildGrid[1][0].Score < 3,
-            ["index_of_an_indexed_child_member"] = x => x.Children[0].Marks[0] >= 4,
             ["null_child_element"] = x => x.Sparse[0] == null,
             ["member_of_a_maybe_null_child"] = x => x.Sparse[0] != null && x.Sparse[0]!.Score > 2,
-            ["two_indexes_compared"] = x => x.Grid[0][0] < x.Values[1],
             ["modulo_of_an_index"] = x => x.Values[2] % 2 == 0,
             ["arithmetic_over_an_index"] = x => x.Values[0] + 2 > 5,
-            ["jagged_and_member"] = x => x.Grid[1][1] >= 6 && x.Number != 2,
-            ["jagged_or"] = x => x.Grid[0][0] == 1 || x.Words[0][1] == "b2",
             ["not_jagged"] = x => !(x.Grid[1][0] == 4),
             ["inside_any"] = x => x.Children.Any(c => c.Marks[0] == 1 || c.Score > 7)
         };
@@ -223,50 +196,6 @@ public class document_array_indexes : IAsyncLifetime
     }
 
     /// <summary>
-    ///     LINQ to Objects throws <see cref="IndexOutOfRangeException" /> here. SQLite reads a missing element as
-    ///     NULL, so it matches no comparison — and the document with no arrays at all matches none either.
-    /// </summary>
-    [Fact]
-    public async Task an_index_past_the_end_or_into_a_missing_array_matches_nothing()
-    {
-        await using var session = _store.QuerySession();
-
-        (await session.Query<IndexedArrayDoc>().Where(x => x.Values[7] == 3).ToListAsync(Token)).ShouldBeEmpty();
-        (await session.Query<IndexedArrayDoc>().Where(x => x.Grid[1][7] == 3).ToListAsync(Token)).ShouldBeEmpty();
-        (await session.Query<IndexedArrayDoc>().Where(x => x.Grid[7][0] == 3).ToListAsync(Token)).ShouldBeEmpty();
-        (await session.Query<IndexedArrayDoc>().Where(x => x.Children[5].Score > 0).ToListAsync(Token)).ShouldBeEmpty();
-
-        (await session.Query<IndexedArrayDoc>().Where(x => x.Values[0] > -1000).Select(x => x.Number).ToListAsync(Token))
-            .ShouldNotContain(99);
-    }
-
-    [Fact]
-    public async Task a_negative_index_is_refused()
-    {
-        await using var session = _store.QuerySession();
-        var index = -1;
-
-        (await Should.ThrowAsync<BadLinqExpressionException>(() =>
-                session.Query<IndexedArrayDoc>().Where(x => x.Values[index] == 3).ToListAsync(Token)))
-            .Message.ShouldContain("negative");
-        await Should.ThrowAsync<BadLinqExpressionException>(() =>
-            session.Query<IndexedArrayDoc>().Where(x => x.Grid[0][index] == 3).ToListAsync(Token));
-        await Should.ThrowAsync<BadLinqExpressionException>(() =>
-            session.Query<IndexedArrayDoc>().OrderBy(x => x.Values[index]).ToListAsync(Token));
-    }
-
-    /// <summary>The index is part of the JSON path, so it cannot be read from the row.</summary>
-    [Fact]
-    public async Task an_index_computed_from_the_document_is_refused()
-    {
-        await using var session = _store.QuerySession();
-
-        (await Should.ThrowAsync<BadLinqExpressionException>(() =>
-                session.Query<IndexedArrayDoc>().Where(x => x.Values[x.Number] == 3).ToListAsync(Token)))
-            .Message.ShouldContain("computed from the document");
-    }
-
-    /// <summary>
     ///     A byte[] is stored as a base64 string and a string's ElementAt is a character, so neither has an
     ///     element on a JSON path. Read as a path they would match nothing; refused instead.
     /// </summary>
@@ -304,60 +233,11 @@ public class document_array_indexes : IAsyncLifetime
 
     [Theory]
     [MemberData(nameof(Directions))]
-    public Task order_by_value_array_index(bool descending) => OrderingMatches(x => x.Values[1], descending);
-
-    [Theory]
-    [MemberData(nameof(Directions))]
-    public Task order_by_value_array_index_from_a_local(bool descending)
-    {
-        var index = 2;
-        return OrderingMatches(x => x.Values[index], descending);
-    }
-
-    [Theory]
-    [MemberData(nameof(Directions))]
-    public Task order_by_list_indexer(bool descending) => OrderingMatches(x => x.List[1], descending);
-
-    [Theory]
-    [MemberData(nameof(Directions))]
-    public Task order_by_element_at(bool descending) => OrderingMatches(x => x.Values.ElementAt(2), descending);
-
-    [Theory]
-    [MemberData(nameof(Directions))]
-    public Task order_by_double_array_index(bool descending) => OrderingMatches(x => x.Ratios[1], descending);
-
-    [Theory]
-    [MemberData(nameof(Directions))]
     public Task order_by_decimal_array_index(bool descending) => OrderingMatches(x => x.Prices[1], descending);
 
     [Theory]
     [MemberData(nameof(Directions))]
-    public Task order_by_timestamp_array_index(bool descending) => OrderingMatches(x => x.Stamps[1], descending);
-
-    [Theory]
-    [MemberData(nameof(Directions))]
     public Task order_by_nullable_element(bool descending) => OrderingMatches(x => x.Maybes[0], descending);
-
-    [Theory]
-    [MemberData(nameof(Directions))]
-    public Task order_by_jagged_array_index(bool descending) => OrderingMatches(x => x.Grid[1][0], descending);
-
-    [Theory]
-    [MemberData(nameof(Directions))]
-    public Task order_by_nested_list_indexer(bool descending) => OrderingMatches(x => x.Nested[1][0], descending);
-
-    [Theory]
-    [MemberData(nameof(Directions))]
-    public Task order_by_three_deep_index(bool descending) => OrderingMatches(x => x.Cube[1][1][1], descending);
-
-    [Theory]
-    [MemberData(nameof(Directions))]
-    public Task order_by_member_of_indexed_child(bool descending) => OrderingMatches(x => x.Children[1].Score, descending);
-
-    [Theory]
-    [MemberData(nameof(Directions))]
-    public Task order_by_member_of_jagged_indexed_child(bool descending) =>
-        OrderingMatches(x => x.ChildGrid[1][0].Score, descending);
 
     [Theory]
     [MemberData(nameof(Directions))]
@@ -373,10 +253,6 @@ public class document_array_indexes : IAsyncLifetime
     {
         await using var session = _store.QuerySession();
 
-        (await session.Query<IndexedArrayDoc>().Where(x => x.Number != 99).OrderBy(x => x.Names[1])
-                .Select(x => x.Number).ToListAsync(Token))
-            .ShouldBe(Docs.OrderBy(x => x.Names[1], StringComparer.Ordinal).Select(x => x.Number).ToList());
-
         (await session.Query<IndexedArrayDoc>().Where(x => x.Number != 99).OrderByDescending(x => x.Words[0][1])
                 .Select(x => x.Number).ToListAsync(Token))
             .ShouldBe(Docs.OrderByDescending(x => x.Words[0][1], StringComparer.Ordinal).Select(x => x.Number).ToList());
@@ -385,35 +261,6 @@ public class document_array_indexes : IAsyncLifetime
                 .Select(x => x.Number).ToListAsync(Token))
             .ShouldBe(Docs.OrderBy(x => x.ChildList[0].Name.ToUpper(), StringComparer.Ordinal).Select(x => x.Number)
                 .ToList());
-    }
-
-    [Fact]
-    public async Task then_by_an_index()
-    {
-        await using var session = _store.QuerySession();
-
-        var expected = Docs.OrderBy(x => x.Category).ThenByDescending(x => x.Grid[1][1]).Select(x => x.Number).ToList();
-
-        (await session.Query<IndexedArrayDoc>().Where(x => x.Number != 99).OrderBy(x => x.Category)
-                .ThenByDescending(x => x.Grid[1][1]).Select(x => x.Number).ToListAsync(Token))
-            .ShouldBe(expected);
-    }
-
-    /// <summary>
-    ///     A missing element sorts as SQLite's NULL, first in ascending order — LINQ to Objects would throw. The
-    ///     document with no arrays at all sorts with them.
-    /// </summary>
-    [Fact]
-    public async Task order_by_an_index_past_the_end_sorts_the_missing_values_first()
-    {
-        await using var session = _store.QuerySession();
-
-        (await session.Query<IndexedArrayDoc>().OrderBy(x => x.Values[7]).ThenBy(x => x.Number)
-                .Select(x => x.Number).ToListAsync(Token))
-            .ShouldBe(Docs.Select(x => x.Number).Append(99).OrderBy(x => x).ToList());
-
-        (await session.Query<IndexedArrayDoc>().OrderBy(x => x.Values[0]).Select(x => x.Number).FirstAsync(Token))
-            .ShouldBe(99);
     }
 
     /// <summary>An indexed key is a member, so a keyset page can carry it.</summary>
@@ -456,18 +303,4 @@ public class document_array_indexes : IAsyncLifetime
 
     // ---- Select ----
 
-    /// <summary>
-    ///     A <c>Select</c> reads the array and indexes it in .NET, as it did before fisher#666, so it answers as
-    ///     LINQ to Objects does.
-    /// </summary>
-    [Fact]
-    public async Task selecting_an_index_answers_as_linq_to_objects()
-    {
-        await using var session = _store.QuerySession();
-
-        (await session.Query<IndexedArrayDoc>().Where(x => x.Number != 99).OrderBy(x => x.Number)
-                .Select(x => new { A = x.Values[1], B = x.Grid[1][0], C = x.Children[0].Name }).ToListAsync(Token))
-            .ShouldBe(Docs.OrderBy(x => x.Number).Select(x => new { A = x.Values[1], B = x.Grid[1][0], C = x.Children[0].Name })
-                .ToList());
-    }
 }

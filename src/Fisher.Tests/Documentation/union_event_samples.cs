@@ -8,7 +8,7 @@ namespace Fisher.Tests.Documentation;
  * The compiled source behind the "Union-typed events" section of docs/events/appending.md (fisher#752).
  *
  * See "Documentation samples" in CLAUDE.md. C# 15 unions exist on net11.0 only, so this file is too.
- * The behaviour is pinned by Unions/union_events.cs (fisher#466).
+ * The behaviour is pinned by EventAppendCompliance's union facts (jasperfx#1529) and Unions/union_events.cs (fisher#466).
  */
 
 #region sample_union_event_types

@@ -771,8 +771,13 @@ public interface IDocumentSession : IDocumentOperations, JasperFx.Events.IStorag
     ///         The returned scope has no <c>SaveChangesAsync</c> of its own — it is not a session. It
     ///         queues onto this one.
     ///     </para>
+    ///     <para>
+    ///         The scope reads as its tenant too, and keeps an identity map of its own. The shared
+    ///         <c>IDocumentWriteOperations.ForTenant</c> forwards here, so store-agnostic code reaches the same scope
+    ///         (jasperfx#1502).
+    ///     </para>
     /// </remarks>
-    ITenantOperations ForTenant(string tenantId);
+    new ITenantOperations ForTenant(string tenantId);
 
     /// <summary>
     ///     Remove a document from this session's identity map, its change tracking and its queued

@@ -82,6 +82,10 @@ different `TenantId`", and a session already reads its own everywhere — so a s
 version with no per-member correctness to get wrong.
 :::
 
+Store-agnostic code holding JasperFx's `IDocumentWriteOperations` reaches the same scope: its `ForTenant` forwards to
+the session's own since JasperFx 3.39 (it used to throw). The scope reads as its tenant as well as writing as it, and
+keeps an identity map of its own, so in an identity session each tenant's view hands back its own instances.
+
 ### What is shared and what is not
 
 | Shared | Not shared | Shared by delegation |

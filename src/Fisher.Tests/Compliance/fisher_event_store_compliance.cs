@@ -10,12 +10,14 @@ namespace Fisher.Tests.Compliance;
  * these tests cannot drift between the products.
  *
  * Suites were added one at a time as Fisher grew into them, and one hundred thirty-two are enrolled from
- * JasperFx.Events.ComplianceTests 3.38.2 and its JasperFx.Events.ComplianceTests.DotNet companion: 131 of the 132
+ * JasperFx.Events.ComplianceTests 3.39.0 and its JasperFx.Events.ComplianceTests.DotNet companion: 131 of the 132
  * concrete suites the first ships, and the companion's vector projection suite (its ASP.NET Core and EF Core suites
  * are enrolled in Fisher.AspNetCore.Tests and Fisher.EntityFrameworkCore.Tests). The one left out is excused in
  * compliance_suite_inventory: BackfillCompliance (3.7.0) until the backfill half of fisher#643.
  *
- * fisher#790 (JasperFx 3.35/3.36) added the forty-three at the end of this file. Facts that fail on a known Fisher
+ * fisher#790 (JasperFx 3.35/3.36) added the forty-three at the end of this file. JasperFx 3.39 (fisher#814) added no
+ * suite, only facts behind new capability flags, which FisherComplianceFixture.Jfx339.cs and
+ * FisherDocumentComplianceFixture.Jfx339.cs turn on. Facts that fail on a known Fisher
  * gap are skipped by name through FisherComplianceKnownGaps, each with its reason, and every capability flag left
  * false says why in FisherComplianceFixture.Jfx335.cs / FisherDocumentComplianceFixture.Jfx335.cs.
  * CompositeKeepUnchangedMembersCompliance (3.15.1, jasperfx#684) was the second until fisher#109.

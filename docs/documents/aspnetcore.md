@@ -177,6 +177,11 @@ operator finds out the warning mattered, and its stuck-mark message says so.
 
 What it reads is the **poll-cycle age**, with the gap heuristic as the secondary signal.
 
+Since JasperFx 3.39 the check is JasperFx's shared `HighWaterMarkHealthCheck`, as in Marten and Polecat, judging a
+store whose daemon runs in `Solo` or `HotCold` mode. With `HighWaterLivenessInterval` above zero it judges the
+poll-cycle age; with the touch turned off it judges the sequence gap. The WAL hint is still added to a stuck mark's
+description.
+
 ::: warning
 The extended progression `heartbeat` column is **not** an option and cannot be used for this. JasperFx
 returns early for the high-water shard, so nothing ever writes it for that row — a health check

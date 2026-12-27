@@ -265,59 +265,6 @@ public class high_water_health_check : IAsyncLifetime
     }
 
     /// <summary>
-    ///     A database the daemon has never run against is healthy, not unhealthy.
-    /// </summary>
-    [Fact]
-    public async Task a_database_with_no_high_water_row_is_healthy()
-    {
-        await StartStoreAsync(TimeSpan.FromMilliseconds(200));
-
-        var result = await CheckAsync(TimeSpan.FromSeconds(1), new ShiftedClock(TimeSpan.FromMinutes(5)));
-
-        result.Status.ShouldBe(HealthStatus.Healthy);
-    }
-
-    /// <summary>
-    ///     With the liveness touch turned off, the gap heuristic is what is left — and it still works.
-    /// </summary>
-    /// <remarks>
-    ///     <para>
-    ///         Two readings, because one reading of a mark that is behind says nothing: a daemon that
-    ///         is merely busy is behind too. The tracker is shared across both calls, which is what the
-    ///         registered singleton does.
-    ///     </para>
-    ///     <para>
-    ///         Note what this path cannot tell you, and why it is the secondary signal: a store nobody
-    ///         is writing to has no gap, so a daemon that died against a quiet store reports healthy
-    ///         here forever.
-    ///     </para>
-    /// </remarks>
-    [Fact]
-    public async Task the_gap_heuristic_still_catches_a_stuck_mark_without_the_liveness_touch()
-    {
-        await StartStoreAsync(TimeSpan.Zero);
-        await AppendAsync();
-        await RunDaemonAsync();
-        await StopDaemonAsync();
-
-        // Events the stopped daemon will never mark.
-        await AppendAsync();
-        await AppendAsync();
-        await AppendAsync();
-
-        var tracker = new HighWaterHealthCheckExtensions.HighWaterStateTracker();
-
-        // First reading: behind, but that alone is normal.
-        (await CheckAsync(TimeSpan.FromSeconds(30), tracker: tracker)).Status.ShouldBe(HealthStatus.Healthy);
-
-        // Second reading, past the threshold, with the mark unmoved.
-        var result = await CheckAsync(TimeSpan.FromSeconds(30), new ShiftedClock(TimeSpan.FromMinutes(5)), tracker);
-
-        result.Status.ShouldBe(HealthStatus.Unhealthy);
-        result.Description.ShouldContain("stuck at");
-    }
-
-    /// <summary>
     ///     Reports a fixed offset from the real clock, so the check can be asked what it would say
     ///     later without the test waiting that long.
     /// </summary>

@@ -10,6 +10,7 @@ using JasperFx.Events.Tags;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Fisher.Tests.Compliance;
@@ -178,6 +179,12 @@ public partial class FisherComplianceFixture : EventStoreComplianceFixture<IDocu
             // Every conjoined suite before 2.75.0 registered no projection, which is why the
             // pairing had never arisen: inline_and_async_snapshots_of_a_shared_stream_id_stay_isolated_per_tenant
             // is the fact that needs it, and it fails on the INLINE read without this.
+            options.Policies.AllDocumentsAreMultiTenanted();
+        }
+
+        // jasperfx#1534 (fisher#814): every document conjoined, for one query over every tenant in every database
+        if (config.AllDocumentsConjoined)
+        {
             options.Policies.AllDocumentsAreMultiTenanted();
         }
 
@@ -1048,6 +1055,14 @@ public partial class FisherComplianceFixture : EventStoreComplianceFixture<IDocu
             : null;
 
         var builder = Host.CreateDefaultBuilder()
+            .ConfigureLogging(logging =>
+            {
+                // fisher#814 / jasperfx#1493: the suite's capture provider, beside whatever the host logs to
+                if (hostOptions.LoggerProvider is { } provider)
+                {
+                    logging.AddProvider(provider);
+                }
+            })
             .ConfigureServices(services =>
             {
                 var primary = services.AddFisher(options =>
@@ -1380,6 +1395,11 @@ public partial class FisherComplianceFixture : EventStoreComplianceFixture<IDocu
 
             /// <summary>fisher#109 / jasperfx#684. The upstream member has a throwing default.</summary>
             public void KeepUnchangedMembers() => _composite.KeepUnchangedMembers = true;
+
+            /// <summary>fisher#814 / jasperfx#1527: Fisher's own single-tag projection, bare, in a composite stage.</summary>
+            public void AddSingleTagProjection<TDoc, TTag, TId>(int stageNumber)
+                where TDoc : notnull where TTag : notnull where TId : notnull
+                => _composite.Add(new Fisher.Projections.SingleTagProjection<TDoc, TTag, TId>(), stageNumber);
         }
 
         /// <summary>

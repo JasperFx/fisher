@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using JasperFx.Events;
 using JasperFx.Events.Daemon;
+using JasperFx.Events.Projections;
 using Fisher.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -53,9 +54,24 @@ namespace Fisher.AspNetCore.Daemon;
 /// </remarks>
 public static class HighWaterHealthCheckExtensions
 {
+    private static readonly string[] Tags = ["Fisher", "AsyncDaemon", "HighWater"];
+
+    /// <summary>
+    ///     Appended to a stuck-mark description: on SQLite the usual cause is the journal mode.
+    /// </summary>
+    internal const string WalHint =
+        " On SQLite the usual cause is a non-WAL journal mode, which serialises the daemon against every writer; the "
+        + "store logs a warning for it at startup.";
+
     /// <summary>
     ///     Register the high-water health check.
     /// </summary>
+    /// <remarks>
+    ///     Since JasperFx 3.39 the check is JasperFx's shared <see cref="HighWaterMarkHealthCheck" /> (jasperfx#1532). It
+    ///     judges a store in <see cref="DaemonMode.Solo" /> or <see cref="DaemonMode.HotCold" />, by the poll-cycle age
+    ///     while <see cref="EventStoreOptions.HighWaterLivenessInterval" /> is above zero and by the sequence gap
+    ///     otherwise. Fisher has no auto-restart.
+    /// </remarks>
     /// <param name="builder">The health checks builder.</param>
     /// <param name="staleThreshold">
     ///     How long the agent may go without completing a poll cycle — or, on the gap path, how long
@@ -73,14 +89,14 @@ public static class HighWaterHealthCheckExtensions
     {
         ArgumentNullException.ThrowIfNull(builder);
 
-        builder.Services.AddSingleton(new HighWaterHealthCheckSettings(
-            staleThreshold ?? TimeSpan.FromSeconds(30), minimumGap));
+        var settings = new HighWaterHealthCheckSettings(staleThreshold ?? TimeSpan.FromSeconds(30), minimumGap);
 
+        // Still registered, for anything that resolves them
+        builder.Services.AddSingleton(settings);
         builder.Services.TryAddSingleton(TimeProvider.System);
         builder.Services.TryAddSingleton<HighWaterStateTracker>();
 
-        return builder.AddCheck<HighWaterHealthCheck>(nameof(HighWaterHealthCheck),
-            tags: ["Fisher", "AsyncDaemon", "HighWater"]);
+        return builder.Add(CreateRegistration<IDocumentStore>(HighWaterMarkHealthCheck.DefaultName, settings));
     }
 
     /// <summary>
@@ -99,168 +115,157 @@ public static class HighWaterHealthCheckExtensions
         ArgumentNullException.ThrowIfNull(builder);
 
         var settings = new HighWaterHealthCheckSettings(staleThreshold ?? TimeSpan.FromSeconds(30), minimumGap);
-        var tracker = new HighWaterStateTracker();
 
         builder.Services.TryAddSingleton(TimeProvider.System);
 
-        return builder.Add(new HealthCheckRegistration(
-            $"{nameof(HighWaterHealthCheck)}:{typeof(T).Name}",
-            services => new HighWaterHealthCheck(services.GetRequiredService<T>(), settings,
-                services.GetRequiredService<TimeProvider>(), tracker),
+        return builder.Add(CreateRegistration<T>(HighWaterMarkHealthCheck.NameFor(typeof(T)), settings));
+    }
+
+    /// <summary>
+    ///     The registration both methods above add: the shared check (jasperfx#1532) over Fisher's scope, databases and
+    ///     progression reading, as <see cref="HighWaterMarkHealthCheck.CreateRegistration{TStore}" /> builds it, but
+    ///     constructing Fisher's subclass so a stuck mark's description carries the WAL hint. One tracker per
+    ///     registration, so two stores never share readings.
+    /// </summary>
+    /// <param name="name">The check's name.</param>
+    /// <param name="settings">How the check decides a mark is stale.</param>
+    /// <param name="judgeByPollCycle">
+    ///     Null to judge by the poll cycle exactly when the store's <see cref="EventStoreOptions.HighWaterLivenessInterval" />
+    ///     is above zero; false to judge by the sequence gap regardless, as the shared compliance facts do.
+    /// </param>
+    internal static HealthCheckRegistration CreateRegistration<TStore>(string name,
+        HighWaterHealthCheckSettings settings, bool? judgeByPollCycle = null) where TStore : class, IDocumentStore
+    {
+        var shared = settings.ToShared();
+        var tracker = new HighWaterMarkTracker();
+
+        return new HealthCheckRegistration(name,
+            services => new FisherHighWaterMarkHealthCheck(services.GetRequiredService<TStore>(), shared,
+                services.GetService<TimeProvider>(), tracker, judgeByPollCycle),
             failureStatus: null,
-            tags: ["Fisher", "AsyncDaemon", "HighWater"]));
+            tags: Tags);
+    }
+
+    internal static HighWaterMarkScope ScopeFor(IDocumentStore store)
+        => HighWaterMarkHealth.ScopeFor(store.Options.Projections.HasAnyAsyncProjections(),
+            store.Options.DaemonSettings.AsyncMode, includeExternallyManaged: false);
+
+    internal static async ValueTask<IReadOnlyList<IEventDatabase>> DatabasesOfAsync(IDocumentStore store,
+        CancellationToken token)
+    {
+        // Through the tenancy rather than IEventStore, which is implemented explicitly and so is
+        // not on the proxy an ancillary store arrives as.
+        if (store.Tenancy is DynamicTenancy tenancy)
+        {
+            await tenancy.RefreshAsync(token).ConfigureAwait(false);
+        }
+
+        return store.Tenancy.AllDatabases().Cast<IEventDatabase>().ToList();
+    }
+
+    /// <summary>
+    ///     Read straight from the progression row rather than through <c>AllProjectionProgress</c>: <c>ShardState</c>
+    ///     has no field for <c>last_updated</c>, the only signal a liveness check can use. The agent re-stamps it on an
+    ///     idle poll cycle as well as on an advance, so with the liveness touch on it is judged as a poll cycle, and
+    ///     with it off by the sequence gap. A database Fisher did not create is not one this check knows how to read.
+    /// </summary>
+    internal static async Task<IReadOnlyList<HighWaterMarkObservation>> ObserveAsync(IDocumentStore store,
+        IEventDatabase database, bool? judgeByPollCycle, CancellationToken token)
+    {
+        var highWater = database is FisherDatabase fisher
+            ? await fisher.FetchHighWaterStatusAsync(token).ConfigureAwait(false)
+            : null;
+
+        if (highWater is null)
+        {
+            // The daemon has never run against this database. Not a fault.
+            return [];
+        }
+
+        var observation = judgeByPollCycle ?? store.Options.Events.HighWaterLivenessInterval > TimeSpan.Zero
+            ? new HighWaterMarkObservation(database.Identifier, ShardState.HighWaterMark, highWater.Sequence,
+                HighWaterMarkSignal.PollCycle, highWater.LastUpdated)
+            : new HighWaterMarkObservation(database.Identifier, ShardState.HighWaterMark, highWater.Sequence);
+
+        return [observation];
     }
 
     /// <summary>How the check decides a mark is stale.</summary>
-    public sealed record HighWaterHealthCheckSettings(TimeSpan StaleThreshold, long MinimumGap);
+    public sealed record HighWaterHealthCheckSettings(TimeSpan StaleThreshold, long MinimumGap)
+    {
+        internal HighWaterMarkHealthSettings ToShared() => new(StaleThreshold, MinimumGap);
+    }
 
     /// <summary>
-    ///     What the check remembers between polls, per database.
+    ///     What the check remembers between polls.
     /// </summary>
     /// <remarks>
     ///     <b>A stuck mark is only detectable across two readings</b> — one reading says the daemon is
     ///     behind, which is normal; two identical readings separated by the threshold say it has
-    ///     stopped. Keyed by database identifier, so a database-per-tenant store (fisher#47) reports
-    ///     per tenant once fisher#57 lands.
+    ///     stopped. Since JasperFx 3.39 the readings are kept by the shared check's
+    ///     <see cref="HighWaterMarkTracker" />, one per tracker, and <see cref="Readings" /> stays empty.
     /// </remarks>
     public sealed class HighWaterStateTracker
     {
-        /// <summary>When each database's current mark was first seen, and what it was.</summary>
+        /// <summary>Not written since JasperFx 3.39; the shared tracker holds the readings.</summary>
         public ConcurrentDictionary<string, (DateTimeOffset FirstObservedAt, long HighWaterMark)> Readings { get; }
             = new();
+
+        internal HighWaterMarkTracker Shared { get; } = new();
     }
 
     /// <inheritdoc cref="AddFisherHighWaterHealthCheck" />
+    /// <remarks>
+    ///     Kept for applications that build the check themselves. It forwards to JasperFx's shared
+    ///     <see cref="HighWaterMarkHealthCheck" /> (jasperfx#1532), which the registration methods above add directly.
+    /// </remarks>
     public sealed class HighWaterHealthCheck : IHealthCheck
     {
-        private readonly IDocumentStore _store;
-        private readonly TimeProvider _timeProvider;
-        private readonly HighWaterHealthCheckSettings _settings;
-        private readonly HighWaterStateTracker _tracker;
-        private readonly TimeSpan _livenessInterval;
+        private readonly IHealthCheck _inner;
 
         /// <summary>Construct the check from the registered store and its settings.</summary>
         public HighWaterHealthCheck(IDocumentStore store, HighWaterHealthCheckSettings settings,
             TimeProvider timeProvider, HighWaterStateTracker tracker)
         {
-            _store = store;
-            _settings = settings;
-            _timeProvider = timeProvider;
-            _tracker = tracker;
-            _livenessInterval = store.Options.Events.HighWaterLivenessInterval;
+            ArgumentNullException.ThrowIfNull(store);
+            ArgumentNullException.ThrowIfNull(settings);
+            ArgumentNullException.ThrowIfNull(tracker);
+
+            _inner = new FisherHighWaterMarkHealthCheck(store, settings.ToShared(), timeProvider, tracker.Shared,
+                judgeByPollCycle: null);
         }
 
         /// <inheritdoc />
-        public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context,
+        public Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context,
             CancellationToken cancellationToken = default)
+            => _inner.CheckHealthAsync(context, cancellationToken);
+    }
+
+    /// <summary>
+    ///     The shared check over one Fisher store, re-implementing <see cref="IHealthCheck" /> only to add
+    ///     <see cref="WalHint" /> to a stuck mark's description.
+    /// </summary>
+    private sealed class FisherHighWaterMarkHealthCheck : HighWaterMarkHealthCheck, IHealthCheck
+    {
+        public FisherHighWaterMarkHealthCheck(IDocumentStore store, HighWaterMarkHealthSettings settings,
+            TimeProvider? timeProvider, HighWaterMarkTracker tracker, bool? judgeByPollCycle)
+            : base(() => ScopeFor(store), token => DatabasesOfAsync(store, token),
+                (database, token) => ObserveAsync(store, database, judgeByPollCycle, token), settings, timeProvider,
+                tracker)
         {
-            try
-            {
-                // A store with no async projections has no high-water mark to be behind. Reporting it
-                // unhealthy would make the check useless in exactly the applications that add it
-                // defensively.
-                if (!_store.Options.Projections.HasAnyAsyncProjections())
-                {
-                    return HealthCheckResult.Healthy("No async projections or subscriptions are registered.");
-                }
-
-                var mode = _store.Options.DaemonSettings.AsyncMode;
-
-                if (mode is not DaemonMode.Solo)
-                {
-                    return HealthCheckResult.Healthy(
-                        $"The async daemon mode is {mode}; this store does not advance the high-water mark.");
-                }
-
-                // Through the tenancy rather than IEventStore, which is implemented explicitly and so is
-                // not on the proxy an ancillary store arrives as.
-                if (_store.Tenancy is DynamicTenancy tenancy)
-                {
-                    await tenancy.RefreshAsync(cancellationToken).ConfigureAwait(false);
-                }
-
-                foreach (var database in _store.Tenancy.AllDatabases())
-                {
-                    var result = await CheckAsync(database, cancellationToken).ConfigureAwait(false);
-
-                    if (result.Status != HealthStatus.Healthy)
-                    {
-                        return result;
-                    }
-                }
-
-                return HealthCheckResult.Healthy("Healthy.");
-            }
-            catch (Exception e)
-            {
-                return HealthCheckResult.Unhealthy($"Unhealthy: {e.Message}", e);
-            }
         }
 
-        private async Task<HealthCheckResult> CheckAsync(IEventDatabase database, CancellationToken token)
+        async Task<HealthCheckResult> IHealthCheck.CheckHealthAsync(HealthCheckContext context,
+            CancellationToken cancellationToken)
         {
-            // Read straight from the progression row rather than through AllProjectionProgress: that
-            // returns every shard's row to keep one, and ShardState has no field for last_updated — so
-            // it cannot carry the only signal a liveness check can use. A database Fisher did not
-            // create is not one this check knows how to read.
-            var highWater = database is FisherDatabase fisher
-                ? await fisher.FetchHighWaterStatusAsync(token).ConfigureAwait(false)
-                : null;
-
-            if (highWater is null)
+            var result = await CheckHealthAsync(context, cancellationToken).ConfigureAwait(false);
+            if (result.Status != HealthStatus.Unhealthy || result.Description is not { } description
+                || !description.Contains("has been stuck at", StringComparison.Ordinal))
             {
-                // The daemon has never run against this database. Not a fault: nothing has been
-                // appended, or it has not started yet.
-                _tracker.Readings.TryRemove(database.Identifier, out _);
-                return HealthCheckResult.Healthy("Healthy.");
+                return result;
             }
 
-            var now = _timeProvider.GetUtcNow();
-
-            // The primary signal: the agent re-stamps this on an idle poll cycle, not only when the
-            // mark advances, so its age says the loop is cycling rather than that events are arriving.
-            // A quiet store therefore never trips it — which is exactly what the gap heuristic below
-            // cannot promise.
-            if (_livenessInterval > TimeSpan.Zero)
-            {
-                _tracker.Readings.TryRemove(database.Identifier, out _);
-
-                var age = now - highWater.LastUpdated;
-
-                return age < _settings.StaleThreshold
-                    ? HealthCheckResult.Healthy("Healthy.")
-                    : HealthCheckResult.Unhealthy(
-                        $"The high-water agent for '{database.Identifier}' last completed a poll cycle "
-                        + $"{age.TotalSeconds:F0}s ago (at {highWater.LastUpdated:O}), past the "
-                        + $"{_settings.StaleThreshold} threshold. Its poll loop has stopped cycling.");
-            }
-
-            var highest = await database.FetchHighestEventSequenceNumber(token).ConfigureAwait(false);
-            var gap = highest - highWater.Sequence;
-
-            if (gap <= _settings.MinimumGap)
-            {
-                _tracker.Readings.TryRemove(database.Identifier, out _);
-                return HealthCheckResult.Healthy("Healthy.");
-            }
-
-            var reading = _tracker.Readings.GetOrAdd(database.Identifier, _ => (now, highWater.Sequence));
-
-            if (reading.HighWaterMark != highWater.Sequence)
-            {
-                // It moved since the last poll, so it is working — behind, but working.
-                _tracker.Readings[database.Identifier] = (now, highWater.Sequence);
-                return HealthCheckResult.Healthy("Healthy.");
-            }
-
-            return now - reading.FirstObservedAt >= _settings.StaleThreshold
-                ? HealthCheckResult.Unhealthy(
-                    $"The high-water mark for '{database.Identifier}' has been stuck at {highWater.Sequence} "
-                    + $"with {gap} later event(s) unprocessed (highest sequence {highest}) for at least "
-                    + $"{_settings.StaleThreshold}. On SQLite the usual cause is a non-WAL journal mode, "
-                    + "which serialises the daemon against every writer — the store logs a warning for it "
-                    + "at startup.")
-                : HealthCheckResult.Healthy("Healthy.");
+            return new HealthCheckResult(result.Status, description + WalHint, result.Exception, result.Data);
         }
     }
 }

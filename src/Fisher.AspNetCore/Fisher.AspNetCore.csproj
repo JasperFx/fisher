@@ -16,6 +16,11 @@
     </ItemGroup>
 
     <ItemGroup>
+        <!-- The compliance fixture builds the high-water registration judged by the sequence gap (jasperfx#1532). -->
+        <InternalsVisibleTo Include="Fisher.Tests" />
+    </ItemGroup>
+
+    <ItemGroup>
         <FrameworkReference Include="Microsoft.AspNetCore.App" />
     </ItemGroup>
 
