@@ -19,6 +19,7 @@ public class Tally
     public string Name { get; set; } = "";
     public string Category { get; set; } = "";
     public TallyShade Shade { get; set; }
+    public decimal Amount { get; set; }
 }
 
 /// <summary>
@@ -39,8 +40,8 @@ public class computed_projection_ordering_and_distinct : IAsyncLifetime
 
     private static readonly List<Tally> Tallies =
     [
-        new() { Id = Guid.NewGuid(), Number = 3, Maybe = 4, Big = 30, Small = 7, Name = "delta", Category = "b" },
-        new() { Id = Guid.NewGuid(), Number = 1, Maybe = null, Big = -11, Small = -3, Name = "alpha", Category = "a" },
+        new() { Id = Guid.NewGuid(), Number = 3, Maybe = 4, Big = 30, Small = 7, Name = "delta", Category = "b", Amount = 120m },
+        new() { Id = Guid.NewGuid(), Number = 1, Maybe = null, Big = -11, Small = -3, Name = "alpha", Category = "a", Amount = 30m },
         new() { Id = Guid.NewGuid(), Number = 5, Maybe = 5, Big = long.MinValue, Small = 4, Name = "echo", Category = "b" },
         new() { Id = Guid.NewGuid(), Number = -7, Maybe = -2, Big = 8, Small = 5, Name = "charlie", Category = "c", Shade = TallyShade.Deep },
         new() { Id = Guid.NewGuid(), Number = 4, Maybe = null, Big = 0, Small = -1, Name = "bravo", Category = "a" },
@@ -122,6 +123,91 @@ public class computed_projection_ordering_and_distinct : IAsyncLifetime
         (await session.Query<Tally>().GroupBy(x => x.Category).Select(g => -g.Count()).OrderBy(n => n)
                 .ToListAsync(Token))
             .ShouldBe(Tallies.GroupBy(x => x.Category).Select(g => -g.Count()).OrderBy(n => n));
+    }
+
+    // ---- fisher#804: an ordering key computed from the projected value, or a member a group Select bound ----
+
+    [Fact]
+    public async Task ordering_a_member_projection_by_its_negation_keeps_the_minimum_wrapping()
+    {
+        await using var session = Session();
+
+        (await session.Query<Tally>().Select(x => x.Number).OrderBy(n => -n).ThenBy(n => n).ToListAsync(Token))
+            .ShouldBe(Tallies.Select(x => x.Number).OrderBy(n => -n).ThenBy(n => n));
+    }
+
+    [Fact]
+    public async Task ordering_a_nullable_projection_by_a_remainder_puts_the_nulls_first()
+    {
+        await using var session = Session();
+
+        (await session.Query<Tally>().Select(x => x.Maybe).OrderBy(n => n % 3).ThenBy(n => n).ToListAsync(Token))
+            .ShouldBe(Tallies.Select(x => x.Maybe).OrderBy(n => n % 3).ThenBy(n => n));
+    }
+
+    [Fact]
+    public async Task ordering_a_string_projection_by_its_length()
+    {
+        await using var session = Session();
+
+        (await session.Query<Tally>().Select(x => x.Name).OrderByDescending(n => n.Length).ThenBy(n => n)
+                .ToListAsync(Token))
+            .ShouldBe(Tallies.Select(x => x.Name).OrderByDescending(n => n.Length).ThenBy(n => n));
+    }
+
+    [Fact]
+    public async Task ordering_a_group_projection_by_an_anonymous_member()
+    {
+        await using var session = Session();
+
+        (await session.Query<Tally>().GroupBy(x => x.Category).Select(g => new { g.Key, Count = g.Count() })
+                .OrderByDescending(x => x.Count).ThenBy(x => x.Key).ToListAsync(Token))
+            .ShouldBe(Tallies.GroupBy(x => x.Category).Select(g => new { g.Key, Count = g.Count() })
+                .OrderByDescending(x => x.Count).ThenBy(x => x.Key));
+    }
+
+    [Fact]
+    public async Task ordering_a_group_projection_by_a_member_bound_to_arithmetic()
+    {
+        await using var session = Session();
+
+        (await session.Query<Tally>().GroupBy(x => x.Category).Select(g => new { g.Key, Low = -g.Max(x => x.Small) })
+                .OrderBy(x => x.Low).ThenBy(x => x.Key).ToListAsync(Token))
+            .ShouldBe(Tallies.GroupBy(x => x.Category).Select(g => new { g.Key, Low = -g.Max(x => x.Small) })
+                .OrderBy(x => x.Low).ThenBy(x => x.Key));
+    }
+
+    [Fact]
+    public async Task ordering_a_group_projection_by_a_decimal_aggregate_sorts_as_numbers()
+    {
+        await using var session = Session();
+
+        // Fisher sums a decimal exactly, as text (fisher#606); the fi_decimal collation sorts "30" before "120".
+        (await session.Query<Tally>().GroupBy(x => x.Category).Select(g => new { g.Key, Total = g.Sum(x => x.Amount) })
+                .OrderBy(x => x.Total).ThenBy(x => x.Key).ToListAsync(Token))
+            .ShouldBe(Tallies.GroupBy(x => x.Category).Select(g => new { g.Key, Total = g.Sum(x => x.Amount) })
+                .OrderBy(x => x.Total).ThenBy(x => x.Key));
+    }
+
+    [Fact]
+    public async Task ordering_groups_by_a_decimal_aggregate_before_the_select_sorts_as_numbers()
+    {
+        await using var session = Session();
+
+        (await session.Query<Tally>().GroupBy(x => x.Category).OrderBy(g => g.Sum(x => x.Amount)).ThenBy(g => g.Key)
+                .Select(g => g.Key).ToListAsync(Token))
+            .ShouldBe(Tallies.GroupBy(x => x.Category).OrderBy(g => g.Sum(x => x.Amount)).ThenBy(g => g.Key)
+                .Select(g => g.Key));
+    }
+
+    [Fact]
+    public async Task ordering_a_group_projection_by_a_member_it_did_not_bind_is_refused()
+    {
+        await using var session = Session();
+
+        await Should.ThrowAsync<BadLinqExpressionException>(() =>
+            session.Query<Tally>().GroupBy(x => x.Category).Select(g => new { g.Key, Count = g.Count() })
+                .OrderBy(x => x.Key.Length * 2).ToListAsync(Token));
     }
 
     // ---- Distinct over a computed projection ----

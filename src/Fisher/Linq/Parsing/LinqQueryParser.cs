@@ -1168,10 +1168,74 @@ internal class LinqQueryParser
             }
         }
 
+        // fisher#804: after a Select over a group, a member of the projected shape that the selector bound to the
+        // key or an aggregate, OrderByDescending(x => x.Total), sorts by that key or aggregate.
+        if (GroupProjection is not null && body is MemberExpression { Expression: { } target } projected
+                                        && target == lambda.Parameters[0]
+                                        && GroupProjection.TryTranslateMember(projected.Member, out var aggregate))
+        {
+            return aggregate;
+        }
+
+        // fisher#804: a key computed from the one projected value, Select(x => x.Number).OrderBy(n => n % 3) or
+        // Select(x => x.Name).OrderBy(n => n.Length). The value is the projection's one column, so the key is the
+        // same arithmetic, or string length, over that column.
+        if (TryTranslateOverTheProjectedValue(call, lambda, body, out var computed))
+        {
+            return computed;
+        }
+
         throw new BadLinqExpressionException(
-            $"Fisher cannot order by '{lambda.Body}' after a Select. Only OrderBy(x => x) over a "
-            + "single-value projection is supported; order before the Select to sort by a document "
-            + "member, or by the group's key or an aggregate.");
+            $"Fisher cannot order by '{lambda.Body}' after a Select. After a single-value projection Fisher orders "
+            + "by the value itself, integer %, / or unary minus over it, or a string value's Length; after a Select "
+            + "over a GroupBy, by a member the Select bound to the key or an aggregate. Order before the Select to "
+            + "sort by a document member.");
+    }
+
+    /// <summary>
+    ///     An ordering key over a single-value projection's value: integer <c>%</c>, <c>/</c> or unary minus (the
+    ///     subset <see cref="ComputedColumns" /> proves matches .NET), or a string's <c>Length</c> (fisher#804).
+    /// </summary>
+    private bool TryTranslateOverTheProjectedValue(MethodCallExpression call, LambdaExpression lambda,
+        Expression body, out string sql)
+    {
+        sql = "";
+        var value = lambda.Parameters[0];
+
+        var isLength = body is MemberExpression { Member.Name: "Length", Expression: var receiver }
+                       && StripConverts(receiver) == value && value.Type == typeof(string);
+
+        if (!isLength && body.NodeType is not (ExpressionType.Modulo or ExpressionType.Divide or ExpressionType.Negate))
+        {
+            return false;
+        }
+
+        // The one column stands for the value only when the projection copies it (fisher#590).
+        RequireFaithfulProjection($"{call.Method.Name}({lambda})");
+
+        var columns = GroupProjection?.Columns ?? Projection!.Locators;
+        if (columns.Length != 1)
+        {
+            return false;
+        }
+
+        if (isLength)
+        {
+            sql = $"length({columns[0]})";
+            return true;
+        }
+
+        return ComputedColumns.TryTranslate(body, node => StripConverts(node) == value ? columns[0] : null, out sql);
+    }
+
+    private static Expression? StripConverts(Expression? expression)
+    {
+        while (expression is UnaryExpression { NodeType: ExpressionType.Convert } unary)
+        {
+            expression = unary.Operand;
+        }
+
+        return expression;
     }
 
     /// <summary>

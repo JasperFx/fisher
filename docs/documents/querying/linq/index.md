@@ -107,7 +107,7 @@ Fisher 2.0 to 2.3 answered as C# does, keeping those rows
 | An anonymous type, a constructor or an object initializer built from members | [Projections](#projections) |
 | Anything else in the lambda body, computed in .NET over the members it reads | [Projections](#projections) |
 | `Distinct()` after a `Select()`, and `DistinctBy()` on the documents | [Distinct](#distinct) |
-| `OrderBy(x => x)` after a single-value `Select()` | [Ordering after a projection](#ordering-after-a-projection) |
+| `OrderBy(x => x)`, or a key computed from the value, after a single-value `Select()` | [Ordering after a projection](#ordering-after-a-projection) |
 
 ### SelectMany() {#supported-selectmany}
 
@@ -298,9 +298,21 @@ Any other computed value is refused by name before a `Distinct()` or an `OrderBy
 
 ## Ordering after a projection
 
-Ordering **before** a `Select` always works. After one, only `OrderBy(x => x)` over a single-value
-projection — which is the `Select(...).Distinct().OrderBy(x => x)` idiom.
+Ordering **before** a `Select` always works. After a single-value projection, Fisher orders by the value
+itself — the `Select(...).Distinct().OrderBy(x => x)` idiom — and, as Marten and Polecat do, by a key
+computed from it <Badge type="tip" text="New in 2.5" />: integer `%` or `/` by a constant, negation, or a
+string's `Length`.
+
+```cs
+.Select(x => x.Number).OrderBy(n => n % 3).ThenBy(n => n)
+.Select(x => x.Name).OrderBy(n => n.Length)
+```
+
+The key goes through the same SQL subset as a computed `Distinct()`, so an ordering SQLite and .NET could
+disagree on (multiplication, floating point) is refused by name.
 
 Ordering by a member of a *shaped* projection is refused rather than unimplemented: the mapping back
 from an anonymous member to a locator exists only while the projection is a plain member-for-member
-copy, and the whole point of the rewrite is that it need not be.
+copy, and the whole point of the rewrite is that it need not be. A grouped `Select` is the exception,
+because every member there is the key or an aggregate; see
+[ordering a grouped query](/documents/querying/linq/grouping#ordering-a-grouped-query).

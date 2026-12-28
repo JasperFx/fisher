@@ -121,8 +121,17 @@ By the key or by an aggregate, which is usually the reason grouping was reached 
 .Select(g => new { g.Key, Count = g.Count() })
 ```
 
-It must come **before** the `Select`, because after it the element is the projected type. After a
-single-value grouped `Select`, `OrderBy(x => x)` works the same way it does for an ordinary
+Or after the `Select`, by a member the `Select` bound to the key or an aggregate, as on Marten and
+Polecat <Badge type="tip" text="New in 2.5" />:
+
+```cs
+.GroupBy(x => x.Species)
+.Select(g => new { g.Key, Count = g.Count() })
+.OrderByDescending(x => x.Count)       // order by count(*)
+.Skip(10).Take(10)
+```
+
+After a single-value grouped `Select`, `OrderBy(x => x)` works the same way it does for an ordinary
 projection.
 
 ## Counting part of a group

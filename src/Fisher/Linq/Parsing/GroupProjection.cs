@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
+using System.Reflection;
 using Fisher.Linq.Members;
 using Fisher.Linq.SqlGeneration;
 using Weasel.Core;
@@ -84,6 +85,76 @@ internal sealed class GroupProjection
 
     public static GroupProjection For(LambdaExpression selector, GroupingTranslator translator)
         => Create(selector, translator, translateArithmetic: false);
+
+    /// <summary>
+    ///     The SQL for a member of the projected shape, when the selector bound it to the group's key, an aggregate,
+    ///     or integer arithmetic over those: what an ordering after the <c>Select</c>,
+    ///     <c>OrderByDescending(x =&gt; x.Total)</c>, sorts by (fisher#804).
+    /// </summary>
+    /// <remarks>
+    ///     A decimal aggregate is TEXT here, and still sorts as a number: <see cref="DecimalAggregates.Grouped" />
+    ///     collates it with <c>fi_decimal</c>.
+    /// </remarks>
+    public bool TryTranslateMember(MemberInfo member, out string sql)
+    {
+        sql = "";
+
+        var bound = BoundExpression(_selector.Body, member);
+        if (bound is null)
+        {
+            return false;
+        }
+
+        while (bound is UnaryExpression { NodeType: ExpressionType.Convert } convert
+               && ComputedColumns.IsLossless(convert.Operand.Type, convert.Type))
+        {
+            bound = convert.Operand;
+        }
+
+        var group = _selector.Parameters[0];
+
+        return _translator.TryTranslate(bound, group, out sql)
+               || ComputedColumns.TryTranslate(bound,
+                   leaf => _translator.TryTranslate(leaf, group, out var column) ? column : null, out sql);
+    }
+
+    /// <summary>The expression a <c>new</c> or an object initializer assigns to <paramref name="member" />.</summary>
+    private static Expression? BoundExpression(Expression body, MemberInfo member)
+    {
+        switch (body)
+        {
+            case MemberInitExpression init:
+                foreach (var binding in init.Bindings)
+                {
+                    if (binding is MemberAssignment assignment && SameMember(assignment.Member, member))
+                    {
+                        return assignment.Expression;
+                    }
+                }
+
+                return BoundExpression(init.NewExpression, member);
+
+            case NewExpression { Members: { } members } @new:
+                for (var i = 0; i < members.Count; i++)
+                {
+                    if (SameMember(members[i], member))
+                    {
+                        return @new.Arguments[i];
+                    }
+                }
+
+                return null;
+
+            default:
+                return null;
+        }
+    }
+
+    // An anonymous type's constructor names its property's getter in NewExpression.Members on some runtimes.
+    private static bool SameMember(MemberInfo bound, MemberInfo read)
+        => bound == read
+           || (bound.Name == read.Name && bound.DeclaringType == read.DeclaringType)
+           || (bound is MethodInfo getter && read is PropertyInfo property && property.GetMethod == getter);
 
     private static GroupProjection Create(LambdaExpression selector, GroupingTranslator translator,
         bool translateArithmetic)

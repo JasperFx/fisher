@@ -1026,20 +1026,8 @@ public class linq_string_compliance : LinqStringCompliance<FisherDocumentComplia
 
 public class linq_date_compliance : LinqDateCompliance<FisherDocumentComplianceFixture>;
 
-public class linq_ordering_and_paging_compliance : LinqOrderingAndPagingCompliance<FisherDocumentComplianceFixture>
-{
-    public override async ValueTask InitializeAsync()
-    {
-        FisherComplianceKnownGaps.SkipIfKnownGap(Gaps);
-        await base.InitializeAsync();
-    }
-
-    private static readonly Dictionary<string, string> Gaps = new()
-    {
-        [nameof(an_ordering_after_a_select_orders_the_projected_values)] =
-            "only OrderBy(x => x) over a single-value projection is supported after a Select"
-    };
-}
+public class linq_ordering_and_paging_compliance
+    : LinqOrderingAndPagingCompliance<FisherDocumentComplianceFixture>;
 
 public class linq_select_compliance
     : LinqSelectCompliance<FisherDocumentComplianceFixture>;
@@ -1059,12 +1047,6 @@ public class linq_group_by_compliance : LinqGroupByCompliance<FisherDocumentComp
 
     private static readonly Dictionary<string, string> Gaps = new()
     {
-        [nameof(ordering_a_projection_by_one_of_its_aggregates)] =
-            "ordering after a group Select by a projected aggregate (x.Total) is refused; order before the Select",
-        [nameof(ordering_and_paging_the_groups_takes_the_right_page)] =
-            "ordering after a group Select by a projected aggregate (x.Total) is refused; order before the Select",
-        [nameof(first_of_groups_ordered_by_their_size)] =
-            "ordering after a group Select by a projected aggregate (x.Count) is refused; order before the Select",
         [nameof(group_by_a_composite_key)] =
             "GroupBy is only supported over a single document member, not a composite (anonymous) key"
     };
