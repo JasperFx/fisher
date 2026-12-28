@@ -67,6 +67,10 @@ public readonly record struct StreamKey
 /// <summary>
 ///     Writes a stream's metadata to the response, or <c>404</c> when there is no such stream.
 /// </summary>
+/// <remarks>
+///     The body is a <see cref="JasperFx.Events.AspNetCore.StreamStateResponse" />, shared with Marten and Polecat since
+///     JasperFx 3.42 (jasperfx#1535): field for field the JSON Fisher's own, now obsolete, record wrote.
+/// </remarks>
 public sealed class StreamEventState : IResult, IEndpointMetadataProvider
 {
     private readonly IQuerySession _session;
@@ -119,7 +123,8 @@ public sealed class StreamEventState : IResult, IEndpointMetadataProvider
 
         httpContext.Response.StatusCode = OnFoundStatus;
 
-        await httpContext.WriteStoreJsonAsync(_session, StreamStateResponse.From(state), ContentType)
+        await httpContext.WriteStoreJsonAsync(_session, JasperFx.Events.AspNetCore.StreamStateResponse.From(state),
+                ContentType)
             .ConfigureAwait(false);
     }
 
@@ -129,7 +134,7 @@ public sealed class StreamEventState : IResult, IEndpointMetadataProvider
         ArgumentNullException.ThrowIfNull(builder);
 
         builder.Metadata.Add(new ProducesResponseTypeMetadata(
-            StatusCodes.Status200OK, typeof(StreamStateResponse), ["application/json"]));
+            StatusCodes.Status200OK, typeof(JasperFx.Events.AspNetCore.StreamStateResponse), ["application/json"]));
         builder.Metadata.Add(new ProducesResponseTypeMetadata(StatusCodes.Status304NotModified, typeof(void), []));
         builder.Metadata.Add(new ProducesResponseTypeMetadata(StatusCodes.Status404NotFound, typeof(void), []));
     }
@@ -141,7 +146,8 @@ public sealed class StreamEventState : IResult, IEndpointMetadataProvider
 /// <remarks>
 ///     Bounded exactly as <c>FetchStreamAsync</c> is — by version, by a version floor, or by
 ///     timestamp — because a stream long enough to be worth an endpoint is long enough to want a
-///     bound.
+///     bound. Each element is a <see cref="JasperFx.Events.AspNetCore.EventResponse" />, shared with Marten and Polecat
+///     since JasperFx 3.42 (jasperfx#1535).
 /// </remarks>
 public sealed class StreamEvents : IResult, IEndpointMetadataProvider
 {
@@ -196,7 +202,8 @@ public sealed class StreamEvents : IResult, IEndpointMetadataProvider
 
         httpContext.Response.StatusCode = OnFoundStatus;
 
-        await httpContext.WriteStoreJsonAsync(_session, EventResponse.From(events), ContentType)
+        await httpContext.WriteStoreJsonAsync(_session, JasperFx.Events.AspNetCore.EventResponse.From(events),
+                ContentType)
             .ConfigureAwait(false);
     }
 
@@ -206,7 +213,7 @@ public sealed class StreamEvents : IResult, IEndpointMetadataProvider
         ArgumentNullException.ThrowIfNull(builder);
 
         builder.Metadata.Add(new ProducesResponseTypeMetadata(
-            StatusCodes.Status200OK, typeof(EventResponse[]), ["application/json"]));
+            StatusCodes.Status200OK, typeof(JasperFx.Events.AspNetCore.EventResponse[]), ["application/json"]));
         builder.Metadata.Add(new ProducesResponseTypeMetadata(StatusCodes.Status404NotFound, typeof(void), []));
     }
 }

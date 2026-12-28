@@ -112,10 +112,10 @@ public abstract class stream_results_json_casing : IAsyncLifetime
         body.GetArrayLength().ShouldBe(2);
         foreach (var e in body.EnumerateArray())
         {
-            ShouldHaveStoreCasing(e, nameof(EventResponse.StreamId), nameof(EventResponse.EventTypeName));
+            ShouldHaveStoreCasing(e, nameof(JasperFx.Events.AspNetCore.EventResponse.StreamId), nameof(JasperFx.Events.AspNetCore.EventResponse.EventTypeName));
 
             // The event body goes through the same serializer.
-            ShouldHaveStoreCasing(e.GetProperty(Name(nameof(EventResponse.Data))),
+            ShouldHaveStoreCasing(e.GetProperty(Name(nameof(JasperFx.Events.AspNetCore.EventResponse.Data))),
                 nameof(CasingLegSailed.MilesSailed));
         }
     }
@@ -128,8 +128,66 @@ public abstract class stream_results_json_casing : IAsyncLifetime
         await using var query = _store.LightweightSession();
         var body = await WriteAsync(query.StreamEventState(streamId));
 
-        ShouldHaveStoreCasing(body, nameof(StreamStateResponse.AggregateTypeName),
-            nameof(StreamStateResponse.LastTimestamp), nameof(StreamStateResponse.IsArchived));
+        ShouldHaveStoreCasing(body, nameof(JasperFx.Events.AspNetCore.StreamStateResponse.AggregateTypeName),
+            nameof(JasperFx.Events.AspNetCore.StreamStateResponse.LastTimestamp), nameof(JasperFx.Events.AspNetCore.StreamStateResponse.IsArchived));
+    }
+
+    // ---- the shared response records (JasperFx 3.42, jasperfx#1535) ----
+    //
+    // StreamEventState and StreamEvents write JasperFx.Events.AspNetCore's StreamStateResponse and EventResponse, which
+    // Marten and Polecat write too. Fisher's own copies are obsolete, and the wire is the same: the body is byte for
+    // byte what the obsolete record serializes to through the store's serializer, under either casing.
+
+    [Fact]
+    public async Task stream_event_state_writes_the_same_json_as_the_obsolete_fisher_record()
+    {
+        var streamId = await AppendAsync();
+
+        await using var query = _store.LightweightSession();
+        var body = await WriteBytesAsync(query.StreamEventState(streamId));
+
+        var state = await query.Events.FetchStreamStateAsync(streamId, Token);
+
+#pragma warning disable CS0618 // the obsolete record is the point of the comparison
+        var legacy = SerializeAsTheEndpointDoes(StreamStateResponse.From(state!));
+#pragma warning restore CS0618
+
+        body.ShouldBe(legacy);
+        SerializeAsTheEndpointDoes(JasperFx.Events.AspNetCore.StreamStateResponse.From(state!)).ShouldBe(legacy);
+    }
+
+    [Fact]
+    public async Task stream_events_writes_the_same_json_as_the_obsolete_fisher_record()
+    {
+        var streamId = await AppendAsync();
+
+        await using var query = _store.LightweightSession();
+        var body = await WriteBytesAsync(query.StreamEvents(streamId));
+
+        var events = await query.Events.FetchStreamAsync(streamId, token: Token);
+
+#pragma warning disable CS0618 // the obsolete record is the point of the comparison
+        var legacy = SerializeAsTheEndpointDoes(EventResponse.From(events));
+#pragma warning restore CS0618
+
+        body.ShouldBe(legacy);
+        SerializeAsTheEndpointDoes(JasperFx.Events.AspNetCore.EventResponse.From(events)).ShouldBe(legacy);
+    }
+
+    // The same call the endpoints make (ConditionalResponses.WriteStoreJsonAsync): the store's serializer, as UTF-8
+    private byte[] SerializeAsTheEndpointDoes(object value)
+        => Encoding.UTF8.GetBytes(_store.Options.Serializer.ToJson(value));
+
+    private static async Task<byte[]> WriteBytesAsync(IResult result)
+    {
+        var body = new MemoryStream();
+        var context = new DefaultHttpContext();
+        context.Response.Body = body;
+
+        await result.ExecuteAsync(context);
+
+        context.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
+        return body.ToArray();
     }
 
     private string Name(string member) => _expected.ConvertName(member);

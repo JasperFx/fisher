@@ -288,6 +288,19 @@ public partial class FisherComplianceFixture : EventStoreComplianceFixture<IDocu
 
         public Task<T?> AggregateByTags<T>(EventTagQuery query) where T : class => _batch.AggregateByTags<T>(query);
 
+        // JasperFx 3.42 (marten#6412, item 6): a document load in the same batch as the tag reads, forwarded to
+        // IBatchedQuery.Load<T> for every id type it has an overload for.
+        public Task<T?> Load<T>(object id) where T : class => id switch
+        {
+            Guid guid => _batch.Load<T>(guid),
+            string text => _batch.Load<T>(text),
+            int number => _batch.Load<T>(number),
+            long number => _batch.Load<T>(number),
+            DateOnly date => _batch.Load<T>(date),
+            _ => throw new ArgumentOutOfRangeException(nameof(id), id,
+                "Fisher's batch loads a document by a Guid, string, int, long or DateOnly id")
+        };
+
         public Task Execute(CancellationToken token = default) => _batch.Execute(token);
     }
 

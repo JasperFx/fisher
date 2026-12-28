@@ -10,7 +10,13 @@ namespace Fisher.AspNetCore;
 ///     carries a <see cref="Type" /> and serializing one over the wire leaks an assembly-qualified
 ///     name into an API. Field for field with Polecat's, so a client written against one store reads
 ///     the other.
+///     <para>
+///         Obsolete since Fisher moved to JasperFx 3.42: <see cref="StreamEventState" /> writes the shared
+///         <see cref="JasperFx.Events.AspNetCore.StreamStateResponse" />, field for field the same JSON. This copy goes in
+///         Fisher 3.
+///     </para>
 /// </remarks>
+[Obsolete("Use JasperFx.Events.AspNetCore.StreamStateResponse, the same JSON shared by Marten, Polecat and Fisher. Fisher.AspNetCore.StreamStateResponse is removed in Fisher 3.")]
 public sealed record StreamStateResponse
 {
     /// <summary>The stream's Guid identity, or empty under string identity.</summary>
@@ -59,7 +65,13 @@ public sealed record StreamStateResponse
 ///     <b>Deliberately not <see cref="IEvent" />.</b> That interface carries the store's own envelope
 ///     and would serialize a shape an API consumer has no business depending on. This is field for
 ///     field with Polecat's <c>EventResponse</c>.
+///     <para>
+///         Obsolete since Fisher moved to JasperFx 3.42: <see cref="StreamEvents" /> writes the shared
+///         <see cref="JasperFx.Events.AspNetCore.EventResponse" />, field for field the same JSON. This copy goes in
+///         Fisher 3.
+///     </para>
 /// </remarks>
+[Obsolete("Use JasperFx.Events.AspNetCore.EventResponse, the same JSON shared by Marten, Polecat and Fisher. Fisher.AspNetCore.EventResponse is removed in Fisher 3.")]
 public sealed record EventResponse
 {
     /// <summary>The event's own identity.</summary>

@@ -18,12 +18,6 @@ public class ShelfInventory
     public void Apply(BookShelved e) => Titles.Add(e.Title);
 }
 
-public class BatchNote
-{
-    public Guid Id { get; set; }
-    public string Text { get; set; } = "";
-}
-
 /// <summary>
 ///     fisher#768, from marten#6315 / polecat#1227: read-only <c>QueryByTags</c> and <c>AggregateByTags</c> in the
 ///     batch API, so a read-only DCB load (Wolverine's <c>[ReadDcbModel]</c>) can batch with other reads.
@@ -44,7 +38,6 @@ public class dcb_tag_queries_in_a_batch : IAsyncLifetime
             options.Events.TenancyStyle = TenancyStyle.Conjoined;
             options.Events.AddEventType<BookShelved>();
             options.Events.RegisterTagType<BatchShelfTag>("batch_shelf");
-            options.Schema.For<BatchNote>();
         });
 
         await _store.ApplyAllConfiguredChangesToDatabaseAsync(Token);
@@ -69,6 +62,12 @@ public class dcb_tag_queries_in_a_batch : IAsyncLifetime
         return streamId;
     }
 
+    /// <summary>
+    ///     The document load this fact used to make beside the tag reads is the shared
+    ///     <c>DcbTagQueryAndConsistencyCompliance.a_query_session_batch_loads_a_document_beside_its_tag_reads</c> since
+    ///     JasperFx 3.42. What stays is what the shared facts do not pin: the reads through <c>batch.Events</c> (the
+    ///     compliance batch forwards the top-level members) and the exact stream identity of each event read.
+    /// </summary>
     [Fact]
     public async Task query_and_aggregate_by_tags_in_a_query_session_batch()
     {
@@ -77,26 +76,16 @@ public class dcb_tag_queries_in_a_batch : IAsyncLifetime
         var second = await ShelveAsync(shelf, "Emma");
         await ShelveAsync(new BatchShelfTag(Guid.NewGuid()), "Elsewhere");
 
-        var note = new BatchNote { Id = Guid.NewGuid(), Text = "shelf audit" };
-        await using (var writer = _store.LightweightSession())
-        {
-            writer.Store(note);
-            await writer.SaveChangesAsync(Token);
-        }
-
         await using var session = _store.QuerySession();
         var query = new EventTagQuery().Or<BatchShelfTag>(shelf);
 
         var batch = session.CreateBatchQuery();
-        var loaded = batch.Load<BatchNote>(note.Id);
         var events = batch.Events.QueryByTags(query);
         var inventory = batch.Events.AggregateByTags<ShelfInventory>(query);
         var missing = batch.Events.AggregateByTags<ShelfInventory>(
             new EventTagQuery().Or<BatchShelfTag>(new BatchShelfTag(Guid.NewGuid())));
 
         await batch.Execute(Token);
-
-        (await loaded)!.Text.ShouldBe("shelf audit");
 
         var read = await events;
         read.Select(x => ((BookShelved)x.Data).Title).ShouldBe(["Dune", "Emma"]);

@@ -119,6 +119,28 @@ Marten and Polecat narrow theirs to a read-only event surface; Fisher does not, 
 [`QuerySession()` is a convention rather than a guarantee](/documents/sessions).
 :::
 
+### The response types come from JasperFx <Badge type="tip" text="New in 2.5" /> {#shared-event-stream-response-types}
+
+`StreamStateResponse` and `EventResponse` live in `JasperFx.Events.AspNetCore` now, shared with Marten and Polecat,
+so an HTTP client reads the same shape whichever store is behind the endpoint. `StreamEventState` and `StreamEvents`
+write the shared types, and their OpenAPI metadata names them. The JSON is unchanged, field for field and byte for
+byte, and the OpenAPI schema names stay `StreamStateResponse` and `EventResponse`.
+
+Fisher's own `Fisher.AspNetCore.StreamStateResponse` and `Fisher.AspNetCore.EventResponse` still compile, but they
+are marked `[Obsolete]` and go away in Fisher 3. Code that reads a response back, a test deserializing the body for
+example, should switch to the JasperFx types:
+
+```cs
+using JasperFx.Events.AspNetCore;
+
+var state = JsonSerializer.Deserialize<StreamStateResponse>(body, options);
+var events = JsonSerializer.Deserialize<EventResponse[]>(body, options);
+```
+
+A file that imports both `Fisher.AspNetCore` and `JasperFx.Events.AspNetCore` sees two types of each name while the
+obsolete ones remain, and the compiler reports the name as ambiguous (CS0104). Qualify the name, or add a using
+alias such as `using EventResponse = JasperFx.Events.AspNetCore.EventResponse;`.
+
 ## ETags
 
 `StreamOne` emits an ETag and honours `If-None-Match`, returning `304` with no body. A document type with

@@ -101,6 +101,19 @@ public class streaming_results_parity : IAsyncLifetime
     public void stream_paged_by_cursor_advertises_the_cursor_envelope()
         => OkTypeOf<StreamPagedByCursor<Voyage>>().ShouldBe(typeof(CursorPagedResult<Voyage>));
 
+    /// <summary>
+    ///     jasperfx#1535: the shared <c>JasperFx.Events.AspNetCore</c> record, not Fisher's obsolete copy. The OpenAPI
+    ///     schema name stays <c>StreamStateResponse</c>.
+    /// </summary>
+    [Fact]
+    public void stream_event_state_advertises_the_shared_response_type()
+        => OkTypeOf<StreamEventState>().ShouldBe(typeof(JasperFx.Events.AspNetCore.StreamStateResponse));
+
+    /// <inheritdoc cref="stream_event_state_advertises_the_shared_response_type" />
+    [Fact]
+    public void stream_events_advertises_the_shared_response_type()
+        => OkTypeOf<StreamEvents>().ShouldBe(typeof(JasperFx.Events.AspNetCore.EventResponse[]));
+
     private static Type? OkTypeOf<TResult>() where TResult : IEndpointMetadataProvider
     {
         var builder = new RouteEndpointBuilder(_ => Task.CompletedTask, Microsoft.AspNetCore.Routing.Patterns.RoutePatternFactory.Parse("/"), 0);
