@@ -54,6 +54,14 @@ internal sealed record JoinShape(IReadOnlyDictionary<string, Expression> Members
     public Expression? Rewrite(Expression body, ParameterExpression shape,
         IReadOnlyDictionary<ParameterExpression, Expression>? direct = null)
     {
+        // fisher#804: a shape that is one joined document, (x, o) => o, or one member of one, Select(o => o.Amount),
+        // has no members to resolve through. The lambda's parameter stands for that document or member itself.
+        if (Body is ParameterExpression or MemberExpression && (direct is null || !direct.ContainsKey(shape)))
+        {
+            direct = new Dictionary<ParameterExpression, Expression>(
+                direct ?? new Dictionary<ParameterExpression, Expression>()) { [shape] = Body };
+        }
+
         var rewritten = new Substitution(shape, Members, direct).Visit(body);
 
         return References.Any(rewritten, shape) ? null : rewritten;

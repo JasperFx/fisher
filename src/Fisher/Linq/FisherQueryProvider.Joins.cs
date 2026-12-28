@@ -151,10 +151,11 @@ public partial class FisherQueryProvider
             statement.DocumentTypes.Add(side.DocumentType);
             columns.AddRange(Qualified(side.Clause.SelectFields(), side.Alias));
 
-            (result, intermediate, shape) = Collapse(join, sides, shape);
+            (result, intermediate, var stages) = Collapse(join, sides, shape);
+            shape = stages[^1];
 
-            ApplyJoinWheres(statement, join, sides, shape, intermediate);
-            ApplyJoinOrdering(statement, join, sides, shape, intermediate);
+            ApplyJoinWheres(statement, join, sides, stages, intermediate);
+            ApplyJoinOrdering(statement, join, sides, stages, intermediate);
         }
 
         statement.SelectColumns = string.Join(", ", columns);
@@ -226,7 +227,34 @@ public partial class FisherQueryProvider
     ///         flattened, and is refused rather than silently answered about the one matched row.
     ///     </para>
     /// </remarks>
-    private static (Expression Result, JoinShape Intermediate, JoinShape Shape) Collapse(
+    /// <returns>
+    ///     The result, the intermediate, and the result's shape at each stage: the join's own result first, then
+    ///     after each <c>Select</c> written past it (fisher#804).
+    /// </returns>
+    private static (Expression Result, JoinShape Intermediate, List<JoinShape> Stages) Collapse(
+        GroupJoinData join, List<JoinSide> sides, JoinShape? previous)
+    {
+        var (result, intermediate, shape) = CollapseJoin(join, sides, previous);
+        var stages = new List<JoinShape> { shape };
+
+        // fisher#804: a Select after the join composes onto the result. Its members resolve through the shape it is
+        // written against, as a post-join Where's do, and the parameter itself stands for that whole shape.
+        foreach (var select in join.Selects)
+        {
+            var over = stages[^1];
+            var parameter = select.Parameters[0];
+
+            result = over.Rewrite(select.Body, parameter,
+                         new Dictionary<ParameterExpression, Expression> { [parameter] = over.Body })
+                     ?? throw Untranslatable(select.Body);
+
+            stages.Add(JoinShape.For(result));
+        }
+
+        return (result, intermediate, stages);
+    }
+
+    private static (Expression Result, JoinShape Intermediate, JoinShape Shape) CollapseJoin(
         GroupJoinData join, List<JoinSide> sides, JoinShape? previous)
     {
         var inner = sides[^1].Parameter;
@@ -418,16 +446,17 @@ public partial class FisherQueryProvider
     ///     </para>
     /// </remarks>
     private static void ApplyJoinOrdering(Statement statement, GroupJoinData join, List<JoinSide> sides,
-        JoinShape shape, JoinShape? intermediate)
+        List<JoinShape> stages, JoinShape? intermediate)
     {
         foreach (var (key, descending) in join.OrderBys)
         {
+            var (shape, before) = StageFor(join, key, stages, intermediate);
             var subject = $"Fisher cannot order a join by '{key.Body}'";
-            var member = JoinedMember(key, sides, shape, intermediate);
+            var member = JoinedMember(key, sides, shape, before);
 
             if (member is null)
             {
-                var body = OntoDocuments(key, shape, intermediate)
+                var body = OntoDocuments(key, shape, before)
                            ?? throw new BadLinqExpressionException(
                                $"{subject}. An ordering key has to be a member of one of the joined documents, "
                                + "reached either directly or through a member of the result that came straight "
@@ -476,7 +505,7 @@ public partial class FisherQueryProvider
     ///     remove it — and in both cases it is what the caller wrote.
     /// </remarks>
     private static void ApplyJoinWheres(Statement statement, GroupJoinData join, List<JoinSide> sides,
-        JoinShape shape, JoinShape? intermediate)
+        List<JoinShape> stages, JoinShape? intermediate)
     {
         if (join.Wheres.Count == 0)
         {
@@ -487,7 +516,8 @@ public partial class FisherQueryProvider
 
         foreach (var predicate in join.Wheres)
         {
-            var body = OntoDocuments(predicate, shape, intermediate)
+            var (shape, before) = StageFor(join, predicate, stages, intermediate);
+            var body = OntoDocuments(predicate, shape, before)
                        ?? throw new BadLinqExpressionException(
                            $"Fisher cannot translate '{predicate.Body}' as a filter over a join. Every "
                            + "member of it has to belong to one of the joined documents, reached either "
@@ -495,6 +525,18 @@ public partial class FisherQueryProvider
 
             statement.Wheres.Add(parser.Parse(body));
         }
+    }
+
+    /// <summary>
+    ///     The shape a post-join lambda is written against: the result as it stood after the <c>Select</c>s before
+    ///     it (fisher#804), and the intermediate only while none had been applied, since query syntax's clauses
+    ///     precede its <c>select</c>.
+    /// </summary>
+    private static (JoinShape Shape, JoinShape? Intermediate) StageFor(GroupJoinData join, LambdaExpression lambda,
+        List<JoinShape> stages, JoinShape? intermediate)
+    {
+        var stage = join.StageOf(lambda);
+        return (stages[stage], stage == 0 ? intermediate : null);
     }
 
     /// <summary>

@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using Fisher.Linq.Includes;
 using Fisher.Linq.Joins;
@@ -339,13 +340,19 @@ internal class LinqQueryParser
             // documents. It filters joined rows, which is what a `where` after a `join` clause means.
             case "Where" when Joined:
                 CurrentJoin!.Wheres.Add(UnwrapLambda(call));
+                CurrentJoin.MarkStage(UnwrapLambda(call));
+                break;
+
+            // fisher#804: a Select after the join is composed onto its result selector by the provider, as
+            // Marten and Polecat translate it. Anything written after it names the Select's shape.
+            case "Select" when Joined:
+                CurrentJoin!.Selects.Add(UnwrapLambda(call));
                 break;
 
             // Everything else that resolves a member is refused past the join rather than resolved
             // against the projected shape, which has no columns of its own. Both halves of the join
             // are still queryable — the outer before the GroupJoin, the inner as the query passed to
             // it — and that is what the message says.
-            case "Select" when Joined:
             case "GroupBy" when Joined:
             case "Distinct" when Joined:
             case "DistinctBy" when Joined:
@@ -748,7 +755,7 @@ internal class LinqQueryParser
     private CompositeGroupKey.Component GroupKeyComponent(MethodCallExpression call, LambdaExpression lambda,
         Expression body)
     {
-        var groupBy = LocatorFor(call, Expression.Lambda(body, lambda.Parameters));
+        var groupBy = LocatorFor(call, lambda, body);
         var exact = DecimalPrecision.IsExact(_lastOrderingMember);
 
         return new CompositeGroupKey.Component(groupBy,
@@ -759,6 +766,10 @@ internal class LinqQueryParser
     ///     <c>GroupJoin(inner, outerKey, innerKey, (outer, group) =&gt; …)</c> — captured whole
     ///     (fisher#25).
     /// </summary>
+    [UnconditionalSuppressMessage("AOT", "IL3050:RequiresDynamicCode",
+        Justification = "fisher#804: the result selector built for .NET 11's tuple Join is never compiled. The provider "
+                        + "reads its body and parameters into the join's projection, which FisherQueryProvider "
+                        + "compiles under its own class-level suppression.")]
     private void ApplyGroupJoin(MethodCallExpression call, bool grouped)
     {
         // fisher#55: a second join is joined onto the shape the first produced, not onto a document
@@ -772,37 +783,80 @@ internal class LinqQueryParser
                 + "one-row-per-match shape for the second to join onto.");
         }
 
-        // fisher#800: .NET 11's Join with no result selector returns (outer, inner) tuples. Its last argument is a
-        // key selector, which used to be read as a result selector and failed with an InvalidCastException.
-        if (call.Arguments.Count < 5)
-        {
-            throw new BadLinqExpressionException(
-                $"Fisher cannot translate the {call.Method.Name} overload with no result selector. Pass one, for "
-                + "example (outer, inner) => new { outer, inner }.");
-        }
-
-        // A comparer is the sixth argument of every join operator. The join compares the keys' stored values
-        // in SQL, so it would be silently ignored, which is a wrong answer for a case-insensitive comparer.
-        if (call.Arguments.Count > 5)
-        {
-            throw new BadLinqExpressionException(
-                $"Fisher cannot translate a {call.Method.Name} with a key comparer. The join compares the keys' "
-                + "stored values in SQL, so the comparer would be ignored. Normalize the keys on write, or join in "
-                + "memory.");
-        }
-
         var arguments = call.Method.GetGenericArguments();
+        LambdaExpression intermediateSelector;
+
+        // fisher#804: .NET 11's Join (and LeftJoin) with no result selector returns (Outer, Inner) tuples, as on
+        // Marten and Polecat. It is the join with the tuple as its result selector; fisher#800 refused it cleanly,
+        // where reading its last key selector as a result selector had failed with an InvalidCastException.
+        if (TupleResultOf(call) is { } tuple)
+        {
+            // Its comparer is an optional parameter, so the call carries it as a null constant when none was passed.
+            if (call.Arguments.Count > 4 && call.Arguments[4] is not ConstantExpression { Value: null })
+            {
+                throw ComparerRefused(call);
+            }
+
+            var outer = Expression.Parameter(arguments[0], "outer");
+            var inner = Expression.Parameter(arguments[1], "inner");
+            intermediateSelector = Expression.Lambda(Expression.New(tuple, outer, inner), outer, inner);
+        }
+        else
+        {
+            if (call.Arguments.Count < 5)
+            {
+                throw new BadLinqExpressionException(
+                    $"Fisher cannot translate the {call.Method.Name} overload with no result selector. Pass one, "
+                    + "for example (outer, inner) => new { outer, inner }.");
+            }
+
+            // A comparer is the sixth argument of every join operator. The join compares the keys' stored values
+            // in SQL, so it would be silently ignored, which is a wrong answer for a case-insensitive comparer.
+            if (call.Arguments.Count > 5)
+            {
+                throw ComparerRefused(call);
+            }
+
+            intermediateSelector = LambdaAt(call, 4);
+        }
 
         Joins.Add(new GroupJoinData
         {
             InnerSource = call.Arguments[1],
             OuterKeySelector = LambdaAt(call, 2),
             InnerKeySelector = LambdaAt(call, 3),
-            IntermediateSelector = LambdaAt(call, 4),
+            IntermediateSelector = intermediateSelector,
             IsGrouped = grouped,
             OuterType = arguments[0],
             InnerType = arguments[1]
         });
+    }
+
+    private static BadLinqExpressionException ComparerRefused(MethodCallExpression call)
+        => new($"Fisher cannot translate a {call.Method.Name} with a key comparer. The join compares the keys' "
+               + "stored values in SQL, so the comparer would be ignored. Normalize the keys on write, or join in "
+               + "memory.");
+
+    /// <summary>
+    ///     The constructor of the <c>(TOuter, TInner)</c> tuple a .NET 11 <c>Join</c> or <c>LeftJoin</c> with no
+    ///     result selector returns, else null.
+    /// </summary>
+    [UnconditionalSuppressMessage("Trimming", "IL2075:DynamicallyAccessedMembers",
+        Justification = "The constructor of System.ValueTuple<TOuter, TInner>, which the caller's own Join call "
+                        + "instantiated as its return type; a BCL value tuple's constructor is not trimmed away.")]
+    private static System.Reflection.ConstructorInfo? TupleResultOf(MethodCallExpression call)
+    {
+        var arguments = call.Method.GetGenericArguments();
+        if (call.Method.Name is not ("Join" or "LeftJoin") || arguments.Length != 3
+            || call.Method.ReturnType.GetGenericArguments() is not [{ IsGenericType: true } element]
+            || element.GetGenericTypeDefinition() != typeof(ValueTuple<,>)
+            || element.GetGenericArguments() is not [var first, var second]
+            || first != arguments[0] || second != arguments[1])
+        {
+            return null;
+        }
+
+        return element.GetConstructor([arguments[0], arguments[1]]);
     }
 
     /// <summary>
@@ -1018,6 +1072,7 @@ internal class LinqQueryParser
         }
 
         join.OrderBys.Insert(OrderingInsertionIndex(ref length, primary), (OrderingKeyOf(call), descending));
+        join.MarkStage(OrderingKeyOf(call));
         join.OrderingGroupLength = length;
     }
 
@@ -1305,22 +1360,27 @@ internal class LinqQueryParser
     ///     where parser applies to a range comparison, for the same reason.
     /// </summary>
     private string LocatorFor(MethodCallExpression call, bool ordering = false)
-        => LocatorFor(call, ordering ? OrderingKeyOf(call) : UnwrapLambda(call), ordering);
+    {
+        var lambda = ordering ? OrderingKeyOf(call) : UnwrapLambda(call);
+        return LocatorFor(call, lambda, lambda.Body, ordering);
+    }
 
-    private string LocatorFor(MethodCallExpression call, LambdaExpression lambda, bool ordering = false)
+    /// <param name="body">
+    ///     The key: <paramref name="lambda" />'s body, or (fisher#804) one member of a composite grouping key, which
+    ///     is checked and resolved on its own.
+    /// </param>
+    private string LocatorFor(MethodCallExpression call, LambdaExpression lambda, Expression body, bool ordering = false)
     {
         // fisher#591: an ordering key like this is dropped before it gets here. A GroupBy or a
         // DistinctBy over one would collapse every row into a single group or a single document, which
         // has no locator to stand for it, so it is refused rather than approximated.
-        if (IsConstantKey(lambda))
+        if (IsConstantKey(lambda.Parameters[0], body))
         {
             throw new BadLinqExpressionException(
-                $"Cannot translate {call.Method.Name}({lambda}): the key reads nothing from the "
-                + "document, so it has the same value for every row and there is no column to key on. "
+                $"Cannot translate {call.Method.Name}({(body == lambda.Body ? lambda : body)}): the key reads nothing "
+                + "from the document, so it has the same value for every row and there is no column to key on. "
                 + "Key on a document member, or compute the result in memory.");
         }
-
-        var body = lambda.Body;
 
         while (body is UnaryExpression { NodeType: ExpressionType.Convert } unary)
         {
@@ -1371,10 +1431,12 @@ internal class LinqQueryParser
         return DecimalPrecision.OrderingFor(member);
     }
 
-    private static bool IsConstantKey(LambdaExpression lambda)
+    private static bool IsConstantKey(LambdaExpression lambda) => IsConstantKey(lambda.Parameters[0], lambda.Body);
+
+    private static bool IsConstantKey(ParameterExpression parameter, Expression body)
     {
-        var finder = new ParameterUse(lambda.Parameters[0]);
-        finder.Visit(lambda.Body);
+        var finder = new ParameterUse(parameter);
+        finder.Visit(body);
         return !finder.Found;
     }
 

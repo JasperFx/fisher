@@ -98,4 +98,22 @@ internal sealed class GroupJoinData
     ///     contributed, which is where the next <c>ThenBy</c> goes — fisher#588.
     /// </summary>
     public int OrderingGroupLength { get; set; }
+
+    /// <summary>
+    ///     <c>Select</c>s written after the join, in order (fisher#804). Each is composed onto the result selector,
+    ///     so the row is read as before and the caller gets the projected value.
+    /// </summary>
+    public List<LambdaExpression> Selects { get; } = [];
+
+    /// <summary>
+    ///     How many of <see cref="Selects" /> came before each post-join <c>Where</c> and ordering key, which is the
+    ///     shape its lambda is written against. Missing means none: the join's own result.
+    /// </summary>
+    private readonly Dictionary<LambdaExpression, int> _stages = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>Records that <paramref name="lambda" /> was written after every <c>Select</c> so far.</summary>
+    public void MarkStage(LambdaExpression lambda) => _stages[lambda] = Selects.Count;
+
+    /// <summary>The number of <c>Select</c>s written before <paramref name="lambda" />.</summary>
+    public int StageOf(LambdaExpression lambda) => _stages.TryGetValue(lambda, out var stage) ? stage : 0;
 }

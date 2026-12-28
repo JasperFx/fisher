@@ -1039,27 +1039,9 @@ public class linq_child_collection_compliance
 
 public class linq_group_by_compliance : LinqGroupByCompliance<FisherDocumentComplianceFixture>;
 
-public class linq_join_compliance : LinqJoinCompliance<FisherDocumentComplianceFixture>
-{
-    public override async ValueTask InitializeAsync()
-    {
-        FisherComplianceKnownGaps.SkipIfKnownGap(Gaps);
-        await base.InitializeAsync();
-    }
-
-    private static readonly Dictionary<string, string> Gaps = new()
-    {
-        [nameof(ordering_and_paging_after_the_join)] =
-            "a Select over the result of a join is refused",
-        [nameof(a_where_after_the_join_filters_the_joined_rows)] =
-            "a Select over the result of a join is refused",
-        [nameof(count_and_any_over_a_join_ask_about_the_joined_rows)] =
-            "a predicate over a join must name members of the joined documents; one over the projected shape is refused",
-        // .NET 11 only: the Queryable.Join overload with no result selector
-        ["the_tuple_overload_of_join_returns_both_documents"] =
-            "the .NET 11 tuple overload of Join (no result selector) is refused (fisher#800: it used to fail with an InvalidCastException)"
-    };
-}
+// fisher#804: every join fact runs. a_join_of_a_join_is_refused skips by SupportsChainedJoins, since Fisher keeps its
+// chained joins (#55), and a_join_of_a_join_answers_every_joined_row checks them.
+public class linq_join_compliance : LinqJoinCompliance<FisherDocumentComplianceFixture>;
 
 // fisher#790 / jasperfx#1475: the vector projection suite from JasperFx.Events.ComplianceTests.DotNet. Its fixture and
 // the projections it registers are in vector_projection_compliance.cs. The package's ASP.NET Core and EF Core suites

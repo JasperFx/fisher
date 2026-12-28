@@ -142,6 +142,40 @@ say which side is which where a number does not.
 `ToListAsync`, the `First` / `Single` / `Last` families, the scalar aggregates, `CountAsync`,
 `AnyAsync`, `ToPagedListAsync` and `ToSql` all work — over a chain as well as over one join.
 
+### A Select after the join <Badge type="tip" text="New in 2.5" />
+
+A `Select` after the join projects each joined row, as on Marten and Polecat. A `Where` or an ordering on
+either side of it names the shape it is written against, and Fisher traces each one back to the document
+member behind it:
+
+```cs
+var heavy = await session.Query<Angler>()
+    .GroupJoin(session.Query<Catch>(), a => a.Id, c => c.AnglerId, (a, catches) => new { a, catches })
+    .SelectMany(x => x.catches, (x, c) => c)          // the result is the Catch itself
+    .Where(c => c.Weight > 2)
+    .OrderByDescending(c => c.Weight)
+    .Select(c => c.Name)
+    .ToListAsync();
+```
+
+The `Select` runs in .NET on the documents the row already read, so it can compute anything; a clause
+after it can still only name members that came straight from a document.
+
+### .NET 11's tuple Join <Badge type="tip" text="New in 2.5" />
+
+.NET 11's `Join` with no result selector returns `(Outer, Inner)` tuples, and Fisher translates it:
+
+```cs
+var rows = await session.Query<Angler>()
+    .Join(session.Query<Catch>(), a => a.Id, c => c.AnglerId)
+    .OrderBy(x => x.Inner.Weight)
+    .Select(x => new { x.Outer.Name, Species = x.Inner.Name })
+    .ToListAsync();
+```
+
+In 2.4 it was refused by name, and before that it failed with an `InvalidCastException`
+([fisher#800](https://github.com/JasperFx/fisher/issues/800)).
+
 The join lives on the ordinary statement, not a parallel one, which is why they do:
 
 ::: tip
@@ -155,15 +189,12 @@ without knowing it is one.
 
 - Keyset paging (`ToCursorPageAsync`)
 - The [JSON reads](/documents/querying/query-json)
-- `Select` / `GroupBy` / `Distinct` / `DistinctBy` **after** the join
+- `GroupBy` / `Distinct` / `DistinctBy` **after** the join
 - A predicate naming a member the projection **computed**, since its value exists only after the row is
   read. An ordering key over one works when the computation is one Fisher translates — see
   [Ordering by a computed key](/documents/querying/linq/operators#ordering-by-a-computed-key)
 - A key comparer on `Join`, `GroupJoin`, `LeftJoin` or `RightJoin`. The keys are compared as stored, in SQL,
   so the comparer would be ignored
-- <Badge type="tip" text="New in 2.4" /> .NET 11's `Join` with no result selector, which returns `(outer, inner)`
-  tuples. Pass a result selector. Before 2.4 it failed with an `InvalidCastException`
-  ([fisher#800](https://github.com/JasperFx/fisher/issues/800))
 - An operator other than `Where` before a `RightJoin`, and a join to an in-memory sequence
 - `FullJoin` is not a `Queryable` operator, so there is nothing to translate
 - A `GroupJoin`'s **group** — `x.catches.Count()` asks about rows the join has flattened

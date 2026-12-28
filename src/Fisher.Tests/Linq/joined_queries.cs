@@ -326,6 +326,119 @@ public class joined_queries : IAsyncLifetime
             .ShouldBe(["Frodo/Trout", "Frodo/Pike", "Sam/Chub"]);
     }
 
+    // ---- fisher#804: a Select after the join, and a result that is one of the documents ----
+
+    [Fact]
+    public async Task a_result_that_is_the_inner_document_filters_and_orders_by_its_members()
+    {
+        await using var session = Session();
+
+        var rows = await session.Query<Angler>()
+            .GroupJoin(session.Query<Catch>(), a => a.Id, c => c.AnglerId, (a, catches) => new { a, catches })
+            .SelectMany(x => x.catches, (x, c) => c)
+            .Where(c => c.Weight > 2)
+            .OrderBy(c => c.Name)
+            .ToListAsync(Token);
+
+        rows.Select(x => x.Name).ShouldBe(["Pike", "Trout"]);
+    }
+
+    [Fact]
+    public async Task a_select_after_the_join_projects_each_joined_row()
+    {
+        await using var session = Session();
+
+        var rows = await session.Query<Angler>()
+            .GroupJoin(session.Query<Catch>(), a => a.Id, c => c.AnglerId, (a, catches) => new { a, catches })
+            .SelectMany(x => x.catches, (x, c) => new { Angler = x.a.Name, Species = c.Name, c.Weight })
+            .OrderByDescending(x => x.Weight)
+            .Select(x => $"{x.Angler}/{x.Species}")
+            .ToListAsync(Token);
+
+        rows.ShouldBe(["Frodo/Pike", "Frodo/Trout", "Sam/Chub"]);
+    }
+
+    /// <summary>
+    ///     A <c>Where</c> or an ordering after the <c>Select</c> names the <c>Select</c>'s shape, and one before it the
+    ///     join's own result: each is traced back to the document through the shape it was written against.
+    /// </summary>
+    [Fact]
+    public async Task clauses_before_and_after_a_select_over_a_join_name_their_own_shapes()
+    {
+        await using var session = Session();
+
+        var rows = await session.Query<Angler>()
+            .GroupJoin(session.Query<Catch>(), a => a.Id, c => c.AnglerId, (a, catches) => new { a, catches })
+            .SelectMany(x => x.catches, (x, c) => new { Name = x.a.Name, Weight = c.Weight, Species = c.Name })
+            .Where(x => x.Weight > 2)
+            .Select(x => new { Name = x.Species, Who = x.Name })
+            .Where(z => z.Who == "Frodo")
+            .OrderByDescending(z => z.Name)
+            .ToListAsync(Token);
+
+        rows.Select(x => $"{x.Who}/{x.Name}").ShouldBe(["Frodo/Trout", "Frodo/Pike"]);
+    }
+
+    [Fact]
+    public async Task a_scalar_select_after_the_join_orders_counts_and_pages()
+    {
+        await using var session = Session();
+
+        IQueryable<int> Weights() => session.Query<Angler>()
+            .GroupJoin(session.Query<Catch>(), a => a.Id, c => c.AnglerId, (a, catches) => new { a, catches })
+            .SelectMany(x => x.catches, (x, c) => c)
+            .Select(c => c.Weight);
+
+        (await Weights().OrderBy(w => w).ToListAsync(Token)).ShouldBe([2, 3, 11]);
+        (await Weights().OrderByDescending(w => w).Skip(1).Take(1).ToListAsync(Token)).ShouldBe([3]);
+        (await Weights().CountAsync(Token)).ShouldBe(3);
+    }
+
+    [Fact]
+    public async Task distinct_after_a_select_over_a_join_is_still_refused()
+    {
+        await using var session = Session();
+
+        await Should.ThrowAsync<BadLinqExpressionException>(() => session.Query<Angler>()
+            .GroupJoin(session.Query<Catch>(), a => a.Id, c => c.AnglerId, (a, catches) => new { a, catches })
+            .SelectMany(x => x.catches, (x, c) => new { Angler = x.a.Name })
+            .Select(x => x.Angler)
+            .Distinct()
+            .ToListAsync(Token));
+    }
+
+#if NET11_0_OR_GREATER
+    /// <summary>
+    ///     .NET 11's <c>Join</c> with no result selector returns <c>(Outer, Inner)</c> tuples; fisher#800 refused it.
+    /// </summary>
+    [Fact]
+    public async Task the_tuple_overload_of_join_orders_and_projects_through_the_tuple()
+    {
+        await using var session = Session();
+
+        var rows = await session.Query<Angler>()
+            .Join(session.Query<Catch>(), a => a.Id, c => c.AnglerId)
+            .Where(x => x.Inner.Weight > 2)
+            .OrderBy(x => x.Inner.Weight)
+            .Select(x => $"{x.Outer.Name}/{x.Inner.Name}")
+            .ToListAsync(Token);
+
+        rows.ShouldBe(["Frodo/Trout", "Frodo/Pike"]);
+    }
+
+    [Fact]
+    public async Task the_tuple_overload_of_join_with_a_comparer_is_refused()
+    {
+        await using var session = Session();
+
+        var exception = await Should.ThrowAsync<BadLinqExpressionException>(() => session.Query<Angler>()
+            .Join(session.Query<Catch>(), a => a.Name, c => c.Name, StringComparer.OrdinalIgnoreCase)
+            .ToListAsync(Token));
+
+        exception.Message.ShouldContain("comparer");
+    }
+#endif
+
     /// <summary>
     ///     Ordering the outer query before the join is the other spelling, and it survives the join.
     /// </summary>

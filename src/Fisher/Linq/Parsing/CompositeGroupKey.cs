@@ -61,9 +61,10 @@ internal sealed class CompositeGroupKey
                 break;
 
             case NewExpression @new when IsValueTuple(@new.Type) && @new.Arguments.Count is > 0 and < 8:
+                // g.Key.Item1 reads the field ValueTuple names for the first argument.
                 for (var i = 0; i < @new.Arguments.Count; i++)
                 {
-                    members.Add((@new.Type.GetField($"Item{i + 1}")!, @new.Arguments[i]));
+                    members.Add((new TupleItem(@new.Type, $"Item{i + 1}"), @new.Arguments[i]));
                 }
 
                 break;
@@ -118,6 +119,21 @@ internal sealed class CompositeGroupKey
             default:
                 throw new InvalidOperationException("A composite key is a new or an object initializer.");
         }
+    }
+
+    /// <summary>
+    ///     Stands for a value tuple's <c>ItemN</c> field by name and declaring type, which is all
+    ///     <see cref="TryFind" /> compares, so the field is never looked up by reflection.
+    /// </summary>
+    private sealed class TupleItem(Type declaringType, string name) : MemberInfo
+    {
+        public override Type DeclaringType => declaringType;
+        public override MemberTypes MemberType => MemberTypes.Field;
+        public override string Name => name;
+        public override Type? ReflectedType => declaringType;
+        public override object[] GetCustomAttributes(bool inherit) => [];
+        public override object[] GetCustomAttributes(Type attributeType, bool inherit) => [];
+        public override bool IsDefined(Type attributeType, bool inherit) => false;
     }
 
     private static bool IsValueTuple(Type type)
