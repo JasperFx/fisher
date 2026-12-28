@@ -350,30 +350,157 @@ public partial class EventOperations
     ///     The current state of an aggregate.
     /// </summary>
     /// <remarks>
-    ///     An <c>Inline</c>-projected aggregate is read from its projected document; anything else
-    ///     folds the stream through <c>AggregateStreamAsync</c>. See
-    ///     <see cref="CanReadInlineDocument{T}" />. Events pending in this session are not included —
-    ///     see <see cref="ProjectLatest{T}(Guid,CancellationToken)" />.
+    ///     <para>
+    ///         An <c>Inline</c>-projected aggregate is read from its projected document; anything else
+    ///         folds the stream through <c>AggregateStreamAsync</c>. See
+    ///         <see cref="CanReadInlineDocument{T}" />. Events pending in this session are not included —
+    ///         see <see cref="ProjectLatest{T}(Guid,CancellationToken)" />.
+    ///     </para>
+    ///     <para>
+    ///         marten#6507: when this session fetched the stream for writing, the read starts from the aggregate the
+    ///         write handle holds instead of reading it again, as Marten's does. See <see cref="ReadLatestAsync{T}" />.
+    ///     </para>
     /// </remarks>
     public async ValueTask<T?> FetchLatest<T>(Guid id, CancellationToken cancellation = default) where T : class
-    {
-        if (CanReadInlineDocument<T>(typeof(Guid)))
-        {
-            return await _session.LoadAsync<T>((object)id, cancellation).ConfigureAwait(false);
-        }
-
-        return await AggregateStreamAsync<T>(id, token: cancellation).ConfigureAwait(false);
-    }
+        => (await ReadLatestAsync<T>(id, cancellation).ConfigureAwait(false)).Aggregate;
 
     /// <inheritdoc cref="FetchLatest{T}(Guid,CancellationToken)" />
     public async ValueTask<T?> FetchLatest<T>(string id, CancellationToken cancellation = default) where T : class
+        => (await ReadLatestAsync<T>(id, cancellation).ConfigureAwait(false)).Aggregate;
+
+    /// <summary>
+    ///     marten#6507: the write handles <c>FetchForWriting</c> handed out in this session, by aggregate type and
+    ///     stream, which the session's next <c>FetchLatest</c> or <c>ProjectLatest</c> starts from. Null until the
+    ///     first fetch for writing.
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         Marten's aggregate identity map, which Fisher keeps whatever <c>UseIdentityMapForAggregates</c> says
+    ///         (Jeremy, marten#6507), so the shared facts hold on every Fisher session. Cleared with the pending
+    ///         streams, at the commit and by <c>EjectAllPendingChanges</c>, so a read after either starts from what is
+    ///         stored.
+    ///     </para>
+    ///     <para>
+    ///         Held per <see cref="EventOperations" />, so a tenant scope keeps its own, as it keeps its own pending
+    ///         streams.
+    ///     </para>
+    /// </remarks>
+    private Dictionary<(Type, object), object>? _held;
+
+    private void Hold<T>(object streamId, IEventStream<T> stream) where T : class
+        => (_held ??= new Dictionary<(Type, object), object>())[(typeof(T), streamId)] = stream;
+
+    private bool TryFindHeld<T>(object streamId, [NotNullWhen(true)] out IEventStream<T>? stream) where T : class
     {
-        if (CanReadInlineDocument<T>(typeof(string)))
+        if (_held is not null && _held.TryGetValue((typeof(T), streamId), out var raw) && raw is IEventStream<T> held)
         {
-            return await _session.LoadAsync<T>((object)id, cancellation).ConfigureAwait(false);
+            stream = held;
+            return true;
         }
 
-        return await AggregateStreamAsync<T>(id, token: cancellation).ConfigureAwait(false);
+        stream = null;
+        return false;
+    }
+
+    /// <summary>
+    ///     Let go of the write handle held for the stream, once a read folded pending events onto
+    ///     <paramref name="foldedOnto" />, so the next read and the commit start from what is stored.
+    /// </summary>
+    /// <remarks>
+    ///     Also drops <paramref name="foldedOnto" />'s write-back to the aggregate write cache (fisher#97). The
+    ///     write-back is labelled with the version read before this session appended anything, so a mutable
+    ///     instance that now carries the pending events would be stored a version behind what it holds, and the next
+    ///     <c>FetchForWriting</c> would fold the same events onto it again (marten#6147, pinned by
+    ///     <c>fetch_plan_folds</c>). Dropping an entry is always sound: the next fetch misses and folds from nothing.
+    /// </remarks>
+    private void LetGoOfHeld<T>(object streamId, object? foldedOnto) where T : class
+    {
+        _held?.Remove((typeof(T), streamId));
+
+        if (foldedOnto is not null)
+        {
+            _pendingCacheWrites?.RemoveAll(x => ReferenceEquals(x.Aggregate, foldedOnto));
+        }
+    }
+
+    private void ClearHeld() => _held?.Clear();
+
+    private bool IsInlineAggregate<T>() where T : class
+        => Graph.Options.Projections.TryFindAggregate(typeof(T), out var projection)
+           && projection.Lifecycle == ProjectionLifecycle.Inline;
+
+    /// <summary>
+    ///     What <c>FetchLatest</c> answers, and the events it folded onto it, if any.
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         marten#6507, Marten's <c>FetchForReading</c>, which every store follows. When this session fetched the
+    ///         stream for writing, the read starts from the aggregate the write handle holds rather than reading it
+    ///         again:
+    ///     </para>
+    ///     <list type="bullet">
+    ///         <item><description>
+    ///             <b>Inline</b> answers the handle's aggregate as it is: the committed state, as the fetch read it.
+    ///         </description></item>
+    ///         <item><description>
+    ///             <b>Live and Async</b> fold the events the handle holds onto its aggregate and let go of the handle.
+    ///             Before the commit those events are still pending, so the first read shows them once, and every read
+    ///             after it answers the committed state. A mutable aggregate the caller holds shows them too, because
+    ///             the fold lands on that instance. That is the performance optimization: nothing is read or replayed.
+    ///         </description></item>
+    ///     </list>
+    ///     <para>
+    ///         <c>FoldedEvents</c> is the event list the read folded, so <c>ProjectLatest</c> does not fold it a second
+    ///         time.
+    ///     </para>
+    /// </remarks>
+    private async ValueTask<(T? Aggregate, IReadOnlyList<IEvent>? FoldedEvents)> ReadLatestAsync<T>(object streamId,
+        CancellationToken cancellation) where T : class
+    {
+        if (TryFindHeld<T>(streamId, out var held))
+        {
+            if (!IsInlineAggregate<T>())
+            {
+                var events = held.Events;
+                var starting = held.Aggregate;
+                var aggregate = events.Count == 0
+                    ? starting
+                    : await FoldPendingAsync(events, starting, streamId, cancellation).ConfigureAwait(false);
+
+                if (starting is not null && events.Count > 0)
+                {
+                    LetGoOfHeld<T>(streamId, starting);
+                }
+
+                return (aggregate, events);
+            }
+
+            if (held.Aggregate is not null)
+            {
+                return (held.Aggregate, null);
+            }
+        }
+
+        if (CanReadInlineDocument<T>(streamId.GetType()))
+        {
+            return (await _session.LoadAsync<T>(streamId, cancellation).ConfigureAwait(false), null);
+        }
+
+        return (await AggregateStreamAsync<T>(streamId, 0, null, null, 0, cancellation).ConfigureAwait(false), null);
+    }
+
+    private async ValueTask<T?> FoldPendingAsync<T>(IReadOnlyList<IEvent> events, T? starting, object streamId,
+        CancellationToken cancellation) where T : class
+    {
+        var aggregate = await Graph.AggregatorFor<T>()
+            .BuildAsync(events, _session, starting, cancellation).ConfigureAwait(false);
+
+        if (aggregate is not null)
+        {
+            AggregateIdentity.TrySetIdentity(aggregate, streamId);
+        }
+
+        return aggregate;
     }
 
     /// <summary>
@@ -477,6 +604,11 @@ public partial class EventOperations
     /// <summary>
     ///     The state of an aggregate including events appended in this session but not yet committed.
     /// </summary>
+    /// <remarks>
+    ///     Since 2.5 (marten#6507) the pending events are folded onto the instance the session already holds, the write
+    ///     handle's aggregate or a tracked Inline snapshot, as Marten does, so a mutable aggregate the caller holds shows
+    ///     them. See <see cref="ProjectLatestAsync{T}" />.
+    /// </remarks>
     public ValueTask<T?> ProjectLatest<T>(Guid id, CancellationToken cancellation = default) where T : class
     {
         AssertGuidIdentity();
@@ -490,23 +622,73 @@ public partial class EventOperations
         return ProjectLatestAsync<T>(id, cancellation);
     }
 
+    /// <summary>
+    ///     The committed state, with this session's not-yet-committed events for the stream folded on top.
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         marten#6507, Marten's <c>ProjectLatest</c>, which every store follows. The committed state is the
+    ///         instance the session already holds where it holds one, and the pending events are folded onto it: a
+    ///         performance optimization, since the session has the committed state in hand and reading it again would
+    ///         cost a read or a replay. So a mutable aggregate (<c>void Apply</c>) the caller holds shows the pending
+    ///         events. In order:
+    ///     </para>
+    ///     <list type="number">
+    ///         <item><description>
+    ///             Inline, in an identity or dirty-tracked session: the snapshot document the session tracks.
+    ///         </description></item>
+    ///         <item><description>
+    ///             The write handle's aggregate, from <c>FetchForWriting</c> in this session (Live and Async fold onto
+    ///             it inside <see cref="ReadLatestAsync{T}" />).
+    ///         </description></item>
+    ///         <item><description>
+    ///             What <c>FetchLatest</c> reads: the Inline document, otherwise a fold of the stream.
+    ///         </description></item>
+    ///     </list>
+    ///     <para>
+    ///         <b>Applied once, never twice.</b> Having folded onto the instance, the session lets go of it: the
+    ///         write handle is no longer held, and an Inline document is ejected from the identity map and from dirty
+    ///         tracking (Marten's <c>EjectFoldedInstance</c>). So a second read starts from what is stored, the
+    ///         commit's inline projection starts from the stored snapshot rather than from the instance carrying the
+    ///         pending events, and the aggregate write cache never stores that instance under the version from before
+    ///         the append (see <see cref="LetGoOfHeld{T}" />).
+    ///     </para>
+    /// </remarks>
     private async ValueTask<T?> ProjectLatestAsync<T>(object streamId, CancellationToken cancellation)
         where T : class
     {
-        var committed = await AggregateStreamAsync<T>(streamId, 0, null, null, 0, cancellation)
-            .ConfigureAwait(false);
+        _streams.TryGetValue(streamId, out var pending);
+        var pendingEvents = pending?.Events;
 
-        if (!_streams.TryGetValue(streamId, out var pending) || pending.Events.Count == 0)
+        if (!IsInlineAggregate<T>())
         {
-            return committed;
+            var (latest, foldedByRead) = await ReadLatestAsync<T>(streamId, cancellation).ConfigureAwait(false);
+
+            if (pendingEvents is null || pendingEvents.Count == 0 || ReferenceEquals(pendingEvents, foldedByRead))
+            {
+                return latest;
+            }
+
+            return await FoldPendingAsync(pendingEvents, latest, streamId, cancellation).ConfigureAwait(false);
         }
 
-        var projected = await Graph.AggregatorFor<T>()
-            .BuildAsync(pending.Events, _session, committed, cancellation).ConfigureAwait(false);
+        // Inline: the tracked snapshot first, then the write handle's aggregate, then the stored document
+        var snapshot = _session.TrackedDocument<T>(streamId)
+                       ?? (await ReadLatestAsync<T>(streamId, cancellation).ConfigureAwait(false)).Aggregate;
 
-        if (projected is not null)
+        if (pendingEvents is null || pendingEvents.Count == 0)
         {
-            AggregateIdentity.TrySetIdentity(projected, streamId);
+            return snapshot;
+        }
+
+        var projected = await FoldPendingAsync(pendingEvents, snapshot, streamId, cancellation).ConfigureAwait(false);
+
+        LetGoOfHeld<T>(streamId, snapshot);
+
+        // A document read through an identity or dirty-tracked session is in its map now, carrying the fold
+        if (_session.TrackedDocument<T>(streamId) is { } tracked)
+        {
+            _session.Eject(tracked);
         }
 
         return projected;
@@ -537,9 +719,14 @@ public partial class EventOperations
 
         var action = TrackForWriting(streamId, version);
 
-        return streamId is Guid guid
+        IEventStream<T> stream = streamId is Guid guid
             ? EventStream<T>.ForGuid(this, action, guid, aggregate, token)
             : EventStream<T>.ForString(this, action, (string)streamId, aggregate, token);
+
+        // marten#6507: kept for the session's next read, as Marten's aggregate identity map keeps it
+        Hold(streamId, stream);
+
+        return stream;
     }
 
     /// <summary>
@@ -656,9 +843,11 @@ public partial class EventOperations
     ///         compensate for and no eviction to arrange. It also means the entry is behind the stream
     ///         by whatever this session appended, which is exactly the case
     ///         <c>AggregateForWritingAsync</c> exists to fold — and it is the honest label, since
-    ///         nothing applies this session's events to the instance handed out (see
+    ///         the commit applies nothing to the instance handed out (see
     ///         <c>aggregate_write_cache.the_inline_projection_leaves_the_fetched_aggregate_alone</c>,
-    ///         which pins the premise).
+    ///         which pins the premise). A read that does fold this session's events onto it
+    ///         (<c>ProjectLatest</c>, or a Live or Async <c>FetchLatest</c>, marten#6507) drops the
+    ///         write-back in <see cref="LetGoOfHeld{T}" />.
     ///     </para>
     ///     <para>
     ///         A fetch that never commits therefore leaves no entry, having consumed the one it claimed.

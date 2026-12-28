@@ -422,6 +422,47 @@ internal partial class FisherSession
         RemoveChangeTrackers(tracker => ReferenceEquals(tracker.Document, document));
     }
 
+    /// <summary>
+    ///     The <typeparamref name="T" /> this session's identity map already holds under <paramref name="id" />, or
+    ///     null. Never reads the database.
+    /// </summary>
+    /// <remarks>
+    ///     marten#6507: <c>ProjectLatest</c> of an Inline aggregate folds the pending events onto the snapshot document
+    ///     the session tracks, as Marten does, and then ejects it. A raw stream id is coerced to the document's id type
+    ///     the way <see cref="LoadAsync{T}(object,CancellationToken)" /> coerces it, so a strong-typed aggregate is
+    ///     found by its stream's Guid. An id the document cannot be keyed by finds nothing. Every entry of the map is
+    ///     searched, because a hierarchy keys its map by the base type.
+    /// </remarks>
+    internal T? TrackedDocument<T>(object id) where T : class
+    {
+        if (SessionOptions.Tracking == DocumentTracking.None || _itemMap is null || _itemMap.Count == 0
+            || !Options.Schema.HasMappingFor(typeof(T)))
+        {
+            return null;
+        }
+
+        var idType = Options.Schema.MappingFor(typeof(T)).IdType;
+        object key;
+        try
+        {
+            key = CoerceIdentity<T>(idType, id);
+        }
+        catch (InvalidOperationException)
+        {
+            return null;
+        }
+
+        foreach (var raw in _itemMap.Values)
+        {
+            if (raw is System.Collections.IDictionary entries && entries.Contains(key) && entries[key] is T document)
+            {
+                return document;
+            }
+        }
+
+        return null;
+    }
+
     /// <inheritdoc cref="Eject{T}" />
     /// <remarks>
     ///     <para>

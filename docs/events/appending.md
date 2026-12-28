@@ -260,6 +260,10 @@ var order = await session.Events.FetchLatest<Order>(orderId);
 `ProjectLatest` folds the session's **pending** events on top of the committed state — see
 [ProjectLatest](/events/projections/project-latest).
 
+<Badge type="tip" text="New in 2.5" /> After `FetchForWriting` in the same session, both start from the write
+handle's aggregate rather than reading it again, and fold onto it, so a mutable aggregate you hold shows the
+pending events. See [it folds onto the aggregate the session holds](/events/projections/project-latest#folds-in-place).
+
 ## Event metadata
 
 The session's correlation id, causation id, user name and headers are copied onto each event that does

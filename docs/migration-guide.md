@@ -1062,6 +1062,25 @@ the document types `MultiTenanted()`. No table or column is involved. See
   assembly is mapped** (fisher#677). Fisher 1 missed it when the base property was not virtual, so a Wolverine
   saga implementing `IRevisioned` over `Saga.Version` always loaded at revision 0.
 
+### `ProjectLatest` and `FetchLatest` fold onto the aggregate the session holds <Badge type="tip" text="New in 2.5" />
+
+Landed in 2.5 for marten#6507, with JasperFx 3.43. Fisher now follows Marten: `ProjectLatest` folds the pending
+events onto the instance the session already holds, the write handle's `stream.Aggregate` from `FetchForWriting` or
+an `Inline` snapshot document an identity or dirty-tracked session tracks, instead of folding onto a fresh replay of
+the stream. It is a performance optimization: no query, no replay. Two things a caller can see:
+
+- **A mutable aggregate (`void Apply`) you hold shows the pending events after `ProjectLatest`.** Before 2.5,
+  `stream.Aggregate` kept the committed state. If your code compares the aggregate before and after, read what you
+  need from it before calling `ProjectLatest`, or use an immutable aggregate. An immutable aggregate is unchanged.
+- **Live and Async `FetchLatest` after `FetchForWriting` and an append, before the commit,** answers with the pending
+  events the first time (folded onto the write handle's aggregate), and the committed state after that. Before 2.5 it
+  always answered the committed state. Inline `FetchLatest` is unchanged.
+
+The events are still applied once: the session lets go of the instance it folded onto, so the commit, the next read
+and the aggregate write cache start from what is stored. `UseIdentityMapForAggregates` plays no part: Fisher keeps
+the write handle for the session's next read either way. See
+[it folds onto the aggregate the session holds](/events/projections/project-latest#folds-in-place).
+
 ### Storage for rebuilding by identity
 
 Landed in fisher#708, beside marten#6212 and polecat#1167. JasperFx#1321 will add a resumable rebuild that folds a
