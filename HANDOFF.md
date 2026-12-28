@@ -12,13 +12,31 @@ equivalent for and never will.
 [CLAUDE.md](CLAUDE.md) has the architecture and the SQLite traps. This document is the compliance
 scoreboard and the things that are true right now but not obvious from either.
 
-**6696 tests green on net10.0 and 6737 on net11.0** — 6556 (net10.0) / 6597 (net11.0) in `Fisher.Tests`, 84 in
-`Fisher.AspNetCore.Tests` and 56 in `Fisher.EntityFrameworkCore.Tests`. 3034 (3056 on net11.0) of
-them are shared cross-store compliance tests — 1927 (1932 on net11.0) event sourcing and 1107 (1124 on net11.0) document.
+**6709 tests green on net10.0 and 6750 on net11.0** — 6563 (net10.0) / 6604 (net11.0) in `Fisher.Tests`, 90 in
+`Fisher.AspNetCore.Tests` and 56 in `Fisher.EntityFrameworkCore.Tests`. 3041 (3063 on net11.0) of
+them are shared cross-store compliance tests — 1934 (1939 on net11.0) event sourcing and 1107 (1124 on net11.0) document.
 The 39 tests only net11.0 runs are the union facts of the shared suites (jasperfx#1529), what is left of
 `Fisher.Tests.Unions` (with `union_case_shape_rules`, Q12) and the union-typed events docs sample (`union_event_samples`): C# 15 union types compile there
 alone.
-On JasperFx **3.41.0** / Weasel **10.6.2**, and the .NET 11 GA (11.0.0) Microsoft packages on net11.0.
+On JasperFx **3.42.0** / Weasel **10.6.2**, and the .NET 11 GA (11.0.0) Microsoft packages on net11.0.
+
+## 2026-12-28: JasperFx 3.42, the batched document load, the shared stream response records
+
+JasperFx 3.42.0 (from 3.41.0), Weasel stays 10.6.2, no compile break. Of 3.42's marten#6412 items, Fisher builds only
+item 6: the compliance batch's `Load<T>(object id)` forwards to `IBatchedQuery.Load` (Guid, string, int, long,
+DateOnly) and `SupportsBatchedDocumentLoads` is on, so `a_query_session_batch_loads_a_document_beside_its_tag_reads`
+passes. `dcb_tag_queries_in_a_batch.query_and_aggregate_by_tags_in_a_query_session_batch` loses its document load to
+it and keeps the `batch.Events` reads and the exact stream ids. Items 4 (TagValue conflict scope) and 5 (archived
+partitioning) have nothing to map onto in Fisher; both flags stay false with the reason in
+`FisherComplianceFixture.Jfx342.cs`, and their new facts are skips. jasperfx#1556 needed nothing (no skip existed).
+Compliance grows by 7: `DcbAppendConditionCompliance` 35 → 38, `DcbTagLifecycleCompliance` 40 → 42,
+`DcbTagQueryAndConsistencyCompliance` 41 → 42, `StreamArchivingCompliance` 35 → 36.
+
+`StreamEventState` and `StreamEvents` write `JasperFx.Events.AspNetCore`'s `StreamStateResponse` / `EventResponse`
+(jasperfx#1535) and name them in their OpenAPI metadata; Fisher's own records are `[Obsolete]`, for removal in Fisher 3.
+Six new `Fisher.AspNetCore.Tests` facts (84 → 90) pin the body byte for byte against the obsolete records under both
+casings, and the metadata. **This turn was gated on net11.0 only** (Jeremy, 12/28): the net10.0 halves of the counts
+above are the net11.0 run's deltas applied to the last net10.0 run, not a net10.0 run of their own.
 
 ## Turn 2 of 2026-12-27: JasperFx 3.41, Weasel 10.6.2, fisher#804
 
@@ -1916,10 +1934,10 @@ Three of the seven turned up a real defect or a wrong premise, which is the usef
 
 ## Where we are against the compliance suites
 
-`JasperFx.Events.ComplianceTests` 3.41.0 ships 133 suites; Fisher enrolls **132 of them, 3034 (3056 on net11.0) tests**, counting
+`JasperFx.Events.ComplianceTests` 3.42.0 ships 133 suites; Fisher enrolls **132 of them, 3041 (3063 on net11.0) tests**, counting
 the vector projection suite from `JasperFx.Events.ComplianceTests.DotNet` beside the two excused (`BackfillCompliance`,
 `ProjectionRolloutCompliance`).
-Fisher passes **3034 (3056 on net11.0) of them, across all
+Fisher passes **3041 (3063 on net11.0) of them, across all
 132 suites**. Every suite compiles; every one is also subclassed and running. The five that did not
 pass on the 2.65.0 pin were the upstream ones described at the top of this file, and 2.66.0 closed
 all five.
@@ -2089,15 +2107,15 @@ naming.
 **Green on all one hundred thirty-two is not the same as feature-complete.** The suites cover what is portable
 across stores; "Deliberate gaps" below is still the honest list of what Fisher does not do.
 
-### Green — 132 suites, 3034 (3056 on net11.0) tests
+### Green — 132 suites, 3041 (3063 on net11.0) tests
 
-Event sourcing — 100 suites, 1927 (1932 on net11.0) tests:
+Event sourcing — 100 suites, 1934 (1939 on net11.0) tests:
 
 | Suite | Tests |
 |---|---|
 | `EventQueryCompliance` | 53 |
-| `DcbTagQueryAndConsistencyCompliance` | 41 |
-| `DcbAppendConditionCompliance` | 35 |
+| `DcbTagQueryAndConsistencyCompliance` | 42 |
+| `DcbAppendConditionCompliance` | 38 |
 | `DcbTagAttributeCompliance` | 12 |
 | `DcbTagRuleCompliance` | 10 |
 | `DcbIdentityFromTagCompliance` | 6 |
@@ -2113,7 +2131,7 @@ Event sourcing — 100 suites, 1927 (1932 on net11.0) tests:
 | `NaturalKeyRegistrationCompliance` | 15 |
 | `MappedNaturalKeyCompliance` | 7 |
 | `AggregateStreamStatsCompliance` | 13 |
-| `StreamArchivingCompliance` | 35 |
+| `StreamArchivingCompliance` | 36 |
 | `StreamTombstoningCompliance` | 9 |
 | `ProjectionFloorCompliance` | 9 |
 | `ProjectionStepThroughCompliance` | 4 |
@@ -2172,7 +2190,7 @@ Event sourcing — 100 suites, 1927 (1932 on net11.0) tests:
 | `AsyncFetchLatestCompliance` | 68 |
 | `DaemonErrorHandlingCompliance` | 3 |
 | `DcbConjoinedTenancyCompliance` | 12 |
-| `DcbTagLifecycleCompliance` | 40 |
+| `DcbTagLifecycleCompliance` | 42 |
 | `EventAppendCompliance` | 13 (18 on net11.0) |
 | `EventFailureCategoryCompliance` | 6 |
 | `EventSkippingCompliance` | 6 |
