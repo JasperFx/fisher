@@ -707,7 +707,8 @@ internal class LinqQueryParser
     ///     confusing "no such member" from the member factory.
     /// </remarks>
     /// <summary>
-    ///     One grouping key, resolved through the same member factory everything else uses.
+    ///     The grouping key, a document member or (fisher#804) a composite of them, resolved through the same
+    ///     member factory everything else uses.
     /// </summary>
     /// <remarks>
     ///     Only the single-key-selector overload. <c>GroupBy(key, element)</c> and the result-selector
@@ -723,12 +724,35 @@ internal class LinqQueryParser
                 + "overloads would need the individual rows of a group, which GROUP BY has collapsed.");
         }
 
+        // fisher#804: a composite key, GroupBy(x => new { x.Color, x.Name }), groups by every member.
+        if (CompositeGroupKey.TryCreate(UnwrapLambda(call), (lambda, body) => GroupKeyComponent(call, lambda, body),
+                out var composite))
+        {
+            GroupByLocator = composite.GroupBy;
+            _grouping = new GroupingTranslator(_memberFactory, composite);
+            return;
+        }
+
         GroupByLocator = LocatorFor(call);
         // fisher#609: a decimal groups by its sort key, and g.Key reads back the number as written,
         // which every row of the group holds up to its scale.
         var exact = DecimalPrecision.IsExact(_lastOrderingMember);
         _grouping = new GroupingTranslator(_memberFactory,
             exact ? DecimalPrecision.ExactKey(_lastOrderingMember!) : GroupByLocator, keyIsExactDecimal: exact);
+    }
+
+    /// <summary>
+    ///     One member of a composite grouping key: what it groups by, what <c>g.Key.Member</c> reads back, and
+    ///     whether that is a decimal's exact text (fisher#609, as for a single key).
+    /// </summary>
+    private CompositeGroupKey.Component GroupKeyComponent(MethodCallExpression call, LambdaExpression lambda,
+        Expression body)
+    {
+        var groupBy = LocatorFor(call, Expression.Lambda(body, lambda.Parameters));
+        var exact = DecimalPrecision.IsExact(_lastOrderingMember);
+
+        return new CompositeGroupKey.Component(groupBy,
+            exact ? DecimalPrecision.ExactKey(_lastOrderingMember!) : groupBy, exact);
     }
 
     /// <summary>
@@ -1281,19 +1305,21 @@ internal class LinqQueryParser
     ///     where parser applies to a range comparison, for the same reason.
     /// </summary>
     private string LocatorFor(MethodCallExpression call, bool ordering = false)
+        => LocatorFor(call, ordering ? OrderingKeyOf(call) : UnwrapLambda(call), ordering);
+
+    private string LocatorFor(MethodCallExpression call, LambdaExpression lambda, bool ordering = false)
     {
         // fisher#591: an ordering key like this is dropped before it gets here. A GroupBy or a
         // DistinctBy over one would collapse every row into a single group or a single document, which
         // has no locator to stand for it, so it is refused rather than approximated.
-        if (IsConstantKey((ordering ? OrderingKeyOf(call) : UnwrapLambda(call))))
+        if (IsConstantKey(lambda))
         {
             throw new BadLinqExpressionException(
-                $"Cannot translate {call.Method.Name}({(ordering ? OrderingKeyOf(call) : UnwrapLambda(call))}): the key reads nothing from the "
+                $"Cannot translate {call.Method.Name}({lambda}): the key reads nothing from the "
                 + "document, so it has the same value for every row and there is no column to key on. "
                 + "Key on a document member, or compute the result in memory.");
         }
 
-        var lambda = (ordering ? OrderingKeyOf(call) : UnwrapLambda(call));
         var body = lambda.Body;
 
         while (body is UnaryExpression { NodeType: ExpressionType.Convert } unary)

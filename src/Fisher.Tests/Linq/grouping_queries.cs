@@ -32,10 +32,10 @@ public class grouping_queries : IAsyncLifetime
 
         await using var session = _store.LightweightSession();
         session.Store(new Catch { Species = "Trout", Weight = 3, Fee = 12.50m, LandedAt = At(1) });
-        session.Store(new Catch { Species = "Trout", Weight = 7, Fee = 30.00m, LandedAt = At(3) });
-        session.Store(new Catch { Species = "Trout", Weight = 5, Fee = 2.50m, LandedAt = At(5) });
+        session.Store(new Catch { Species = "Trout", Weight = 7, Fee = 30.00m, LandedAt = At(3), Water = "River" });
+        session.Store(new Catch { Species = "Trout", Weight = 5, Fee = 2.50m, LandedAt = At(5), Water = "River" });
         session.Store(new Catch { Species = "Pike", Weight = 11, Fee = 4.25m, LandedAt = At(2) });
-        session.Store(new Catch { Species = "Pike", Weight = 9, Fee = 5.75m, LandedAt = At(6) });
+        session.Store(new Catch { Species = "Pike", Weight = 9, Fee = 5.75m, LandedAt = At(6), Water = "River" });
         session.Store(new Catch { Species = "Chub", Weight = 2, Fee = 1.25m, LandedAt = At(4) });
         await session.SaveChangesAsync(TestContext.Current.CancellationToken);
     }
@@ -190,6 +190,97 @@ public class grouping_queries : IAsyncLifetime
         rows.Select(x => x.Missing).ShouldAllBe(x => x == 0);
     }
 
+    // ---- fisher#804: a composite key ----
+
+    private async Task<List<Catch>> AllAsync(IQuerySession session) => (await session.Query<Catch>().ToListAsync(Token)).ToList();
+
+    [Fact]
+    public async Task a_composite_key_projected_whole()
+    {
+        await using var session = Session();
+        var all = await AllAsync(session);
+
+        var rows = await session.Query<Catch>()
+            .GroupBy(x => new { x.Species, x.Water })
+            .Select(g => new { g.Key, Count = g.Count(), Heaviest = g.Max(x => x.Weight) })
+            .ToListAsync(Token);
+
+        rows.OrderBy(x => x.Key.Species).ThenBy(x => x.Key.Water).ShouldBe(all
+            .GroupBy(x => new { x.Species, x.Water })
+            .Select(g => new { g.Key, Count = g.Count(), Heaviest = g.Max(x => x.Weight) })
+            .OrderBy(x => x.Key.Species).ThenBy(x => x.Key.Water));
+    }
+
+    [Fact]
+    public async Task a_having_and_an_ordering_on_a_member_of_a_composite_key()
+    {
+        await using var session = Session();
+
+        var rows = await session.Query<Catch>()
+            .GroupBy(x => new { x.Species, x.Water })
+            .Where(g => g.Key.Water == "River")
+            .OrderBy(g => g.Key.Species)
+            .Select(g => new Tally(g.Key.Species, g.Count()))
+            .ToListAsync(Token);
+
+        rows.ShouldBe([new Tally("Pike", 1), new Tally("Trout", 2)]);
+    }
+
+    [Fact]
+    public async Task a_value_tuple_key()
+    {
+        await using var session = Session();
+
+        var rows = await session.Query<Catch>()
+            .GroupBy(x => new ValueTuple<string, string>(x.Species, x.Water))
+            .Select(g => new { Species = g.Key.Item1, Water = g.Key.Item2, Count = g.Count() })
+            .OrderByDescending(x => x.Count).ThenBy(x => x.Species).ThenBy(x => x.Water)
+            .ToListAsync(Token);
+
+        rows.Select(x => $"{x.Species}/{x.Water}/{x.Count}")
+            .ShouldBe(["Trout/River/2", "Chub/Lake/1", "Pike/Lake/1", "Pike/River/1", "Trout/Lake/1"]);
+    }
+
+    [Fact]
+    public async Task a_decimal_member_of_a_composite_key_reads_back_exactly()
+    {
+        await using var session = Session();
+        var all = await AllAsync(session);
+
+        var rows = await session.Query<Catch>()
+            .GroupBy(x => new { x.Species, x.Fee })
+            .Select(g => new { g.Key.Species, g.Key.Fee, Count = g.Count() })
+            .ToListAsync(Token);
+
+        rows.Select(x => (x.Species, x.Fee, x.Count)).OrderBy(x => x.Fee)
+            .ShouldBe(all.Select(x => (x.Species, x.Fee, 1)).OrderBy(x => x.Fee));
+    }
+
+    [Fact]
+    public async Task a_computed_member_of_a_composite_key_is_refused()
+    {
+        await using var session = Session();
+
+        await Should.ThrowAsync<BadLinqExpressionException>(() => session.Query<Catch>()
+            .GroupBy(x => new { x.Species, Heavy = x.Weight > 4 })
+            .Select(g => new { g.Key.Species, Count = g.Count() })
+            .ToListAsync(Token));
+    }
+
+    [Fact]
+    public async Task ordering_by_a_whole_composite_key_is_refused()
+    {
+        await using var session = Session();
+
+        var exception = await Should.ThrowAsync<BadLinqExpressionException>(() => session.Query<Catch>()
+            .GroupBy(x => new { x.Species, x.Water })
+            .OrderBy(g => g.Key)
+            .Select(g => new { g.Key.Species, Count = g.Count() })
+            .ToListAsync(Token));
+
+        exception.Message.ShouldContain("g.Key");
+    }
+
     public class Catch
     {
         public Guid Id { get; set; }
@@ -198,6 +289,7 @@ public class grouping_queries : IAsyncLifetime
         public decimal Fee { get; set; }
         public DateTimeOffset LandedAt { get; set; }
         public Rating Rating { get; set; }
+        public string Water { get; set; } = "Lake";
 
         /// <summary>
         ///     Never serialized, so <c>json_extract</c> yields SQL NULL for it — which is the shape an

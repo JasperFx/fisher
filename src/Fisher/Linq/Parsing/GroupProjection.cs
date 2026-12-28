@@ -209,6 +209,13 @@ internal sealed class GroupProjection
                 return Capture(sql, node.Type, null);
             }
 
+            // fisher#804: a bare g.Key over a composite key, rebuilt from a column per member.
+            if (node is not null && _translator.CompositeKey is { } composite
+                                 && GroupingTranslator.IsTheKey(node, _group))
+            {
+                return composite.Rebuild((component, type) => Capture(component.ReadBack, type, null));
+            }
+
             if (node is not null && _translator.TryTranslateFilteredCount(node, _group, out var count))
             {
                 return Capture(node.ToString(), node.Type, count);
@@ -341,6 +348,21 @@ internal sealed class GroupingTranslator
         _keyIsExactDecimal = keyIsExactDecimal;
     }
 
+    /// <summary>A grouping by several members (fisher#804).</summary>
+    public GroupingTranslator(IMemberResolver members, CompositeGroupKey compositeKey)
+    {
+        _members = members;
+        _keyLocator = compositeKey.GroupBy;
+        CompositeKey = compositeKey;
+    }
+
+    /// <summary>The key's members when the grouping is by several of them, else null.</summary>
+    public CompositeGroupKey? CompositeKey { get; }
+
+    /// <summary>Whether <paramref name="node" /> is <c>g.Key</c> itself.</summary>
+    public static bool IsTheKey(Expression node, ParameterExpression group)
+        => node is MemberExpression { Member.Name: "Key" } member && member.Expression == group;
+
     /// <summary>
     ///     The SQL for <paramref name="node" /> when it is something a group can answer, else false.
     /// </summary>
@@ -356,9 +378,29 @@ internal sealed class GroupingTranslator
         sql = "";
         exactDecimal = false;
 
-        // g.Key
+        // fisher#804: g.Key.Color, one member of a composite key
+        if (CompositeKey is not null && node is MemberExpression { Expression: { } keyRead } component
+                                     && IsTheKey(keyRead, group))
+        {
+            if (!CompositeKey.TryFind(component.Member, out var found))
+            {
+                return false;
+            }
+
+            sql = found.ReadBack;
+            exactDecimal = found.IsExactDecimal;
+            return true;
+        }
+
+        // g.Key. A composite key is no one column: a projection rebuilds it from its members (Collector), and
+        // anything else that reads it whole is refused.
         if (node is MemberExpression { Member.Name: "Key" } member && member.Expression == group)
         {
+            if (CompositeKey is not null)
+            {
+                return false;
+            }
+
             sql = _keyLocator;
             exactDecimal = _keyIsExactDecimal;
             return true;

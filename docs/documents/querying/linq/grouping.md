@@ -89,6 +89,24 @@ would mean reading every row of every group, which is the opposite of what group
 The element- and result-selector overloads are refused for the same reason.
 :::
 
+### Composite keys <Badge type="tip" text="New in 2.5" />
+
+A key of several members groups by all of them, as on Marten and Polecat. Write it as an anonymous type,
+an object initializer or a `ValueTuple`:
+
+```cs
+var byWater = await session.Query<Catch>()
+    .GroupBy(x => new { x.Species, x.Water })          // group by species, water
+    .Where(g => g.Key.Water == "River")                 // HAVING on one member
+    .OrderBy(g => g.Key.Species)
+    .Select(g => new { g.Key.Species, Count = g.Count() })
+    .ToListAsync();
+```
+
+`g.Key.Species` reads that member's column. A bare `g.Key` can be projected, and Fisher rebuilds it from
+the members, but it cannot be compared or ordered by as a whole: name a member. Each member must be a
+document member; a computed one (`Heavy = x.Weight > 4`) is refused, as it is for a single key.
+
 ### HAVING
 
 Where a `Where` sits decides what it filters. Before the `GroupBy` it is a `WHERE` over rows; after

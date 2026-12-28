@@ -1037,20 +1037,7 @@ public class linq_aggregate_compliance : LinqAggregateCompliance<FisherDocumentC
 public class linq_child_collection_compliance
     : LinqChildCollectionCompliance<FisherDocumentComplianceFixture>;
 
-public class linq_group_by_compliance : LinqGroupByCompliance<FisherDocumentComplianceFixture>
-{
-    public override async ValueTask InitializeAsync()
-    {
-        FisherComplianceKnownGaps.SkipIfKnownGap(Gaps);
-        await base.InitializeAsync();
-    }
-
-    private static readonly Dictionary<string, string> Gaps = new()
-    {
-        [nameof(group_by_a_composite_key)] =
-            "GroupBy is only supported over a single document member, not a composite (anonymous) key"
-    };
-}
+public class linq_group_by_compliance : LinqGroupByCompliance<FisherDocumentComplianceFixture>;
 
 public class linq_join_compliance : LinqJoinCompliance<FisherDocumentComplianceFixture>
 {
