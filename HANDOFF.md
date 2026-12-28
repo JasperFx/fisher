@@ -12,13 +12,32 @@ equivalent for and never will.
 [CLAUDE.md](CLAUDE.md) has the architecture and the SQLite traps. This document is the compliance
 scoreboard and the things that are true right now but not obvious from either.
 
-**6660 tests green on net10.0 and 6699 on net11.0** — 6520 (net10.0) / 6559 (net11.0) in `Fisher.Tests`, 84 in
-`Fisher.AspNetCore.Tests` and 56 in `Fisher.EntityFrameworkCore.Tests`. 3023 (3045 on net11.0) of
-them are shared cross-store compliance tests — 1921 (1926 on net11.0) event sourcing and 1102 (1119 on net11.0) document.
+**6687 tests green on net10.0 and 6728 on net11.0** — 6547 (net10.0) / 6588 (net11.0) in `Fisher.Tests`, 84 in
+`Fisher.AspNetCore.Tests` and 56 in `Fisher.EntityFrameworkCore.Tests`. 3034 (3056 on net11.0) of
+them are shared cross-store compliance tests — 1927 (1932 on net11.0) event sourcing and 1107 (1124 on net11.0) document.
 The 39 tests only net11.0 runs are the union facts of the shared suites (jasperfx#1529), what is left of
 `Fisher.Tests.Unions` (with `union_case_shape_rules`, Q12) and the union-typed events docs sample (`union_event_samples`): C# 15 union types compile there
 alone.
-On JasperFx **3.40.0** / Weasel **10.6.1**, and the .NET 11 GA (11.0.0) Microsoft packages on net11.0.
+On JasperFx **3.41.0** / Weasel **10.6.2**, and the .NET 11 GA (11.0.0) Microsoft packages on net11.0.
+
+## Turn 2 of 2026-12-27: JasperFx 3.41, Weasel 10.6.2, fisher#804
+
+JasperFx 3.41.0 and Weasel 10.6.2, no compile break. The Q14 split of the tenant-view identity-map fact accepts
+Fisher's refusal to store a second instance under a mapped id, so the `each_tenant_view_keeps_its_own_identity_map`
+skip is gone. The marten#6412 facts (strong-typed `<T, TId>` `FetchForWriting`/`FetchForExclusiveWriting`, hierarchy
+on an identity-map session) pass with no change; the expected-version one gets exactly
+`EventStreamUnexpectedMaxEventIdException`, so no jasperfx#1556 skip was needed. Three local strong-typed fetch tests
+they cover are retired. `SupportsChainedJoins` is on: Fisher keeps its chained joins (#55), the refusal fact skips by
+the flag and `a_join_of_a_join_answers_every_joined_row` passes.
+
+**fisher#804 is closed.** Every remaining LINQ shape translates as on Marten and Polecat, and no compliance fact is
+skipped for it any more: chained string methods (`x.Name.Trim().ToLower()`), an ordering key computed from a
+single-value projection (`Select(x => x.Number).OrderBy(n => n % 3)`, `n.Length`), an ordering after a grouped
+`Select` by a member it bound to the key or an aggregate, composite `GroupBy` keys (anonymous type, initializer or
+`ValueTuple`), a `Select` after a join, a join result that is one document (`(x, o) => o`) filtered or ordered by its
+members, and .NET 11's tuple `Join`. That last one had regressed silently: the GA overload carries an optional null
+comparer, so fisher#800's refusal never fired and the old `InvalidCastException` was back behind the skip. The only
+known-gap skip left in the whole enrolment is `PatchingCompliance.remove_complex_elements_by_predicate` (upstream).
 
 ## The batch of 2026-12-27: JasperFx 3.40, Weasel 10.6.1, fisher#822, Q12, Q6, part of #811
 
@@ -122,11 +141,8 @@ batch (fisher#792-#801) fixed the rest of the 2.3 list; what is left:
 
 - `PatchingCompliance.remove_complex_elements_by_predicate`: the fact predates marten#6406's ruling and expects every
   match under the default `RemoveFirst`; Fisher follows the ruling, and the fact is being changed upstream.
-- LINQ (fisher#804, still open): a join of a join is translated rather than refused; the .NET 11 tuple overload of
-  `Join` (no result selector) is refused cleanly rather than translated; and refusals for chained string methods,
-  ordering after a `Select`, a composite `GroupBy` key, and a `Select` or projected-shape predicate after a join. The
-  2026-12-25 sweep translates `Equals()` calls, captured nullable guards and `Contains` over a static collection, and
-  their skips are gone.
+- LINQ (fisher#804): closed on 2026-12-27 (turn 2), every skip gone; see the top of this file. A join of a join stays
+  translated, behind JasperFx 3.41's `SupportsChainedJoins`.
 
 **Duplicates deleted:** 170 Fisher test methods across 33 files (most of them LINQ, streaming results and the vector
 projection), matched through the suites' "Fisher file.cs::method" provenance comments and only where every covering
@@ -1890,10 +1906,10 @@ Three of the seven turned up a real defect or a wrong premise, which is the usef
 
 ## Where we are against the compliance suites
 
-`JasperFx.Events.ComplianceTests` 3.40.0 ships 133 suites; Fisher enrolls **132 of them, 3023 (3045 on net11.0) tests**, counting
+`JasperFx.Events.ComplianceTests` 3.41.0 ships 133 suites; Fisher enrolls **132 of them, 3034 (3056 on net11.0) tests**, counting
 the vector projection suite from `JasperFx.Events.ComplianceTests.DotNet` beside the two excused (`BackfillCompliance`,
 `ProjectionRolloutCompliance`).
-Fisher passes **3023 (3045 on net11.0) of them, across all
+Fisher passes **3034 (3056 on net11.0) of them, across all
 132 suites**. Every suite compiles; every one is also subclassed and running. The five that did not
 pass on the 2.65.0 pin were the upstream ones described at the top of this file, and 2.66.0 closed
 all five.
@@ -2063,9 +2079,9 @@ naming.
 **Green on all one hundred thirty-two is not the same as feature-complete.** The suites cover what is portable
 across stores; "Deliberate gaps" below is still the honest list of what Fisher does not do.
 
-### Green — 132 suites, 3023 (3045 on net11.0) tests
+### Green — 132 suites, 3034 (3056 on net11.0) tests
 
-Event sourcing — 100 suites, 1921 (1926 on net11.0) tests:
+Event sourcing — 100 suites, 1927 (1932 on net11.0) tests:
 
 | Suite | Tests |
 |---|---|
@@ -2094,7 +2110,7 @@ Event sourcing — 100 suites, 1921 (1926 on net11.0) tests:
 | `StreamStateQueryCompliance` | 15 |
 | `EventDataQueryCompliance` | 15 |
 | `AggregateWriteCacheCompliance` | 144 |
-| `StrongTypedIdentityCompliance` | 17 |
+| `StrongTypedIdentityCompliance` | 23 |
 | `FetchForWritingCompliance` | 33 |
 | `StreamQueryPlanCompliance` | 13 |
 | `FetchLatestCompliance` | 59 |
@@ -2170,7 +2186,7 @@ Event sourcing — 100 suites, 1921 (1926 on net11.0) tests:
 | `TransientBatchBuildCompliance` | 9 |
 | `VectorProjectionCompliance` | 10 |
 
-Documents — 32 suites, 1102 (1119 on net11.0) tests, through `FisherDocumentComplianceFixture`:
+Documents — 32 suites, 1107 (1124 on net11.0) tests, through `FisherDocumentComplianceFixture`:
 
 | Suite | Tests |
 |---|---|
@@ -2178,7 +2194,7 @@ Documents — 32 suites, 1102 (1119 on net11.0) tests, through `FisherDocumentCo
 | `SoftDeleteCompliance` | 17 |
 | `DocumentMetadataCompliance` | 16 |
 | `DocumentQueryCompliance` | 17 |
-| `DocumentConjoinedTenancyCompliance` | 20 |
+| `DocumentConjoinedTenancyCompliance` | 21 |
 | `DocumentSearchCompliance` | 15 |
 | `DocumentLoadAndStoreCompliance` | 15 |
 | `DocumentCommitListenerCompliance` | 10 |
@@ -2192,14 +2208,14 @@ Documents — 32 suites, 1102 (1119 on net11.0) tests, through `FisherDocumentCo
 | `DateOnlyIdDocumentCompliance` | 7 |
 | `BinaryDocumentCompliance` | 25 |
 | `DocumentForeignKeyCompliance` | 15 |
-| `DocumentHierarchyCompliance` | 17 |
+| `DocumentHierarchyCompliance` | 20 |
 | `DocumentIdentityAssignmentCompliance` | 6 |
 | `DocumentWriteContractCompliance` | 15 |
 | `LinqAggregateCompliance` | 42 |
 | `LinqChildCollectionCompliance` | 107 |
 | `LinqDateCompliance` | 13 |
 | `LinqGroupByCompliance` | 27 |
-| `LinqJoinCompliance` | 26 (28 on net11.0) |
+| `LinqJoinCompliance` | 27 (29 on net11.0) |
 | `LinqOrderingAndPagingCompliance` | 115 |
 | `LinqSelectCompliance` | 107 |
 | `LinqStringCompliance` | 19 |
