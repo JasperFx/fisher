@@ -18,7 +18,9 @@ namespace Fisher.Tests.Events;
 ///     </para>
 ///     <para>
 ///         Every path that backfills is covered, because they are separate call sites: live aggregation,
-///         <c>FetchForWriting</c> by raw id and by wrapper, <c>FetchManyForWriting</c> and
+///         <c>FetchForWriting</c> by raw id and by wrapper (the shared <c>StrongTypedIdentityCompliance</c>
+///         facts <c>fetch_for_writing_by_the_strong_typed_id</c> and, since JasperFx 3.41,
+///         <c>fetch_for_writing_by_the_strong_typed_id_itself</c>), <c>FetchManyForWriting</c> and
 ///         <c>ProjectLatest</c>. The inline snapshot is covered too, because the issue asked whether it
 ///         was stamped, and it goes through the projection's identity setter rather than the backfill.
 /// </para>
@@ -57,20 +59,6 @@ public class strong_typed_aggregate_identity
         kiln.ShouldNotBeNull();
         kiln.Firings.ShouldBe(2);
         kiln.Id.ShouldBe(new KilnId(id));
-    }
-
-    [Fact]
-    public async Task fetch_for_writing_stamps_a_wrapper_by_raw_id_and_by_wrapper()
-    {
-        using var database = TemporaryDatabase.Create("strong-fetch-id");
-        await using var store = GuidStore(database);
-        var id = await StartKilnAsync(store);
-
-        await using var session = store.LightweightSession();
-
-        (await session.Events.FetchForWriting<Kiln>(id, Token)).Aggregate!.Id.ShouldBe(new KilnId(id));
-        (await session.Events.FetchForWriting<Kiln, KilnId>(new KilnId(id), Token)).Aggregate!.Id
-            .ShouldBe(new KilnId(id));
     }
 
     [Fact]

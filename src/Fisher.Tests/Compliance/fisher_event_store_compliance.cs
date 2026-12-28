@@ -640,24 +640,11 @@ public class document_search_compliance
  * Fisher and Polecat — neither form can be written once in shared source.
  */
 
+// fisher#814 / jasperfx#1502: JasperFx 3.41 split the tenant-view identity-map fact (Q14). Storing a second instance
+// under a mapped id throws in Fisher on purpose (docs/documents/sessions.md), and the new
+// storing_a_different_instance_through_a_tenant_view_leaves_other_views_alone accepts that throw, so nothing is skipped.
 public class document_conjoined_tenancy_compliance
-    : DocumentConjoinedTenancyCompliance<FisherDocumentComplianceFixture>
-{
-    public override async ValueTask InitializeAsync()
-    {
-        FisherComplianceKnownGaps.SkipIfKnownGap(Gaps);
-        await base.InitializeAsync();
-    }
-
-    // fisher#814 / jasperfx#1502
-    private static readonly Dictionary<string, string> Gaps = new()
-    {
-        [nameof(each_tenant_view_keeps_its_own_identity_map)] =
-            "a divergence rather than a gap: storing a second instance under an id an identity map already holds "
-            + "throws in Fisher (Weasel.Storage's IdentityMapClosedShapeDocumentStorage, docs/documents/sessions.md), "
-            + "where the fact expects the tenant view's Store to replace the mapped instance"
-    };
-}
+    : DocumentConjoinedTenancyCompliance<FisherDocumentComplianceFixture>;
 
 /*
  * jasperfx#870 (JasperFx 2.77.0), fisher#364 — IDocumentStoreDiagnostics and its write sibling, the
@@ -1112,8 +1099,6 @@ public class linq_join_compliance : LinqJoinCompliance<FisherDocumentComplianceF
             "a Select over the result of a join is refused",
         [nameof(count_and_any_over_a_join_ask_about_the_joined_rows)] =
             "a predicate over a join must name members of the joined documents; one over the projected shape is refused",
-        [nameof(a_join_of_a_join_is_refused)] =
-            "a join of a join is translated rather than refused",
         // .NET 11 only: the Queryable.Join overload with no result selector
         ["the_tuple_overload_of_join_returns_both_documents"] =
             "the .NET 11 tuple overload of Join (no result selector) is refused (fisher#800: it used to fail with an InvalidCastException)"

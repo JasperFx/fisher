@@ -163,6 +163,13 @@ public partial class FisherDocumentComplianceFixture
 
     public override bool SupportsAggregatesOverJoins => true;
 
+    /// <summary>
+    ///     JasperFx 3.41 (fisher#804): Fisher translates a join of a join (its chained joins, #55) rather than refusing
+    ///     it as Marten and Polecat do, so the shared refusal fact skips and
+    ///     <c>a_join_of_a_join_answers_every_joined_row</c> checks the rows instead.
+    /// </summary>
+    public override bool SupportsChainedJoins => true;
+
     // ------------------------------------------------------------------ jasperfx#1488: metadata
 
     /// <summary>

@@ -11,77 +11,16 @@ namespace Fisher.Tests.Events;
 ///     Both used to throw <see cref="NotImplementedException" /> saying strong-typed ids were "not
 ///     implemented yet", long after fisher#14 shipped them. A wrapper never reached the Guid or string
 ///     overload because nothing unwrapped it.
+///     <para>
+///         The Guid- and string-backed round trips that were here are the shared
+///         <c>StrongTypedIdentityCompliance</c> facts since JasperFx 3.41 (marten#6412):
+///         <c>fetch_for_writing_by_the_strong_typed_id_itself</c>, <c>fetch_latest_on_an_inline_strong_typed_id_aggregate</c>
+///         and <c>fetch_for_writing_by_a_string_backed_strong_typed_id_itself</c>. The refusal below is Fisher's own.
+///     </para>
 /// </remarks>
 public class fetching_by_a_strong_typed_stream_id
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
-
-    [Fact]
-    public async Task a_guid_wrapper_fetches_for_writing_and_latest()
-    {
-        using var database = TemporaryDatabase.Create("strong-stream-id-guid");
-        await using var store = DocumentStore.For(options =>
-        {
-            options.ConnectionString = database.ConnectionString;
-            options.AutoCreateSchemaObjects = AutoCreate.All;
-        });
-
-        var id = Guid.NewGuid();
-        await using (var session = store.LightweightSession())
-        {
-            session.Events.StartStream<Kiln>(id, new KilnFired(900), new KilnFired(1100));
-            await session.SaveChangesAsync(Token);
-        }
-
-        await using (var session = store.LightweightSession())
-        {
-            var stream = await session.Events.FetchForWriting<Kiln, KilnId>(new KilnId(id), Token);
-
-            stream.Aggregate.ShouldNotBeNull();
-            stream.Aggregate.Firings.ShouldBe(2);
-            stream.CurrentVersion.ShouldBe(2);
-
-            // The handle writes to the stream the wrapper named, not to a new one.
-            stream.AppendOne(new KilnFired(1200));
-            await session.SaveChangesAsync(Token);
-        }
-
-        await using (var session = store.LightweightSession())
-        {
-            var latest = await session.Events.FetchLatest<Kiln, KilnId>(new KilnId(id), Token);
-
-            latest.ShouldNotBeNull();
-            latest.Firings.ShouldBe(3);
-        }
-    }
-
-    [Fact]
-    public async Task a_string_wrapper_fetches_for_writing_and_latest()
-    {
-        using var database = TemporaryDatabase.Create("strong-stream-id-string");
-        await using var store = DocumentStore.For(options =>
-        {
-            options.ConnectionString = database.ConnectionString;
-            options.AutoCreateSchemaObjects = AutoCreate.All;
-            options.Events.StreamIdentity = StreamIdentity.AsString;
-        });
-
-        await using (var session = store.LightweightSession())
-        {
-            session.Events.StartStream<Kettle>("kettle-1", new KilnFired(100));
-            await session.SaveChangesAsync(Token);
-        }
-
-        await using var reader = store.LightweightSession();
-
-        var stream = await reader.Events.FetchForWriting<Kettle, KettleKey>(new KettleKey("kettle-1"), Token);
-        stream.Aggregate.ShouldNotBeNull();
-        stream.Aggregate.Firings.ShouldBe(1);
-
-        var latest = await reader.Events.FetchLatest<Kettle, KettleKey>(new KettleKey("kettle-1"), Token);
-        latest.ShouldNotBeNull();
-        latest.Firings.ShouldBe(1);
-    }
 
     /// <remarks>
     ///     A wrapper around the OTHER identity type is still refused, by name. Converting a string to a
