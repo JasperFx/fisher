@@ -247,6 +247,20 @@ Traps that have already bitten and are easy to reintroduce:
 `FisherEventsRowReader` and `FisherStreamsRowReader` own the canonical SELECT projection and lock
 the column order — adding or renaming a column means changing those files and only those files.
 
+**Hydration is `FisherEventRowReader`, on Weasel's `EventRowReaderBase`** (fisher#811 item 4); `FisherEventsRowReader`
+keeps the column list, the explorer's `EventRecord` read and the unknown-type helpers. The base owns the order of the
+work (upcast first, then type, body, envelope, metadata) and the failure wrapping; Fisher overrides five seams:
+`ReadRow` (the TEXT conversions below), `ResolveEventMapping` (stored alias first, fisher#795, and the binary
+serializer refusal outside the wrap), `TryFindUpcast` (binary rows upcast too, which the base does not do),
+`DeserializationFailure` (an `UpcastingException` or an upcaster's own `EventDeserializationFailureException`
+propagates as itself, as before; anything else becomes the shared exception with stream and tenant) and
+`DeserializeData` (the BLOB as a `byte[]`, fisher#555). `EventGraph.RowReaderFor(serializer, acrossStreams)` caches
+two per serializer: the stream reader never reads `stream_id` (the caller knows it, `ReadInStreamAsync` stamps it and
+names it on a failure), the across-streams reader takes it off the row. Measured against the old static reader on a
+1,000-event `FetchStreamAsync` and a 10,000-event across-streams query: identical allocation, times within noise.
+One visible difference: an event whose stored `dotnet_type` is NULL now reports the mapping's .NET type name rather
+than null, as on Marten and Polecat.
+
 Every conversion in them is **explicit** (`Guid.Parse`, `SqliteTimestamp.FromDatabaseValue`,
 `GetInt64(..) != 0`) rather than `GetGuid` / `GetFieldValue<DateTimeOffset>` / `GetBoolean`. The
 write path converts explicitly on the way in, so reading through a provider convenience method
@@ -957,7 +971,7 @@ Six things that are decisions rather than mechanics:
   because an operation is configured against a session as its storage context and that is what
   carries tenancy.
 - **The loader keeps its own policy.** Since fisher#795 every other read (stream reads, `LoadAsync`, raw event
-  queries, DCB tag reads; `FisherEventsRowReader.ReadKnownEventAcrossStreams` and the stream readers) throws
+  queries, DCB tag reads; `FisherEventRowReader.ReadKnownAsync` and `ReadInStreamAsync`) throws
   `UnknownEventTypeException` for a row no name resolves, as Marten and Polecat do; they used to skip it. The
   daemon honours `SkipUnknownEvents` and otherwise throws `UnknownEventTypeException`, which implements
   JasperFx's `IEventFailureContext` so the shard failure can be classified without knowing Fisher's
@@ -969,7 +983,7 @@ Six things that are decisions rather than mechanics:
   and the shard paused as `ShardFailureCategory.Other` with no dead letter — a documented policy that
   was silently a no-op. `JasperFx.Events.EventDeserializationFailureException` (thrown directly since fisher#530, so the
   category, the sequence and `ToDeadLetterEvent` are all the shared type's) is raised from
-  **`FisherEventsRowReader.ReadEventCore`**, the single hydration point every read path converges on —
+  **`FisherEventRowReader`** (on Weasel's `EventRowReaderBase` since fisher#811 item 4), the single hydration point every read path converges on —
   the same argument the upcasting hook makes one line above, and where Marten puts it too. Only the
   loader acts on the policy; everywhere else the gain is that the exception names the sequence and the
   event type instead of being whatever the serializer threw.
@@ -6801,7 +6815,7 @@ current CLR event type on every read path. **The registry, the transformation sh
 `IEventUpcaster` bases are all JasperFx's** (`JasperFx.Events.Upcasting`, jasperfx#752); Fisher
 supplies the read path and one `IUpcastPayload` adapter, the same division as the async daemon.
 
-The whole read-side integration is **one call in `FisherEventsRowReader.ReadEventCore`**, which is
+The whole read-side integration is **one call in `EventRowReaderBase.ReadAsync`, which `FisherEventRowReader` derives from (fisher#811 item 4)**, which is
 what having a single hydration point buys — every stream read, live aggregation, `FetchForWriting`,
 DCB tag query and daemon page already converges there.
 
@@ -6816,7 +6830,7 @@ DCB tag query and daemon page already converges there.
   lets a transformation be registered async-only, whose synchronous delegate throws by design — so a
   store hydrating synchronously could not honour one at all. Every Fisher read path was already
   inside an `await reader.ReadAsync(...)` loop, so the cost is a `ValueTask` per row, and the ordinary
-  path awaits nothing and completes synchronously. `TryUpcast` is guarded on `Upcasters.HasAny`
+  path awaits nothing and completes synchronously. `FisherEventRowReader.TryFindUpcast` is guarded on `Upcasters.HasAny`
   first, so a store with no upcasts pays one boolean field read per row.
 - **`FisherUpcastPayload` is a `readonly struct`**, per-row and never cached, which is what the
   contract expects — a transformation calls exactly one accessor exactly once. The ordinary path never
@@ -6908,7 +6922,7 @@ Query shape: each condition is a `seq_id in (select seq_id from <tag table> wher
 subselect, OR'd. **Subselects rather than joins**, because joining several tag tables multiplies rows
 when one event carries two matching tags and the caller expects each event once. Ordering is by
 `seq_id`, since a tag query spans streams and version is not a global order — which is also why
-`FisherEventsRowReader.ReadEventAcrossStreams` exists, taking stream identity from the row rather
+The across-streams `FisherEventRowReader` exists, taking stream identity from the row rather
 than from the hydration context the single-stream reads use.
 
 Guid tag values bind as lowercase canonical text, same trap as `SqliteGuidIdentification`.
@@ -7389,7 +7403,7 @@ green, including the test written to fail without it. That removal is also what 
 floor for Fisher rather than a preference.
 
 **The async daemon was never affected** — `FisherEventLoader` hydrates through
-`FisherEventsRowReader.ReadEventAcrossStreams`, which takes the identity off the row.
+the across-streams `FisherEventRowReader`, which takes the identity off the row.
 `event_envelope_metadata_in_projections` now guards the upstream fix rather than a Fisher workaround,
 and still pins **both** identities: the asymmetry was upstream's, so a later release must not silently
 change which half is covered, and the Guid half passing is what tells a regression apart from a broken

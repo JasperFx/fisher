@@ -289,10 +289,7 @@ internal sealed class StoredEventRewriter
         command.Parameters.AddWithValue("@batch_size", _definition.BatchSize);
         command.CommandText = sql.ToString();
 
-        var context = new EventHydrationContext(_events, _options.Serializer, string.Empty,
-            JasperFx.StorageConstants.DefaultTenantId);
-        var slots = MetadataSlots.For(_options.Events);
-        var isGuid = _events.StreamIdentity == JasperFx.Events.StreamIdentity.AsGuid;
+        var rowReader = _events.RowReaderFor(_options.Serializer, acrossStreams: true);
 
         var rows = new List<Row>(_definition.BatchSize);
         await using var reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false);
@@ -303,7 +300,7 @@ internal sealed class StoredEventRewriter
             // Read before the event, so the cursor moves past a row whose type this application no longer knows.
             // That row is only reachable with AllEventTypes, and it stays as it is: an event the application
             // cannot read cannot be written back the way it would be stored today.
-            var @event = await FisherEventsRowReader.ReadEventAcrossStreams(reader, context, slots, isGuid, token)
+            var @event = await rowReader.ReadAsync(reader, token)
                 .ConfigureAwait(false);
 
             rows.Add(new Row(

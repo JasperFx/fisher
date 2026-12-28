@@ -22,7 +22,7 @@ namespace Fisher.Events;
 ///         one event type's members stays on <c>QueryEventData&lt;T&gt;</c>.
 ///     </para>
 ///     <para>
-///         Rows hydrate through <see cref="FisherEventsRowReader.ReadEventAcrossStreams" />, so an
+///         Rows hydrate through <see cref="Internal.FisherEventRowReader" />'s across-streams reader, so an
 ///         unresolvable <c>dotnet_type</c> is skipped as the stream reads skip it. With no <c>OrderBy</c>
 ///         the order is <c>seq_id</c>, which is also the final tiebreak.
 ///     </para>
@@ -60,12 +60,9 @@ internal sealed class RawEventQueryProvider : EventTableQueryProvider<IEvent>
     protected override async ValueTask<IEvent?> ReadAsync(DbDataReader reader, FisherSession session,
         CancellationToken token)
     {
-        var ctx = new EventHydrationContext(Graph, session.FisherSerializer, string.Empty, TenantId);
-        var slots = MetadataSlots.For(Graph.EventOptions);
-
         // fisher#795: an event whose type resolves to nothing throws rather than being left out
-        return await FisherEventsRowReader.ReadKnownEventAcrossStreams(reader, ctx, slots,
-            Graph.StreamIdentity == StreamIdentity.AsGuid, token).ConfigureAwait(false);
+        return await Graph.RowReaderFor(session.FisherSerializer, acrossStreams: true)
+            .ReadKnownAsync(reader, token).ConfigureAwait(false);
     }
 
     protected override void ApplyScope(Statement statement)

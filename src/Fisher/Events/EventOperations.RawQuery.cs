@@ -38,7 +38,7 @@ public partial class EventOperations
     ///     <para>
     ///         Ordering is by <c>seq_id</c>. This spans streams, so version is not a global order — the
     ///         same reason the tag queries order that way, and why rows go through
-    ///         <see cref="FisherEventsRowReader.ReadEventAcrossStreams" />, which takes each event's
+    ///         <see cref="FisherEventRowReader" />, which takes each event's
     ///         identity from its own row rather than from the hydration context.
     ///     </para>
     ///     <para>
@@ -111,9 +111,7 @@ public partial class EventOperations
         command.Transaction = _session.ActiveTransaction;
         command.CommandTimeout = _session.Options.CommandTimeout;
 
-        var ctx = new EventHydrationContext(Graph, _session.FisherSerializer, string.Empty, TenantId);
-        var slots = MetadataSlots.For(options);
-        var isGuid = IsGuidIdentity;
+        var rows = Graph.RowReaderFor(_session.FisherSerializer, acrossStreams: true);
 
         var results = new List<IEvent>();
 
@@ -121,7 +119,7 @@ public partial class EventOperations
         while (await reader.ReadAsync(token).ConfigureAwait(false))
         {
             // fisher#795: an event whose type resolves to nothing throws, as the stream reads do
-            results.Add(await FisherEventsRowReader.ReadKnownEventAcrossStreams(reader, ctx, slots, isGuid, token)
+            results.Add(await rows.ReadKnownAsync(reader, token)
                     .ConfigureAwait(false));
         }
 
@@ -212,9 +210,7 @@ public partial class EventOperations
         command.Transaction = _session.ActiveTransaction;
         command.CommandTimeout = _session.Options.CommandTimeout;
 
-        var ctx = new EventHydrationContext(Graph, _session.FisherSerializer, string.Empty, TenantId);
-        var slots = MetadataSlots.For(options);
-        var isGuid = IsGuidIdentity;
+        var rows = Graph.RowReaderFor(_session.FisherSerializer, acrossStreams: true);
 
         var events = new List<IEvent>();
 
@@ -223,7 +219,7 @@ public partial class EventOperations
             while (await reader.ReadAsync(token).ConfigureAwait(false))
             {
                 // fisher#795: an event whose type resolves to nothing throws, as the stream reads do
-                events.Add(await FisherEventsRowReader.ReadKnownEventAcrossStreams(reader, ctx, slots, isGuid, token)
+                events.Add(await rows.ReadKnownAsync(reader, token)
                     .ConfigureAwait(false));
             }
         }

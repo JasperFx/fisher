@@ -216,10 +216,8 @@ public partial class EventOperations
         command.CommandTimeout = _session.Options.CommandTimeout;
 
         // Empty stream id: a tag query spans streams, so each event's identity comes off its own row
-        // rather than from the context. See FisherEventsRowReader.ReadEventAcrossStreams.
-        var ctx = new EventHydrationContext(Graph, _session.FisherSerializer, string.Empty, TenantId);
-        var slots = MetadataSlots.For(options);
-        var isGuid = IsGuidIdentity;
+        // rather than from the context. See FisherEventRowReader.
+        var rows = Graph.RowReaderFor(_session.FisherSerializer, acrossStreams: true);
 
         var results = new List<IEvent>();
         var rowsRead = 0;
@@ -228,8 +226,7 @@ public partial class EventOperations
         {
             rowsRead++;
             // fisher#795: an event whose type resolves to nothing throws, as the stream reads do
-            results.Add(await FisherEventsRowReader
-                .ReadKnownEventAcrossStreams(reader, ctx, slots, isGuid, cancellation).ConfigureAwait(false));
+            results.Add(await rows.ReadKnownAsync(reader, cancellation).ConfigureAwait(false));
         }
 
         return (results, rowsRead);

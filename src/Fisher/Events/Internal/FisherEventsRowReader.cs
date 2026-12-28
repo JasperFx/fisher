@@ -90,7 +90,7 @@ internal static class FisherEventsRowReader
     /// </summary>
     /// <remarks>
     ///     <para>
-    ///         Unlike <see cref="ReadEventAsGuid" /> and its siblings this <b>never resolves the CLR
+    ///         Unlike <see cref="FisherEventRowReader" /> this <b>never resolves the CLR
     ///         event type</b>, and that is the entire point of the shape. The explorer exists to be
     ///         usable from a process that does not have the consumer's event assemblies — a CLI, a
     ///         monitoring console — so the body travels as raw JSON and the caller renders it. A row
@@ -144,7 +144,7 @@ internal static class FisherEventsRowReader
     private static JsonElement ReadBodyAsJson(DbDataReader reader, in EventHydrationContext ctx,
         in MetadataSlots slots, string typeName, string? dotNetTypeName)
     {
-        // Per row, not per type — same rule as ReadEventCore. data_binary being null is what decides
+        // Per row, not per type — same rule as FisherEventRowReader. data_binary being null is what decides
         // which column holds this row's body, so rows written before a type was marked [BinaryEvent]
         // still read as JSON.
         if (reader.IsDBNull(slots.BinaryDataIdx))
@@ -169,83 +169,6 @@ internal static class FisherEventsRowReader
 
         return JsonSerializer.SerializeToDocument(body, resolvedType).RootElement.Clone();
     }
-
-    /// <summary>
-    ///     Read the current row as a hydrated <see cref="IEvent" /> for a Guid-identified stream.
-    /// </summary>
-    /// <exception cref="UnknownEventTypeException">
-    ///     fisher#795: the row's type resolves to nothing in this process. It used to be skipped, so an aggregate
-    ///     folded without it; Marten and Polecat throw.
-    /// </exception>
-    internal static async ValueTask<IEvent> ReadEventAsGuid(DbDataReader reader, EventHydrationContext ctx,
-        MetadataSlots slots, CancellationToken token)
-    {
-        var @event = await ReadEventCore(reader, ctx, slots, token).ConfigureAwait(false)
-                     ?? throw UnknownEventType(reader);
-
-        @event.StreamId = ctx.StreamId is Guid g ? g : Guid.Empty;
-        return @event;
-    }
-
-    /// <summary>
-    ///     Read the current row as a hydrated <see cref="IEvent" /> for a string-identified stream.
-    /// </summary>
-    /// <exception cref="UnknownEventTypeException">As <see cref="ReadEventAsGuid" /> (fisher#795).</exception>
-    internal static async ValueTask<IEvent> ReadEventAsString(DbDataReader reader, EventHydrationContext ctx,
-        MetadataSlots slots, CancellationToken token)
-    {
-        var @event = await ReadEventCore(reader, ctx, slots, token).ConfigureAwait(false)
-                     ?? throw UnknownEventType(reader);
-
-        @event.StreamKey = ctx.StreamId.ToString();
-        return @event;
-    }
-
-    /// <summary>
-    ///     Read the current row for a query that spans streams, taking the stream identity from the row
-    ///     rather than from the context.
-    /// </summary>
-    /// <remarks>
-    ///     The single-stream reads above take the identity from
-    ///     <see cref="EventHydrationContext.StreamId" /> because the caller filtered on it and already
-    ///     knows the answer. A DCB tag query does not: matching events can come from any number of
-    ///     streams, and taking the identity from the context would stamp every result with the same
-    ///     wrong id. <c>stream_id</c> is at ordinal 2 of <see cref="CoreSelectColumns" />, which is why
-    ///     this belongs here rather than at the call site.
-    /// </remarks>
-    internal static async ValueTask<IEvent?> ReadEventAcrossStreams(DbDataReader reader,
-        EventHydrationContext ctx, MetadataSlots slots, bool isGuidIdentity, CancellationToken token)
-    {
-        var @event = await ReadEventCore(reader, ctx, slots, token).ConfigureAwait(false);
-
-        if (@event is null)
-        {
-            return null;
-        }
-
-        if (isGuidIdentity)
-        {
-            @event.StreamId = Guid.Parse(reader.GetString(2));
-        }
-        else
-        {
-            @event.StreamKey = reader.GetString(2);
-        }
-
-        return @event;
-    }
-
-    /// <summary>
-    ///     <see cref="ReadEventAcrossStreams" /> for a read that cannot leave an event out (fisher#795): a stream read,
-    ///     a raw event query or a DCB tag read throws <see cref="UnknownEventTypeException" /> for a row whose type
-    ///     resolves to nothing, as Marten and Polecat do, where they used to skip it. The async daemon and the stored
-    ///     event rewriter keep <see cref="ReadEventAcrossStreams" />, which returns null: the daemon applies its own
-    ///     <c>SkipUnknownEvents</c> policy, and the rewriter leaves an unreadable row as it is.
-    /// </summary>
-    internal static async ValueTask<IEvent> ReadKnownEventAcrossStreams(DbDataReader reader,
-        EventHydrationContext ctx, MetadataSlots slots, bool isGuidIdentity, CancellationToken token)
-        => await ReadEventAcrossStreams(reader, ctx, slots, isGuidIdentity, token).ConfigureAwait(false)
-           ?? throw UnknownEventType(reader);
 
     /// <summary>
     ///     The refusal for a row whose type resolves to nothing, naming its <c>dotnet_type</c> (or its stored event
@@ -309,7 +232,7 @@ internal static class FisherEventsRowReader
     ///     configuration.
     /// </summary>
     /// <remarks>
-    ///     <b>Deliberately separable from the decode itself, and <see cref="ReadEventCore" /> calls it
+    ///     <b>Deliberately separable from the decode itself, and <see cref="FisherEventRowReader" /> keeps its own copy
     ///     outside that method's deserialization guard</b> (fisher#308). "No IEventBinarySerializer is
     ///     registered for this type" is a misconfiguration of the whole store rather than one
     ///     unreadable row, so it must not become an
@@ -351,181 +274,4 @@ internal static class FisherEventsRowReader
         => e is not OperationCanceledException
            and not JasperFx.Events.EventDeserializationFailureException
            and not JasperFx.Events.Upcasting.UpcastingException;
-
-    /// <summary>
-    ///     Run the registered upcast transformation for this row's stored event type name, if there is
-    ///     one, and return the transformed body. Null means "no transformation" — hydrate normally.
-    /// </summary>
-    /// <remarks>
-    ///     <para>
-    ///         <b>The stored event type name decides, and the <c>dotnet_type</c> hint does not get a
-    ///         vote</b> — the marten#4680 authority rule, which the shared registry states as: a
-    ///         registered transformation is the authoritative interpretation of its source name. It is
-    ///         consulted <em>before</em> <c>ResolveEventType</c> for exactly that reason. The case it
-    ///         exists for is a store that still has the old CLR type in its codebase: a typed append of
-    ///         it writes both the source name and a <c>dotnet_type</c> pointing at the old type, and
-    ///         letting the hint win would read those rows back as the old schema while every row
-    ///         written by the previous deployment upcast correctly. Same store, same event type name,
-    ///         two answers.
-    ///     </para>
-    ///     <para>
-    ///         <b>Guarded on <c>HasAny</c> first</b>, so a store with no upcasts pays one boolean field
-    ///         read per row and nothing else — no dictionary probe, no payload struct, no state
-    ///         machine, since the method completes synchronously.
-    ///     </para>
-    /// </remarks>
-    private static async ValueTask<object?> TryUpcast(DbDataReader reader, EventHydrationContext ctx,
-        MetadataSlots slots, string typeName, CancellationToken token)
-    {
-        var upcasters = ctx.EventGraph.Upcasters;
-
-        if (!upcasters.HasAny || !upcasters.TryFindTransformation(typeName, out var transformation))
-        {
-            return null;
-        }
-
-        var binary = reader.IsDBNull(slots.BinaryDataIdx)
-            ? null
-            : (byte[])reader.GetValue(slots.BinaryDataIdx);
-
-        var payload = new Upcasting.FisherUpcastPayload(ctx.EventGraph, ctx.Serializer,
-            reader.GetString(4), binary, typeName);
-
-        // The async delegate, always — never the sync one. An async-only registration's synchronous
-        // delegate throws UpcastingException by design, and Fisher has no synchronous read path to
-        // reserve it for; a transformation registered the ordinary way wraps its sync delegate here
-        // and completes without awaiting anything.
-        return await transformation.UpcastAsync(payload, token).ConfigureAwait(false);
-    }
-
-    /// <summary>
-    ///     Everything except the stream identity, which the specialized wrappers assign.
-    /// </summary>
-    /// <remarks>
-    ///     <para>
-    ///         <b>Asynchronous because upcasting can be</b> (fisher#191). The shared contract lets a
-    ///         transformation be registered async-only, whose synchronous delegate throws by design —
-    ///         so a store that hydrated synchronously could not honour one at all. Every Fisher read
-    ///         path that reaches here is already inside an <c>await reader.ReadAsync(...)</c> loop, so
-    ///         the change costs a <c>ValueTask</c> per row and nothing else; the ordinary path never
-    ///         awaits anything and completes synchronously.
-    ///     </para>
-    /// </remarks>
-    private static async ValueTask<IEvent?> ReadEventCore(DbDataReader reader, EventHydrationContext ctx,
-        MetadataSlots slots, CancellationToken token)
-    {
-        var seqId = reader.GetInt64(0);
-
-        // Parse over GetString, measured (fisher#546): the provider has no allocation-free TEXT read, and
-        // GetChars/GetBytes open a blob handle per call. CLAUDE.md's "Row readers" has the numbers.
-        var eventId = Guid.Parse(reader.GetString(1));
-        // stream_id at ordinal 2 — the caller already knows it; not read here.
-        var eventVersion = reader.GetInt64(3);
-        var typeName = reader.GetString(5);
-        var eventTimestamp = SqliteTimestamp.FromDatabaseValue(reader.GetString(6));
-        var tenantId = reader.IsDBNull(7) ? ctx.DefaultTenantId : reader.GetString(7);
-        var dotNetTypeName = reader.IsDBNull(8) ? null : reader.GetString(8);
-        var isArchived = reader.GetInt64(9) != 0;
-
-        object? upcast;
-
-        try
-        {
-            upcast = await TryUpcast(reader, ctx, slots, typeName, token).ConfigureAwait(false);
-        }
-        catch (Exception e) when (IsBodyFailure(e))
-        {
-            throw DeserializationFailure(ctx, seqId, typeName, reader.GetString(2), tenantId, e);
-        }
-
-        // fisher#795: by the stored event type name first (EventGraph.ResolveStoredEventType), so an event type moved
-        // to another namespace reads back as the registered type rather than the old one while that is still loaded
-        var resolvedType = upcast?.GetType() ?? ctx.EventGraph.ResolveStoredEventType(typeName, dotNetTypeName);
-
-        if (resolvedType is null)
-        {
-            return null;
-        }
-
-        var mapping = ctx.EventGraph.EventMappingFor(resolvedType);
-
-        // Whichever column holds this row's body — decided PER ROW, by data_binary being null or not,
-        // never by the event type's current setting (fisher#93). That is what makes marking a type
-        // [BinaryEvent] an in-place change: rows written before the change still carry JSON, and this
-        // still reads them. A dispatch on the type would misread every one of them instead.
-        //
-        // The binary serializer is resolved BEFORE the guard below and its refusal is left to
-        // propagate — see RequireBinarySerializer for why a missing registration must not be
-        // quarantinable.
-        var binarySerializer = upcast is not null || reader.IsDBNull(slots.BinaryDataIdx)
-            ? null
-            : RequireBinarySerializer(mapping, resolvedType);
-
-        object data;
-
-        try
-        {
-            // fisher#308. A body that will not parse is the one failure the daemon's
-            // SkipSerializationErrors policy governs, and it had nothing to catch: a raw JsonException
-            // escaped the loader, was wrapped in EventLoaderException after the resilient loader's
-            // retries, and paused the shard as ShardFailureCategory.Other with no dead letter. Done
-            // here rather than at each caller because this is the single hydration point every read
-            // path converges on — the same argument the upcasting hook makes one line above.
-            //
-            // The BLOB is read as a byte[] and handed to the byte[] Deserialize, not into a rented buffer
-            // for the span overload (jasperfx#1187), and that was measured rather than assumed
-            // (fisher#555). Microsoft.Data.Sqlite 10.0.9 has no allocation-free read of a column's
-            // bytes: GetBytes and GetStream copy a cached array unless the row carries the rowid, and
-            // with the rowid (seq_id is selected) they open incremental blob I/O per row, which costs
-            // ~2 µs and ~350 bytes against ~0.3 µs and 224 bytes for a 200-byte body. The span default
-            // would also copy the bytes back into an array for any serializer that does not override it.
-            data = upcast ?? (binarySerializer is null
-                ? ctx.Serializer.FromJson(resolvedType, reader.GetString(4))
-                : binarySerializer.Deserialize(resolvedType, (byte[])reader.GetValue(slots.BinaryDataIdx)));
-        }
-        catch (Exception e) when (IsBodyFailure(e))
-        {
-            throw DeserializationFailure(ctx, seqId, typeName, reader.GetString(2), tenantId, e);
-        }
-
-        var @event = mapping.Wrap(data);
-
-        @event.Id = eventId;
-        @event.Sequence = seqId;
-        @event.Version = eventVersion;
-        @event.Timestamp = eventTimestamp;
-        @event.TenantId = tenantId;
-        @event.EventTypeName = typeName;
-        @event.DotNetTypeName = dotNetTypeName!;
-        @event.IsArchived = isArchived;
-
-        if (slots.CorrelationIdx >= 0)
-        {
-            @event.CorrelationId = reader.IsDBNull(slots.CorrelationIdx)
-                ? null
-                : reader.GetString(slots.CorrelationIdx);
-        }
-
-        if (slots.CausationIdx >= 0)
-        {
-            @event.CausationId = reader.IsDBNull(slots.CausationIdx)
-                ? null
-                : reader.GetString(slots.CausationIdx);
-        }
-
-        if (slots.HeadersIdx >= 0 && !reader.IsDBNull(slots.HeadersIdx))
-        {
-            @event.Headers = ctx.Serializer
-                .FromJson<Dictionary<string, object>>(reader.GetString(slots.HeadersIdx));
-        }
-
-        if (slots.UserNameIdx >= 0)
-        {
-            @event.UserName = reader.IsDBNull(slots.UserNameIdx)
-                ? null
-                : reader.GetString(slots.UserNameIdx);
-        }
-
-        return @event;
-    }
 }

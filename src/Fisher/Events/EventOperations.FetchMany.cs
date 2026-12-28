@@ -300,16 +300,15 @@ public partial class EventOperations
         var byDatabaseId = plans.ToDictionary(x => x.DatabaseId, StringComparer.Ordinal);
 
         // Empty stream id in the context: the rows span streams, so each event takes its identity off
-        // its own row. See FisherEventsRowReader.ReadEventAcrossStreams.
-        var ctx = new EventHydrationContext(Graph, _session.FisherSerializer, string.Empty, TenantId);
-        var slots = MetadataSlots.For(options);
+        // its own row. See FisherEventRowReader.
+        var rows = Graph.RowReaderFor(_session.FisherSerializer, acrossStreams: true);
         var isGuid = IsGuidIdentity;
 
         await using var reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false);
         while (await reader.ReadAsync(token).ConfigureAwait(false))
         {
             // fisher#795: an event whose type resolves to nothing throws, as the single stream read does
-            var @event = await FisherEventsRowReader.ReadKnownEventAcrossStreams(reader, ctx, slots, isGuid, token)
+            var @event = await rows.ReadKnownAsync(reader, token)
                 .ConfigureAwait(false);
 
             var databaseId = isGuid

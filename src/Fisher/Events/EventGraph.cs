@@ -284,6 +284,35 @@ public partial class EventGraph : EventRegistry, IAggregationSourceFactory<IQuer
     internal IAggregator<T, IQuerySession> AggregatorFor<T>() where T : class
         => _options.Projections.AggregatorFor<T>();
 
+    private Internal.FisherEventRowReader? _streamRows;
+    private Internal.FisherEventRowReader? _acrossStreamRows;
+
+    /// <summary>
+    ///     The row reader every <c>fi_events</c> hydration goes through (fisher#811 item 4), one for reads of a known
+    ///     stream and one for reads across streams, shared per serializer. Stateless past construction, so a race to
+    ///     build one only builds it twice.
+    /// </summary>
+    internal Internal.FisherEventRowReader RowReaderFor(ISerializer serializer, bool acrossStreams)
+    {
+        var cached = acrossStreams ? _acrossStreamRows : _streamRows;
+        if (cached is not null && ReferenceEquals(cached.Serializer, serializer))
+        {
+            return cached;
+        }
+
+        var built = new Internal.FisherEventRowReader(this, serializer, readsStreamId: acrossStreams);
+        if (acrossStreams)
+        {
+            _acrossStreamRows = built;
+        }
+        else
+        {
+            _streamRows = built;
+        }
+
+        return built;
+    }
+
     /// <remarks>
     ///     A new mapping is announced to <see cref="EventRegistry" />'s name cache
     ///     (<c>RegisterDotNetTypeNames</c>), because nothing else tells the base class a registration

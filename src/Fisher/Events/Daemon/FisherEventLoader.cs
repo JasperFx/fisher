@@ -34,7 +34,7 @@ namespace Fisher.Events.Daemon;
 ///         would be a full scan filtered afterwards.
 ///     </para>
 ///     <para>
-///         Row hydration goes through <see cref="FisherEventsRowReader.ReadEventAcrossStreams" />, the
+///         Row hydration goes through <see cref="FisherEventRowReader" />, the
 ///         same reader the DCB tag queries use: a page spans streams, so each event's identity has to
 ///         come off its own row rather than from the hydration context.
 ///     </para>
@@ -54,9 +54,7 @@ internal sealed class FisherEventLoader : EventLoaderBase
     private readonly FisherDatabase _database;
     private readonly StoreOptions _options;
     private readonly EventGraph _events;
-    private readonly EventHydrationContext _context;
-    private readonly MetadataSlots _slots;
-    private readonly bool _isGuid;
+    private readonly FisherEventRowReader _rows;
     private readonly bool _includeTags;
 
     internal FisherEventLoader(FisherDatabase database, StoreOptions options, EventFilterable? filtering = null)
@@ -70,10 +68,7 @@ internal sealed class FisherEventLoader : EventLoaderBase
         _database = database;
         _options = options;
         _events = options.EventGraph;
-        _context = new EventHydrationContext(_events, _options.Serializer, string.Empty,
-            JasperFx.StorageConstants.DefaultTenantId);
-        _slots = MetadataSlots.For(_options.Events);
-        _isGuid = _events.StreamIdentity == StreamIdentity.AsGuid;
+        _rows = _events.RowReaderFor(_options.Serializer, acrossStreams: true);
 
         // marten#6003: a projection that groups by DCB tag (IdentityFromTag) needs the events' tags, which the
         // loader otherwise never reads
@@ -117,7 +112,7 @@ internal sealed class FisherEventLoader : EventLoaderBase
         => command.CommandTimeout = _options.CommandTimeout;
 
     protected override ValueTask<IEvent?> ReadEventAsync(DbDataReader reader, CancellationToken token)
-        => FisherEventsRowReader.ReadEventAcrossStreams((SqliteDataReader)reader, _context, _slots, _isGuid, token);
+        => _rows.ReadAsync(reader, token);
 
     // dotnet_type named a type this process cannot resolve. The stream reads skip such a row
     // unconditionally so a deployment can still read events it does not know about; the daemon must not,

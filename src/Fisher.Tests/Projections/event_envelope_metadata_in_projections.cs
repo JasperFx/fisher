@@ -27,7 +27,7 @@ namespace Fisher.Tests.Projections;
 ///     </para>
 ///     <para>
 ///         The async daemon was never affected: <c>FisherEventLoader</c> hydrates through
-///         <c>FisherEventsRowReader.ReadEventAcrossStreams</c>, which takes the identity off the row.
+///         the across-streams <c>FisherEventRowReader</c>, which takes the identity off the row.
 ///     </para>
 /// </remarks>
 public class event_envelope_metadata_in_projections : IAsyncLifetime

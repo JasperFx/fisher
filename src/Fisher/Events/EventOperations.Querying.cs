@@ -177,17 +177,13 @@ public partial class EventOperations
                 });
         }
 
-        var ctx = new EventHydrationContext(Graph, _session.FisherSerializer, streamId, TenantId);
-        var slots = MetadataSlots.For(options);
-        var isGuid = IsGuidIdentity;
+        var rows = Graph.RowReaderFor(_session.FisherSerializer, acrossStreams: false);
         var results = new List<IEvent>();
 
         await using var reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false);
         while (await reader.ReadAsync(token).ConfigureAwait(false))
         {
-            var @event = isGuid
-                ? await FisherEventsRowReader.ReadEventAsGuid(reader, ctx, slots, token).ConfigureAwait(false)
-                : await FisherEventsRowReader.ReadEventAsString(reader, ctx, slots, token).ConfigureAwait(false);
+            var @event = await rows.ReadInStreamAsync(reader, streamId, token).ConfigureAwait(false);
 
             // fisher#795: an event whose type resolves to nothing throws UnknownEventTypeException rather than being
             // left out, as in Marten and Polecat, so an aggregate never folds without it
@@ -297,17 +293,9 @@ public partial class EventOperations
         }
 
         // Unlike FetchStream the stream identity is not known in advance here, so it comes off the
-        // row itself.
-        var rawStreamId = reader.GetString(2);
-        var isGuid = IsGuidIdentity;
-        object streamId = isGuid ? Guid.Parse(rawStreamId) : rawStreamId;
-
-        var ctx = new EventHydrationContext(Graph, _session.FisherSerializer, streamId, TenantId);
-        var slots = MetadataSlots.For(options);
-
-        return isGuid
-            ? await FisherEventsRowReader.ReadEventAsGuid(reader, ctx, slots, token).ConfigureAwait(false)
-            : await FisherEventsRowReader.ReadEventAsString(reader, ctx, slots, token).ConfigureAwait(false);
+        // row itself: the across-streams reader.
+        return await Graph.RowReaderFor(_session.FisherSerializer, acrossStreams: true)
+            .ReadKnownAsync(reader, token).ConfigureAwait(false);
     }
 
     /// <summary>

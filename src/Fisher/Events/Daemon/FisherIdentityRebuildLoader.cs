@@ -164,9 +164,7 @@ internal sealed class FisherIdentityRebuildLoader
         var limit = Math.Max(requestedLimit, 1);
         var errors = _options.Projections.Errors;
 
-        var context = new EventHydrationContext(_events, _options.Serializer, string.Empty,
-            StorageConstants.DefaultTenantId);
-        var slots = MetadataSlots.For(_options.Events);
+        var rowReader = _events.RowReaderFor(_options.Serializer, acrossStreams: true);
 
         var events = new List<IEvent>();
         var floor = afterSequence;
@@ -205,8 +203,7 @@ internal sealed class FisherIdentityRebuildLoader
                     IEvent? @event;
                     try
                     {
-                        @event = await FisherEventsRowReader
-                            .ReadEventAcrossStreams(reader, context, slots, isGuid, token).ConfigureAwait(false);
+                        @event = await rowReader.ReadAsync(reader, token).ConfigureAwait(false);
                     }
                     // marten#6003 / decision 12: the request's own flag, never the store's continuous options, so a
                     // replay doesn't skip the very event it's meant to repair
