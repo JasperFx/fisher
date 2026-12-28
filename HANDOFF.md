@@ -12,7 +12,7 @@ equivalent for and never will.
 [CLAUDE.md](CLAUDE.md) has the architecture and the SQLite traps. This document is the compliance
 scoreboard and the things that are true right now but not obvious from either.
 
-**6687 tests green on net10.0 and 6728 on net11.0** — 6547 (net10.0) / 6588 (net11.0) in `Fisher.Tests`, 84 in
+**6696 tests green on net10.0 and 6737 on net11.0** — 6556 (net10.0) / 6597 (net11.0) in `Fisher.Tests`, 84 in
 `Fisher.AspNetCore.Tests` and 56 in `Fisher.EntityFrameworkCore.Tests`. 3034 (3056 on net11.0) of
 them are shared cross-store compliance tests — 1927 (1932 on net11.0) event sourcing and 1107 (1124 on net11.0) document.
 The 39 tests only net11.0 runs are the union facts of the shared suites (jasperfx#1529), what is left of
@@ -38,6 +38,16 @@ single-value projection (`Select(x => x.Number).OrderBy(n => n % 3)`, `n.Length`
 members, and .NET 11's tuple `Join`. That last one had regressed silently: the GA overload carries an optional null
 comparer, so fisher#800's refusal never fired and the old `InvalidCastException` was back behind the skip. The only
 known-gap skip left in the whole enrolment is `PatchingCompliance.remove_complex_elements_by_predicate` (upstream).
+
+**fisher#811 is closed** with its last two items. Flat tables build their SQL through `Weasel.Storage.Flattened`
+(`SqliteFlatTableDialect`, `SqliteFlatTableValues`; Fisher's column maps and parameter setters are deleted), with the
+exact SQL and bound values pinned by `flat_table_statements`, run green on the old code first. Every `fi_events`
+hydration goes through `FisherEventRowReader` on Weasel's `EventRowReaderBase`, keeping Fisher's TEXT conversions,
+alias-first type resolution, binary-row upcasts, the unwrapped binary-serializer and `UpcastingException` refusals, and
+stream reads that never read `stream_id`; `event_row_hydration` pins what a failure carries. Both measured as no
+regression (CLAUDE.md, "Row readers" and the flat-table section). **fisher#643** has nothing left that can be done now:
+the rewrite half shipped earlier and the backfill half is on hold, so `BackfillCompliance` stays excused, as on Marten
+and Polecat.
 
 ## The batch of 2026-12-27: JasperFx 3.40, Weasel 10.6.1, fisher#822, Q12, Q6, part of #811
 
