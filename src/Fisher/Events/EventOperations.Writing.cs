@@ -362,11 +362,11 @@ public partial class EventOperations
     ///     </para>
     /// </remarks>
     public async ValueTask<T?> FetchLatest<T>(Guid id, CancellationToken cancellation = default) where T : class
-        => (await ReadLatestAsync<T>(id, cancellation).ConfigureAwait(false)).Aggregate;
+        => (await ReadLatestAsync<T>(id, typeof(Guid), cancellation).ConfigureAwait(false)).Aggregate;
 
     /// <inheritdoc cref="FetchLatest{T}(Guid,CancellationToken)" />
     public async ValueTask<T?> FetchLatest<T>(string id, CancellationToken cancellation = default) where T : class
-        => (await ReadLatestAsync<T>(id, cancellation).ConfigureAwait(false)).Aggregate;
+        => (await ReadLatestAsync<T>(id, typeof(string), cancellation).ConfigureAwait(false)).Aggregate;
 
     /// <summary>
     ///     marten#6507: the write handles <c>FetchForWriting</c> handed out in this session, by aggregate type and
@@ -390,9 +390,10 @@ public partial class EventOperations
     private void Hold<T>(object streamId, IEventStream<T> stream) where T : class
         => (_held ??= new Dictionary<(Type, object), object>())[(typeof(T), streamId)] = stream;
 
-    private bool TryFindHeld<T>(object streamId, [NotNullWhen(true)] out IEventStream<T>? stream) where T : class
+    private bool TryFindHeld<T>(object? streamId, [NotNullWhen(true)] out IEventStream<T>? stream) where T : class
     {
-        if (_held is not null && _held.TryGetValue((typeof(T), streamId), out var raw) && raw is IEventStream<T> held)
+        if (_held is not null && streamId is not null && _held.TryGetValue((typeof(T), streamId), out var raw)
+            && raw is IEventStream<T> held)
         {
             stream = held;
             return true;
@@ -455,8 +456,10 @@ public partial class EventOperations
     ///     </para>
     /// </remarks>
     private async ValueTask<(T? Aggregate, IReadOnlyList<IEvent>? FoldedEvents)> ReadLatestAsync<T>(object streamId,
-        CancellationToken cancellation) where T : class
+        Type keyType, CancellationToken cancellation) where T : class
     {
+        // The key type comes from the overload, not from streamId: a null string key reaches here too
+        // (StreamIdentityGuardCompliance), and is answered by the reads below as it always was
         if (TryFindHeld<T>(streamId, out var held))
         {
             if (!IsInlineAggregate<T>())
@@ -481,7 +484,7 @@ public partial class EventOperations
             }
         }
 
-        if (CanReadInlineDocument<T>(streamId.GetType()))
+        if (CanReadInlineDocument<T>(keyType))
         {
             return (await _session.LoadAsync<T>(streamId, cancellation).ConfigureAwait(false), null);
         }
@@ -662,7 +665,8 @@ public partial class EventOperations
 
         if (!IsInlineAggregate<T>())
         {
-            var (latest, foldedByRead) = await ReadLatestAsync<T>(streamId, cancellation).ConfigureAwait(false);
+            var (latest, foldedByRead) = await ReadLatestAsync<T>(streamId, streamId.GetType(), cancellation)
+                .ConfigureAwait(false);
 
             if (pendingEvents is null || pendingEvents.Count == 0 || ReferenceEquals(pendingEvents, foldedByRead))
             {
@@ -674,7 +678,8 @@ public partial class EventOperations
 
         // Inline: the tracked snapshot first, then the write handle's aggregate, then the stored document
         var snapshot = _session.TrackedDocument<T>(streamId)
-                       ?? (await ReadLatestAsync<T>(streamId, cancellation).ConfigureAwait(false)).Aggregate;
+                       ?? (await ReadLatestAsync<T>(streamId, streamId.GetType(), cancellation).ConfigureAwait(false))
+                       .Aggregate;
 
         if (pendingEvents is null || pendingEvents.Count == 0)
         {
