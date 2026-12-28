@@ -2,6 +2,7 @@ using System.Data.Common;
 using JasperFx.Events;
 using Weasel.Core;
 using Weasel.Storage;
+using Weasel.Storage.Flattened;
 
 namespace Fisher.Projections.Flattened;
 
@@ -25,10 +26,10 @@ internal sealed class FlatTableSqlOperation : Weasel.Storage.IStorageOperation
 {
     private readonly string _sql;
     private readonly IEvent _source;
-    private readonly IParameterSetter[] _setters;
+    private readonly IFlatTableParameterSetter[] _setters;
     private readonly OperationRole _role;
 
-    internal FlatTableSqlOperation(string sql, IEvent source, IParameterSetter[] setters, OperationRole role)
+    internal FlatTableSqlOperation(string sql, IEvent source, IFlatTableParameterSetter[] setters, OperationRole role)
     {
         _sql = sql;
         _source = source;

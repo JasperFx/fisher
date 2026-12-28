@@ -817,17 +817,18 @@ that half of jasperfx#773 is open, all four stores agree, and it is no longer sy
 and adopting the DSL would no longer cost fisher#183's fix. That was the reason to check before
 deferring the adoption, and it is not the reason it stayed deferred — see below.
 
-**The shared flat-table DSL (weasel#568/#569) is deliberately not adopted yet.** What Weasel lifted is
-the mapping model plus an `IFlatTableSqlDialect` seam; what Fisher would have to move across it is
-where the cost is, and none of it is mechanical. Its column maps are `internal` and render through
-`SchemaUtils.QuoteName` directly rather than through a dialect's `Quote`/`Existing` context, so every
-one of them is a rewrite rather than a swap; `FlatTable : Table` exists to fold the store's logical
-schema into the physical name, which is Fisher's isolation boundary and has no counterpart in
-`FlatTableStatementBuilder`; and `FlatTableFeatureSchema` puts the table in the store's migration
-rather than creating it lazily, which is the divergence from Polecat this section opens with. Set
-against a shared model Fisher already matches behaviourally, that is churn through a projection type
-the compliance suite covers, for no behaviour change. Worth doing on its own node with the fisher#183
-semantics pinned first, not as a rider.
+**The shared flat-table DSL (weasel#568/#569) is adopted (fisher#811 item 3).** `StatementMap` and `EventDeleter`
+build their SQL through `Weasel.Storage.Flattened.FlatTableStatementBuilder` with Weasel's column maps and parameter
+setters; Fisher keeps three things of its own. `SqliteFlatTableDialect` (an `InlineFlatTableSqlDialect`): quoting by
+`SchemaUtils.QuoteName` (quotes only where SQLite needs it, so the SQL text is unchanged), the bare table name since
+the logical schema is folded into it, and the bare column as the pre-update reference. `SqliteFlatTableValues`: the
+SQLite column types and the one value conversion every parameter goes through (`FlatTableValueConversion`). And
+`FlatTable : Table` plus `FlatTableFeatureSchema`, which `FlatTableStatementBuilder` has no counterpart for. The
+default column name stays the innermost member, snake-cased (`x => x.Shipping.City` is `city`), not Weasel's
+`DefaultColumnName` path join, which would move an existing projection's data; Polecat made the same call.
+`flat_table_statements` pins the exact SQL and bound values of every mapping kind, and passed on the old code first.
+The setter indirection measured at about +0.75 ns per mapped value with the same allocation (one box), against a
+statement that costs microseconds.
 
 The primary key holds a stream id, so it is TEXT and bound through the lowercase-canonical conversion —
 the `SqliteGuidIdentification` trap, in the one place a flat table meets it. Bound any other way, the

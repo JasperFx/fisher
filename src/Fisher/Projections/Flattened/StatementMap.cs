@@ -1,17 +1,17 @@
-using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using System.Reflection;
 using Fisher.Events;
-using JasperFx.Core;
 using JasperFx.Events;
 using Weasel.Core;
-using Weasel.Sqlite;
 using Weasel.Sqlite.Tables;
+using Weasel.Storage.Flattened;
 
 namespace Fisher.Projections.Flattened;
 
+
 /// <summary>
-///     The column mappings for one event type, compiled into a single SQLite upsert.
+///     The column mappings for one event type, compiled into a single SQLite upsert by Weasel's shared
+///     <see cref="FlatTableStatementBuilder" /> through <see cref="SqliteFlatTableDialect" /> (fisher#811).
 /// </summary>
 /// <remarks>
 ///     <para>
@@ -28,18 +28,17 @@ namespace Fisher.Projections.Flattened;
 ///         than producing duplicate DDL.
 ///     </para>
 /// </remarks>
-[UnconditionalSuppressMessage("AOT", "IL3050:RequiresDynamicCode",
-    Justification =
-        "Class-level: builds typed accessor delegates over TEvent's members with Expression.Compile. TEvent flows in from FlatTableProjection.Project<TEvent>() on the caller side and is preserved per the AOT publishing guide.")]
 public class StatementMap<TEvent> : IFlatTableEventHandler
 {
     private readonly FlatTableProjection _parent;
     private readonly List<IColumnMap> _columnMaps = [];
-    private readonly List<IParameterSetter> _memberSetters = [];
 
-    private IParameterSetter? _primaryKeySetter;
+    // One per map whose RequiresInput is true, in declaration order, which is the order the shared builder numbers
+    // their parameters in (@p1..@pN; @p0 is the key).
+    private readonly List<IFlatTableParameterSetter> _memberSetters = [];
+    private readonly IFlatTableParameterSetter? _explicitKeySetter;
     private string? _sql;
-    private IParameterSetter[]? _setters;
+    private IFlatTableParameterSetter[]? _setters;
 
     internal StatementMap(FlatTableProjection parent, MemberInfo[]? primaryKeyMembers)
     {
@@ -47,121 +46,49 @@ public class StatementMap<TEvent> : IFlatTableEventHandler
 
         if (primaryKeyMembers is not null)
         {
-            _primaryKeySetter = FlatTableExpressions.SetterForMembers<TEvent>(primaryKeyMembers);
+            _explicitKeySetter = SqliteFlatTableValues.Setter<TEvent>(primaryKeyMembers);
         }
     }
 
-    /// <summary>
-    ///     Write an event member straight into a column.
-    /// </summary>
-    /// <param name="member">The member to read.</param>
-    /// <param name="columnName">
-    ///     The column to write. Defaults to the member's name in snake case, so <c>MemberCount</c>
-    ///     becomes <c>member_count</c>.
-    /// </param>
+    /// <summary>Write the member's value to a column, named after the member unless one is given.</summary>
     public Table.ColumnExpression Map<TValue>(Expression<Func<TEvent, TValue>> member, string? columnName = null)
-        => AddMemberMap(member, columnName, name => new MemberMap(name));
+        => add(new MemberMap(columnName ?? defaultColumnName(member), typeof(TValue)),
+            SqliteFlatTableValues.Setter(member));
 
-    /// <summary>Add an event member's value to a column.</summary>
+    /// <summary>Add the member's value to the column; a new row starts at the value itself.</summary>
     public Table.ColumnExpression Increment<TValue>(Expression<Func<TEvent, TValue>> member,
         string? columnName = null)
-        => AddMemberMap(member, columnName, name => new IncrementMemberMap(name));
+        => add(new IncrementMemberMap(columnName ?? defaultColumnName(member), typeof(TValue)),
+            SqliteFlatTableValues.Setter(member));
 
-    /// <summary>Subtract an event member's value from a column.</summary>
+    /// <summary>Subtract the member's value from the column; a new row starts at its negation.</summary>
     public Table.ColumnExpression Decrement<TValue>(Expression<Func<TEvent, TValue>> member,
         string? columnName = null)
-        => AddMemberMap(member, columnName, name => new DecrementMemberMap(name));
+        => add(new DecrementMemberMap(columnName ?? defaultColumnName(member), typeof(TValue)),
+            SqliteFlatTableValues.Setter(member));
 
-    /// <summary>Add one to a column.</summary>
-    public Table.ColumnExpression Increment(string columnName)
-    {
-        _columnMaps.Add(new IncrementMap(columnName));
-        return ResolveColumn(columnName, typeof(int));
-    }
+    /// <summary>Add one to the column; a new row starts at one.</summary>
+    public Table.ColumnExpression Increment(string columnName) => add(new IncrementMap(columnName));
 
-    /// <summary>Subtract one from a column.</summary>
-    public Table.ColumnExpression Decrement(string columnName)
-    {
-        _columnMaps.Add(new DecrementMap(columnName));
-        return ResolveColumn(columnName, typeof(int));
-    }
+    /// <summary>Subtract one from the column; a new row starts at zero.</summary>
+    public Table.ColumnExpression Decrement(string columnName) => add(new DecrementMap(columnName));
 
-    /// <summary>Set a column to a fixed string.</summary>
+    /// <summary>Set the column to a fixed string.</summary>
     public Table.ColumnExpression SetValue(string columnName, string value)
-    {
-        _columnMaps.Add(new SetStringValueMap(columnName, value));
-        return ResolveColumn(columnName, typeof(string));
-    }
+        => add(new SetStringValueMap(columnName, value));
 
-    /// <summary>Set a column to a fixed integer.</summary>
-    public Table.ColumnExpression SetValue(string columnName, int value)
-    {
-        _columnMaps.Add(new SetIntValueMap(columnName, value));
-        return ResolveColumn(columnName, typeof(int));
-    }
-
-    private Table.ColumnExpression AddMemberMap<TValue>(Expression<Func<TEvent, TValue>> member,
-        string? columnName, Func<string, IColumnMap> build)
-    {
-        var name = columnName ?? FlatTableExpressions.SnakeCase(FlatTableExpressions.MemberOf(member).Name);
-
-        _columnMaps.Add(build(name));
-        _memberSetters.Add(new EventDataParameterSetter<TEvent, TValue>(member.Compile()));
-
-        return ResolveColumn(name, typeof(TValue));
-    }
+    /// <summary>Set the column to a fixed number.</summary>
+    public Table.ColumnExpression SetValue(string columnName, int value) => add(new SetIntValueMap(columnName, value));
 
     void IFlatTableEventHandler.Compile(EventGraph events)
     {
-        // With no explicit primary key source the row is keyed on the stream, which is the ordinary
-        // case and the only one the compliance suite exercises.
-        _primaryKeySetter ??= events.StreamIdentity == StreamIdentity.AsGuid
-            ? new StreamIdParameterSetter()
-            : new StreamKeyParameterSetter();
+        // With no explicit primary key source the row is keyed on the stream, which is the ordinary case and the
+        // only one the compliance suite exercises.
+        var keySetter = _explicitKeySetter ?? SqliteFlatTableValues.StreamSetter(events.StreamIdentity);
 
-        var table = _parent.Table;
-        var primaryKey = table.PrimaryKeyColumns.FirstOrDefault()
-            ?? throw new InvalidOperationException(
-                $"The flat table '{table.Identifier.Name}' has no primary key column. Declare one in the "
-                + $"projection's constructor with Table.AddColumn(...).AsPrimaryKey() before mapping events.");
-
-        var quotedKey = SchemaUtils.QuoteName(primaryKey);
-
-        // Parameter 0 is always the key; the maps that read from the event take 1..N in order.
-        var setters = new List<IParameterSetter> { _primaryKeySetter };
-
-        var insertColumns = new List<string> { quotedKey };
-        var insertValues = new List<string> { "@p0" };
-        var updateAssignments = new List<string>();
-
-        var memberIndex = 0;
-
-        foreach (var map in _columnMaps)
-        {
-            var parameterName = string.Empty;
-
-            if (map.RequiresInput)
-            {
-                parameterName = $"@p{setters.Count}";
-                setters.Add(_memberSetters[memberIndex++]);
-            }
-
-            insertColumns.Add(SchemaUtils.QuoteName(map.ColumnName));
-            insertValues.Add(map.InsertExpression(parameterName));
-            updateAssignments.Add(map.UpdateExpression(parameterName));
-        }
-
-        var quotedTable = SchemaUtils.QuoteName(table.Identifier.Name);
-
-        // No "do nothing" branch: a Project<T> with only SetValue mappings still has assignments,
-        // because the primary key alone never appears on the left of the update.
-        _sql = $"""
-                insert into {quotedTable} ({insertColumns.Join(", ")})
-                values ({insertValues.Join(", ")})
-                on conflict ({quotedKey}) do update set {updateAssignments.Join(", ")};
-                """;
-
-        _setters = setters.ToArray();
+        _sql = FlatTableStatementBuilder.Upsert(SqliteFlatTableDialect.Instance, _parent.Table, typeof(TEvent),
+            _columnMaps).Sql;
+        _setters = [keySetter, .. _memberSetters];
     }
 
     FlatTableSqlOperation IFlatTableEventHandler.CreateOperation(IEvent e)
@@ -171,23 +98,25 @@ public class StatementMap<TEvent> : IFlatTableEventHandler
             _setters!,
             OperationRole.Upsert);
 
-    /// <summary>
-    ///     Find or add the table column this mapping writes.
-    /// </summary>
-    /// <remarks>
-    ///     Matched case-insensitively even though SQLite compares <em>values</em> case-sensitively:
-    ///     identifiers are the exception, so two mappings naming <c>Amount</c> and <c>amount</c> mean
-    ///     one column, and adding both would emit DDL SQLite rejects as a duplicate.
-    /// </remarks>
-    private Table.ColumnExpression ResolveColumn(string columnName, Type dotnetType)
+    private Table.ColumnExpression add(IColumnMap map, IFlatTableParameterSetter? setter = null)
     {
+        _columnMaps.Add(map);
+
+        if (setter is not null)
+        {
+            _memberSetters.Add(setter);
+        }
+
+        // Matched case-insensitively, so two mappings naming "Amount" and "amount" are one column rather than
+        // duplicate DDL, and declared with Fisher's SQLite type map.
         var table = _parent.Table;
-
-        var existing = table.Columns
-            .FirstOrDefault(x => string.Equals(x.Name, columnName, StringComparison.OrdinalIgnoreCase));
-
-        return existing is not null
-            ? new Table.ColumnExpression(table, existing)
-            : table.AddColumn(columnName, FlatTableExpressions.ColumnTypeFor(dotnetType));
+        var column = FlatTableStatementBuilder.ResolveColumn(table, map, SqliteFlatTableValues.ColumnType);
+        return new Table.ColumnExpression(table, (TableColumn)column);
     }
+
+    // The innermost member's name alone, snake-cased: x => x.Shipping.City maps to "city", as it always has. Weasel's
+    // FlatTableMembers.DefaultColumnName joins the whole path ("shipping_city"), which would move an existing
+    // projection's data to a new column, so it is deliberately not used here (Polecat made the same call).
+    private static string defaultColumnName<TValue>(Expression<Func<TEvent, TValue>> member)
+        => FlatTableMembers.SnakeCase(FlatTableMembers.MemberOf(member).Name);
 }

@@ -9,6 +9,7 @@ using JasperFx.Events.Projections;
 using JasperFx.Events.Subscriptions;
 using Microsoft.Extensions.Logging;
 using Weasel.Sqlite.Tables;
+using Weasel.Storage.Flattened;
 
 namespace Fisher.Projections.Flattened;
 
@@ -148,7 +149,7 @@ public abstract class FlatTableProjection : ProjectionBase,
     protected void Project<TEvent>(Action<StatementMap<TEvent>> configure,
         Expression<Func<TEvent, object>>? primaryKeySource = null)
     {
-        var map = new StatementMap<TEvent>(this, FlatTableExpressions.MemberPath(primaryKeySource));
+        var map = new StatementMap<TEvent>(this, FlatTableMembers.MemberPath(primaryKeySource));
         configure(map);
 
         _handlers[typeof(TEvent)] = map;
@@ -164,7 +165,7 @@ public abstract class FlatTableProjection : ProjectionBase,
     /// </param>
     protected void Delete<TEvent>(Expression<Func<TEvent, object>>? primaryKeySource = null)
     {
-        _handlers[typeof(TEvent)] = new EventDeleter<TEvent>(this, FlatTableExpressions.MemberPath(primaryKeySource));
+        _handlers[typeof(TEvent)] = new EventDeleter<TEvent>(this, FlatTableMembers.MemberPath(primaryKeySource));
 
         IncludeType<TEvent>();
     }
