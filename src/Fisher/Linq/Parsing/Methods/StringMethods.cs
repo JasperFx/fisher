@@ -61,6 +61,16 @@ internal static class StringMethods
             return memberFactory.ResolveIndexed(indexed);
         }
 
+        // fisher#804: a chain, x.Name.Trim().ToLower() or x.Name.ToLower().StartsWith("a"). The inner call is one
+        // of the string transforms (lower, upper, trim), which renders as a function over its own receiver, so the
+        // outer method applies to that rendering as it would to a bare member: lower(trim(locator)). Only the
+        // transforms: any other inner call still has to be a predicate's whole operand.
+        if (expression.Object is MethodCallExpression inner && IsTransform(inner)
+            && MethodCallParserRegistry.FindParser(inner)?.Parse(memberFactory, inner) is SqlFunctionLocator function)
+        {
+            return new QueryableMember(function.FullLocator, typeof(string));
+        }
+
         if (expression.Object is not MemberExpression member)
         {
             throw new BadLinqExpressionException(
@@ -69,6 +79,16 @@ internal static class StringMethods
 
         return memberFactory.ResolveMember(member);
     }
+
+    /// <summary>
+    ///     <c>ToLower</c>, <c>ToUpper</c>, <c>Trim</c> and their variants with no arguments: the string methods that
+    ///     return the receiver transformed, so another string method can be called on the result (fisher#804).
+    /// </summary>
+    private static bool IsTransform(MethodCallExpression call)
+        => call.Method.DeclaringType == typeof(string)
+           && call.Arguments.Count == 0
+           && call.Method.Name is "ToLower" or "ToLowerInvariant" or "ToUpper" or "ToUpperInvariant" or "Trim"
+               or "TrimStart" or "TrimEnd";
 
     /// <summary>
     ///     The needle, as a string. Null is rejected: SQL's three-valued logic would quietly drop every

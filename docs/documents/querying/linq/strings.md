@@ -52,6 +52,15 @@ Pass a `StringComparison` that ignores case, or lower one side yourself:
 `Contains`, `StartsWith` and `EndsWith` all take the `StringComparison`. Fisher lowers the value in .NET
 and the column with SQLite's `lower()`.
 
+`ToLower()`, `ToUpper()`, `Trim()`, `TrimStart()` and `TrimEnd()` can be chained, and any string method can
+follow them, as on Marten and Polecat <Badge type="tip" text="New in 2.5" />:
+
+```cs
+.Where(x => x.Name.Trim().ToLower() == "frodo")      // lower(trim(json_extract(data, '$.name'))) = @p0
+.Where(x => x.Name.ToLower().StartsWith("fro"))      // instr(lower(json_extract(data, '$.name')), @p0) = 1
+.Where(x => x.Name.Trim().Contains("rod"))
+```
+
 ::: warning
 SQLite's `lower()` and `upper()` change ASCII letters only, so `É` and `é` still differ. Neither form can
 use an index on the member, because the index is over the stored value, not its lower-case form.

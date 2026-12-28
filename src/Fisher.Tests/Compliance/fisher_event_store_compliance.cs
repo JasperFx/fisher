@@ -1022,20 +1022,7 @@ public class document_foreign_key_compliance
 // jasperfx#1473: the shared LINQ suites
 public class linq_where_compliance : LinqWhereCompliance<FisherDocumentComplianceFixture>;
 
-public class linq_string_compliance : LinqStringCompliance<FisherDocumentComplianceFixture>
-{
-    public override async ValueTask InitializeAsync()
-    {
-        FisherComplianceKnownGaps.SkipIfKnownGap(Gaps);
-        await base.InitializeAsync();
-    }
-
-    private static readonly Dictionary<string, string> Gaps = new()
-    {
-        [nameof(chained_string_methods_compose)] =
-            "a string method is only translated on a document member, so a chain (x.String.Trim().ToLower()) is refused"
-    };
-}
+public class linq_string_compliance : LinqStringCompliance<FisherDocumentComplianceFixture>;
 
 public class linq_date_compliance : LinqDateCompliance<FisherDocumentComplianceFixture>;
 
