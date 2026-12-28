@@ -2086,6 +2086,14 @@ stitch.
   projected result, query syntax's `where`/`orderby` come before its `select` and name the intermediate
   shape. Both land on the projection's own two parameters, so which side a member belongs to is decided
   **by parameter reference, not by type** — a self-join has the same type on both sides.
+- **A `Select` after the join is composed onto the result selector** (fisher#804), in the provider's
+  `Collapse`, so the row is read as before and only the materialized value changes. Each post-join `Where` and
+  ordering key is stamped by the parser (`GroupJoinData.MarkStage`) with how many `Select`s came before it, and
+  resolved through that stage's shape: the type test alone cannot tell `Select(o => new Order { ... })` from the
+  `Order` before it. A shape that IS one document or one member of one (`(x, o) => o`, `Select(o => o.Amount)`) has no
+  member map, so `JoinShape.Rewrite` maps the lambda's parameter straight to it. .NET 11's tuple `Join` gets a
+  synthesized `(outer, inner) => new ValueTuple<,>(outer, inner)` selector; its comparer parameter is optional and
+  arrives as a null constant, which is what made the fisher#800 "< 5 arguments" refusal miss the GA overload.
 - **A member the projection computed is refused rather than sorted or filtered on**, since its value
   exists only after the row is read.
 - **An ordering key that reads nothing from the row is dropped, as on the document path** (fisher#596, the
@@ -2134,7 +2142,7 @@ stitch.
     from `inner_t2` on. `ToSql` exists to be read, one join is overwhelmingly the common case, and the
     two names say which side is which where a number does not.
 - Refused by name, each with the alternative: keyset paging, JSON reads, and
-  `Select`/`GroupBy`/`Distinct`/`DistinctBy` after the join. `ToListAsync`, the `First`/`Single`/`Last`
+  `GroupBy`/`Distinct`/`DistinctBy` after the join (a `Select` there is translated since fisher#804). `ToListAsync`, the `First`/`Single`/`Last`
   families, the scalar aggregates, `CountAsync`, `AnyAsync`, `ToPagedListAsync` and `ToSql` all work,
   over a chain as well as over one join.
 
@@ -2588,6 +2596,13 @@ that is worth knowing before someone adds a validator for a case that cannot ari
   reached for (`OrderByDescending(g => g.Count())`). It must come *before* the `Select` in the chain,
   because after it the element is the projected type; after a single-value grouped `Select`,
   `OrderBy(x => x)` works the same way it does for an ordinary projection.
+- **A composite key** (fisher#804), an anonymous type, initializer or `ValueTuple` of document members, is a
+  `CompositeGroupKey`: `group by a, b`, `g.Key.Member` reads that member's column through the
+  `GroupingTranslator`, and a bare `g.Key` in a `Select` is rebuilt from a column per member with the key's own
+  constructor. Ordering or comparing the whole composite key is refused. After a grouped `Select`, an ordering by a
+  member the `Select` bound to the key or an aggregate (`OrderByDescending(x => x.Total)`) sorts by that SQL
+  (`GroupProjection.TryTranslateMember`); a decimal aggregate is safe there because `DecimalAggregates.Grouped`
+  collates it with `fi_decimal`.
 - **`GroupBy` without a `Select` is refused**, rather than handing back `IGrouping` instances — that
   would mean reading every row of every group, which is the opposite of what grouping in SQL is for.
   The element- and result-selector overloads are refused for the same reason.
