@@ -90,6 +90,9 @@ public partial class EventOperations : EventOperationsBase, IEventStoreOperation
     {
         _streams.Clear();
         _versionsPinnedForCommit.Clear();
+
+        // marten#6507: a read after the commit, or after the pending changes are ejected, starts from what is stored
+        ClearHeld();
     }
 
     /// <summary>

@@ -13,9 +13,10 @@ namespace Fisher.Tests.Events;
 ///         <item>
 ///             marten#6147: reading back with <c>FetchLatest</c> or <c>ProjectLatest</c> after a
 ///             <c>FetchForWriting</c> and an append folded the pending events onto the instance the write cache
-///             held, so the next <c>FetchForWriting</c> applied them again. Fisher's <c>FetchLatest</c> loads the
-///             document or rebuilds live, and <c>ProjectLatest</c> folds onto a fresh rebuild, never the cached
-///             instance.
+///             held, so the next <c>FetchForWriting</c> applied them again. Since marten#6507 Fisher folds onto that
+///             instance too, as Marten does (<c>ProjectLatest</c> on every lifecycle, <c>FetchLatest</c> on Live and
+///             Async), so the read drops the instance's write-back to the cache. The write-back would store it under
+///             the version from before the append.
 ///         </item>
 ///         <item>
 ///             marten#6148: an Inline aggregate with a strong-typed id read by the stream's Guid. Fisher's
@@ -27,9 +28,8 @@ namespace Fisher.Tests.Events;
 ///             same events to it again. Fisher's <c>ProjectLatest</c> returns without storing.
 ///         </item>
 ///     </list>
-///     <c>EventGraph.UseIdentityMapForAggregates</c> is declared and read nowhere, so an identity session is the
-///     closest Fisher has to Marten's identity-map variants; if Fisher ever wires the setting up, these are the
-///     tests that say whether it brought the #6147 shape with it.
+///     <c>EventGraph.UseIdentityMapForAggregates</c> is declared and read nowhere: since marten#6507 a Fisher session
+///     always keeps the write handle's aggregate for its next read, whatever the setting says.
 /// </remarks>
 public class fetch_plan_folds
 {
@@ -91,10 +91,17 @@ public class fetch_plan_folds
                 if (projectLatest)
                 {
                     (await session.Events.ProjectLatest<FoldCounter>(id, Token))!.Count.ShouldBe(round);
+
+                    // marten#6507: the fold landed on the write handle's aggregate, which is mutable
+                    stream.Aggregate!.Count.ShouldBe(round);
                 }
                 else
                 {
-                    await session.Events.FetchLatest<FoldCounter>(id, Token);
+                    // Inline answers the snapshot; Live and Async fold the pending event onto the write handle's
+                    // aggregate, once (marten#6507)
+                    var folded = lifecycle == ProjectionLifecycle.Inline ? round - 1 : round;
+                    (await session.Events.FetchLatest<FoldCounter>(id, Token))!.Count.ShouldBe(folded);
+                    stream.Aggregate!.Count.ShouldBe(folded);
                 }
 
                 await session.SaveChangesAsync(Token);

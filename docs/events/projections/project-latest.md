@@ -27,6 +27,60 @@ await session.SaveChangesAsync();
 | `FetchLatest<T>(id)` | The committed state — a stored snapshot if there is one, otherwise a fold |
 | `ProjectLatest<T>(id)` | The committed state **plus** this session's pending events |
 
+Both start from the aggregate the session already holds when there is one. See the next section.
+
+## It folds onto the aggregate the session holds <Badge type="tip" text="New in 2.5" /> {#folds-in-place}
+
+`ProjectLatest` does not read the committed state again when the session already has it. It folds the pending
+events onto the instance the session holds:
+
+1. For an `Inline` aggregate in an identity or dirty-tracked session, the snapshot document the session tracks.
+2. Otherwise the aggregate of the write handle `FetchForWriting` returned in this session, `stream.Aggregate`.
+3. Otherwise what `FetchLatest` reads: the `Inline` document, or a fold of the stream.
+
+This is a performance optimization, and it is Marten's behaviour, which Fisher and Polecat follow
+(marten#6507). The session has the committed state in hand, and reading it again would cost a query or a
+replay of the stream.
+
+The side effect: **a mutable aggregate (one with `void Apply` methods) that you hold shows the pending
+events afterwards.** An immutable aggregate can't be changed, so yours keeps the committed state.
+
+<!-- snippet: sample_project_latest_folds_onto_the_write_handle -->
+<a id='snippet-sample_project_latest_folds_onto_the_write_handle'></a>
+```cs
+var stream = await session.Events.FetchForWriting<PunchCard>(cardId, Token);
+var punchesBefore = stream.Aggregate!.Punches;
+
+stream.AppendOne(new CardPunched());
+
+// Folds the pending event onto stream.Aggregate rather than reading the card again
+var card = await session.Events.ProjectLatest<PunchCard>(cardId, Token);
+
+// PunchCard is mutable (void Apply), so the write handle's aggregate now shows the pending event too.
+// Read anything you need from before the append first, as punchesBefore does.
+card!.Punches.ShouldBe(punchesBefore + 1);
+stream.Aggregate.Punches.ShouldBe(punchesBefore + 1);
+
+await session.SaveChangesAsync(Token);
+```
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Events/project_latest_folds_in_place.cs#L37-L52' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_project_latest_folds_onto_the_write_handle' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+
+The events are still applied once. Having folded onto the instance, the session lets go of it: the write handle
+is no longer kept for the next read, and a tracked `Inline` document is ejected from the identity map and from
+dirty tracking. So a second `ProjectLatest`, the commit's inline projection and the
+[aggregate write cache](/events/appending#caching-the-aggregate-between-fetches) all start from what is stored.
+
+`FetchLatest` starts from the write handle too, which matters before the commit:
+
+- **Inline**: it answers the write handle's aggregate as fetched, without the pending events.
+- **Live and Async**: the first `FetchLatest` folds the events the write handle holds onto its aggregate and lets
+  go of the handle. Before the commit those events are still pending, so that first read shows them, once. Every
+  read after it answers the committed state.
+- After `SaveChangesAsync()`, every read starts from what is stored.
+
+Fisher keeps the write handle for the session's next read whatever `UseIdentityMapForAggregates` is set to.
+
 ## When it is the right tool
 
 - A handler appending several events that each depend on the state after the previous one.
@@ -69,7 +123,7 @@ session.Store(new TraceReceipt { Id = traceId, Version = trace!.LastVersion, At 
 
 await session.SaveChangesAsync(token);
 ```
-<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Documentation/project_latest_samples.cs#L15-L26' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_project_latest_for_commit' title='Start of snippet'>anchor</a></sup>
+<sup><a href='https://github.com/JasperFx/fisher/blob/main/src/Fisher.Tests/Documentation/project_latest_samples.cs#L16-L27' title='Snippet source file'>snippet source</a> | <a href='#snippet-sample_project_latest_for_commit' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 
 It is for an endpoint that stores its response in the same transaction as its work (wolverine#5721), and it

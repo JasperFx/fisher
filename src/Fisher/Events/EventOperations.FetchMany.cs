@@ -207,6 +207,9 @@ public partial class EventOperations
             streams[i] = plan.Id is Guid guid
                 ? EventStream<T>.ForGuid(this, action, guid, aggregate, token)
                 : EventStream<T>.ForString(this, action, (string)plan.Id, aggregate, token);
+
+            // marten#6507: as FetchForWriting, kept for the session's next read
+            Hold(plan.Id, streams[i]);
         }
 
         return streams;
