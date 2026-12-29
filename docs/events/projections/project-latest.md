@@ -67,9 +67,12 @@ await session.SaveChangesAsync(Token);
 <!-- endSnippet -->
 
 The events are still applied once. Having folded onto the instance, the session lets go of it: the write handle
-is no longer kept for the next read, and a tracked `Inline` document is ejected from the identity map and from
-dirty tracking. So a second `ProjectLatest`, the commit's inline projection and the
+is no longer kept for the next read, and a tracked `Inline` document is taken out of the identity map. So a second
+`ProjectLatest`, the commit's inline projection and the
 [aggregate write cache](/events/appending#caching-the-aggregate-between-fetches) all start from what is stored.
+
+<Badge type="tip" text="New in 2.5" /> A pending `Store()` of that document stays queued, as it does in Marten, but
+the inline projection's write at `SaveChangesAsync()` lands after it, so the `Store()`'s changes are not committed.
 
 `FetchLatest` starts from the write handle too, which matters before the commit:
 

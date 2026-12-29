@@ -423,15 +423,33 @@ internal partial class FisherSession
     }
 
     /// <summary>
+    ///     Take a document out of this session's identity map only, leaving its queued writes and its change
+    ///     tracker alone.
+    /// </summary>
+    /// <remarks>
+    ///     marten#6513: what <c>ProjectLatest</c> does with the tracked Inline document it folded onto, matching
+    ///     Marten's <c>EjectFoldedInstance</c>, which calls only <c>storage.Eject</c>. A <c>Store()</c> of that document
+    ///     still pending stays queued, and the inline projection's write at the commit lands after it. In a
+    ///     dirty-tracked session the change tracker stays too, as Marten's does; the change trackers are swept before
+    ///     the inline projection runs, so whatever they detect is overwritten the same way.
+    /// </remarks>
+    internal void LetGoOfTrackedDocument<T>(T document) where T : notnull
+    {
+        ArgumentNullException.ThrowIfNull(document);
+
+        StorageFor<T>().Eject(this, document);
+    }
+
+    /// <summary>
     ///     The <typeparamref name="T" /> this session's identity map already holds under <paramref name="id" />, or
     ///     null. Never reads the database.
     /// </summary>
     /// <remarks>
     ///     marten#6507: <c>ProjectLatest</c> of an Inline aggregate folds the pending events onto the snapshot document
-    ///     the session tracks, as Marten does, and then ejects it. A raw stream id is coerced to the document's id type
-    ///     the way <see cref="LoadAsync{T}(object,CancellationToken)" /> coerces it, so a strong-typed aggregate is
-    ///     found by its stream's Guid. An id the document cannot be keyed by finds nothing. Every entry of the map is
-    ///     searched, because a hierarchy keys its map by the base type.
+    ///     the session tracks, as Marten does, and then lets go of it (<see cref="LetGoOfTrackedDocument{T}" />). A raw
+    ///     stream id is coerced to the document's id type the way <see cref="LoadAsync{T}(object,CancellationToken)" />
+    ///     coerces it, so a strong-typed aggregate is found by its stream's Guid. An id the document cannot be keyed by
+    ///     finds nothing. Every entry of the map is searched, because a hierarchy keys its map by the base type.
     /// </remarks>
     internal T? TrackedDocument<T>(object id) where T : class
     {

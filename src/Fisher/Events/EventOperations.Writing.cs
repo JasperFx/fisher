@@ -690,10 +690,11 @@ public partial class EventOperations
 
         LetGoOfHeld<T>(streamId, snapshot);
 
-        // A document read through an identity or dirty-tracked session is in its map now, carrying the fold
+        // A document read through an identity or dirty-tracked session is in its map now, carrying the fold. Let go of
+        // it in the identity map only, as Marten does: a pending Store() of it stays queued (marten#6513)
         if (_session.TrackedDocument<T>(streamId) is { } tracked)
         {
-            _session.Eject(tracked);
+            _session.LetGoOfTrackedDocument(tracked);
         }
 
         return projected;
