@@ -371,7 +371,7 @@ def main() -> int:
     # jasperfx#727 -- and jasperfx#725, which needs a fixture seam). The claim now has to separate what
     # the library ships from what Fisher enrolls, and only the second is checkable from a test run.
     ships = re.search(
-        r"`JasperFx\.Events\.ComplianceTests` ([\d.]+) ships \d+ suites; "
+        r"`JasperFx\.Events\.ComplianceTests` ([\w.-]+) ships \d+ suites; "
         r"Fisher enrolls \*\*(\d+) of them, (\d+(?: \(\d+ on net11\.0\))?) tests\*\*",
         handoff,
     )
@@ -441,7 +441,7 @@ def main() -> int:
 
     # ---- versions ------------------------------------------------------------------------------
     for label, package, pattern in [
-        ("HANDOFF header, JasperFx version", "JasperFx", r"On JasperFx \*\*([\d.]+)\*\*"),
+        ("HANDOFF header, JasperFx version", "JasperFx", r"On JasperFx \*\*([\w.-]+)\*\*"),
         ("HANDOFF header, Weasel version", "Weasel.Sqlite", r"/ Weasel \*\*([\w.-]+)\*\*"),
     ]:
         pinned = package_version(packages, package)
@@ -458,7 +458,7 @@ def main() -> int:
     # Same wording change as `ships` above, and for the same reason: "All <n> that ship ... are
     # enrolled" stopped being true at JasperFx 2.59.0.
     enrolled_claim = re.search(
-        r"((?:\w+ hundred(?: [\w-]+)?)|[\w-]+) are enrolled from\s*\n?\s*\*?\s*JasperFx\.Events\.ComplianceTests ([\d.]+)",
+        r"((?:\w+ hundred(?: [\w-]+)?)|[\w-]+) are enrolled from\s*\n?\s*\*?\s*JasperFx\.Events\.ComplianceTests ([\w.-]+)",
         (root / ENROLLMENT).read_text(encoding="utf-8"),
     )
     if enrolled_claim is None:

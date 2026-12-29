@@ -12,13 +12,21 @@ equivalent for and never will.
 [CLAUDE.md](CLAUDE.md) has the architecture and the SQLite traps. This document is the compliance
 scoreboard and the things that are true right now but not obvious from either.
 
-**6581 tests green on net10.0 and 6622 on net11.0** — 6435 (net10.0) / 6476 (net11.0) in `Fisher.Tests`, 90 in
-`Fisher.AspNetCore.Tests` and 56 in `Fisher.EntityFrameworkCore.Tests`. 3077 (3099 on net11.0) of
-them are shared cross-store compliance tests — 1958 (1963 on net11.0) event sourcing and 1119 (1136 on net11.0) document.
+**6583 tests green on net10.0 and 6624 on net11.0** — 6437 (net10.0) / 6478 (net11.0) in `Fisher.Tests`, 90 in
+`Fisher.AspNetCore.Tests` and 56 in `Fisher.EntityFrameworkCore.Tests`. 3079 (3101 on net11.0) of
+them are shared cross-store compliance tests — 1960 (1965 on net11.0) event sourcing and 1119 (1136 on net11.0) document.
 The 39 tests only net11.0 runs are the union facts of the shared suites (jasperfx#1529), what is left of
 `Fisher.Tests.Unions` (with `union_case_shape_rules`, Q12) and the union-typed events docs sample (`union_event_samples`): C# 15 union types compile there
 alone.
-On JasperFx **3.43.1** / Weasel **10.6.2**, and the .NET 11 GA (11.0.0) Microsoft packages on net11.0.
+On JasperFx **3.44.0-alpha.1** / Weasel **10.6.2**, and the .NET 11 GA (11.0.0) Microsoft packages on net11.0.
+
+## 2026-12-29: JasperFx 3.44.0-alpha.1, pins only
+
+JasperFx 3.44.0-alpha.1 (from 3.43.1, so 3.43.2 comes with it), Weasel stays 10.6.2, no compile break and no change to
+Fisher itself. Rebuilding a projection by identity (jasperfx#1321, JasperFx/jasperfx#1569) is not ported to Fisher for
+now: `SupportsRebuildByIdentity` stays false and the new `RebuildByIdentityCompliance` suite is excused in
+`compliance_suite_inventory`. 3.43.2's two marten#6515 write-cache facts pass as they are
+(`AggregateWriteCacheCompliance` 144 → 146), and are the whole of the growth.
 
 ## 2026-12-28 night: JasperFx 3.43.1, a pending Store() stays queued through ProjectLatest (marten#6513)
 
@@ -1979,10 +1987,10 @@ Three of the seven turned up a real defect or a wrong premise, which is the usef
 
 ## Where we are against the compliance suites
 
-`JasperFx.Events.ComplianceTests` 3.43.1 ships 133 suites; Fisher enrolls **132 of them, 3077 (3099 on net11.0) tests**, counting
-the vector projection suite from `JasperFx.Events.ComplianceTests.DotNet` beside the two excused (`BackfillCompliance`,
-`ProjectionRolloutCompliance`).
-Fisher passes **3077 (3099 on net11.0) of them, across all
+`JasperFx.Events.ComplianceTests` 3.44.0-alpha.1 ships 134 suites; Fisher enrolls **132 of them, 3079 (3101 on net11.0) tests**, counting
+the vector projection suite from `JasperFx.Events.ComplianceTests.DotNet` beside the three excused (`BackfillCompliance`,
+`ProjectionRolloutCompliance`, `RebuildByIdentityCompliance`).
+Fisher passes **3079 (3101 on net11.0) of them, across all
 132 suites**. Every suite compiles; every one is also subclassed and running. The five that did not
 pass on the 2.65.0 pin were the upstream ones described at the top of this file, and 2.66.0 closed
 all five.
@@ -2152,9 +2160,9 @@ naming.
 **Green on all one hundred thirty-two is not the same as feature-complete.** The suites cover what is portable
 across stores; "Deliberate gaps" below is still the honest list of what Fisher does not do.
 
-### Green — 132 suites, 3077 (3099 on net11.0) tests
+### Green — 132 suites, 3079 (3101 on net11.0) tests
 
-Event sourcing — 100 suites, 1958 (1963 on net11.0) tests:
+Event sourcing — 100 suites, 1960 (1965 on net11.0) tests:
 
 | Suite | Tests |
 |---|---|
@@ -2182,7 +2190,7 @@ Event sourcing — 100 suites, 1958 (1963 on net11.0) tests:
 | `ProjectionStepThroughCompliance` | 4 |
 | `StreamStateQueryCompliance` | 15 |
 | `EventDataQueryCompliance` | 15 |
-| `AggregateWriteCacheCompliance` | 144 |
+| `AggregateWriteCacheCompliance` | 146 |
 | `StrongTypedIdentityCompliance` | 23 |
 | `FetchForWritingCompliance` | 33 |
 | `StreamQueryPlanCompliance` | 13 |

@@ -23,7 +23,10 @@ public class compliance_suite_inventory
         [typeof(ProjectionRolloutCompliance<,,>)] =
             "New in JasperFx 3.40.0 (jasperfx#1504, StartWhenReleased). Fisher's side is fisher#816, deferred; until it "
             + "lands Fisher's projection graph keeps CanStoreRollouts false and refuses StartWhenReleased at startup, as "
-            + "Marten (marten#6421) and Polecat (polecat#1285) do. SupportsProjectionRollouts stays false until then"
+            + "Marten (marten#6421) and Polecat (polecat#1285) do. SupportsProjectionRollouts stays false until then",
+        [typeof(RebuildByIdentityCompliance<,,>)] =
+            "New in JasperFx 3.44.0 (jasperfx#1321, JasperFx/jasperfx#1569): rebuilding a projection by identity is not "
+            + "ported to Fisher for now. SupportsRebuildByIdentity stays false until it is"
     };
 
     [Fact]
