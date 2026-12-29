@@ -126,6 +126,13 @@ statement, so a `where exists (select 1 from sqlite_master …)` guard on the de
 guard could run. Names come back from `sqlite_master` first, and missing tables are skipped.
 :::
 
+### Catching a changed projection in CI
+
+`dotnet run -- projections fingerprint --write projections.lock.json` records the definition of every inline and
+async projection, and `--check projections.lock.json` fails a CI build when a projection changed and the file did
+not. It needs no database. See [Projection Definitions and the CI Check](https://shared-libs.jasperfx.net/events/projection-definitions)
+in the JasperFx documentation. Fisher doesn't record definitions in the database, so `--accept` isn't supported.
+
 ## Errors
 
 When an async projection fails on an event, the daemon does one of three things:
