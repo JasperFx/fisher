@@ -12,7 +12,7 @@ equivalent for and never will.
 [CLAUDE.md](CLAUDE.md) has the architecture and the SQLite traps. This document is the compliance
 scoreboard and the things that are true right now but not obvious from either.
 
-**6583 tests green on net10.0 and 6624 on net11.0** — 6437 (net10.0) / 6478 (net11.0) in `Fisher.Tests`, 90 in
+**6585 tests green on net10.0 and 6626 on net11.0** — 6439 (net10.0) / 6480 (net11.0) in `Fisher.Tests`, 90 in
 `Fisher.AspNetCore.Tests` and 56 in `Fisher.EntityFrameworkCore.Tests`. 3079 (3101 on net11.0) of
 them are shared cross-store compliance tests — 1960 (1965 on net11.0) event sourcing and 1119 (1136 on net11.0) document.
 The 39 tests only net11.0 runs are the union facts of the shared suites (jasperfx#1529), what is left of
@@ -20,14 +20,16 @@ The 39 tests only net11.0 runs are the union facts of the shared suites (jasperf
 alone.
 On JasperFx **3.44.0-alpha.2** / Weasel **10.6.2**, and the .NET 11 GA (11.0.0) Microsoft packages on net11.0.
 
-## 2026-12-29: JasperFx 3.44.0-alpha.2, pins only
+## 2026-12-29: JasperFx 3.44.0-alpha.2, pins and `ProjectionDefinitions()`
 
-JasperFx 3.44.0-alpha.2 (from 3.43.1, so 3.43.2 comes with it), Weasel stays 10.6.2, no compile break and no change to
-Fisher itself. Rebuilding a projection by identity (jasperfx#1321, JasperFx/jasperfx#1569) is not ported to Fisher for
+JasperFx 3.44.0-alpha.2 (from 3.43.1, so 3.43.2 comes with it), Weasel stays 10.6.2, no compile break. The one
+change to Fisher is `IEventStore.ProjectionDefinitions()` (jasperfx#1575), which answers from the projection graph, so
+`projections fingerprint` covers inline projections too (`projection_definitions_without_a_database`, 2 tests). Tracking
+definitions in the database and `--accept` are not ported. Rebuilding a projection by identity (jasperfx#1321, JasperFx/jasperfx#1569) is not ported to Fisher for
 now, from streams or from tags (jasperfx#1570): `SupportsRebuildByIdentity` and `SupportsRebuildByIdentityFromTags` stay
 false, and the new `RebuildByIdentityCompliance` and `RebuildByIdentityFromTagCompliance` suites are excused in
 `compliance_suite_inventory`. 3.43.2's two marten#6515 write-cache facts pass as they are
-(`AggregateWriteCacheCompliance` 144 → 146), and are the whole of the growth.
+(`AggregateWriteCacheCompliance` 144 → 146).
 
 ## 2026-12-28 night: JasperFx 3.43.1, a pending Store() stays queued through ProjectLatest (marten#6513)
 

@@ -125,6 +125,14 @@ public partial class DocumentStore : IEventStore
         => Options.Projections.AllAggregateTypes().Distinct().ToList();
 
     /// <summary>
+    ///     jasperfx#1575: the definition of every registered projection, inline and async, for
+    ///     <c>projections fingerprint</c>. The interface default reads the async shards alone, so it leaves the inline
+    ///     projections out. This reads types and assembly attributes only and never opens the database.
+    /// </summary>
+    IReadOnlyList<JasperFx.Events.Projections.Definitions.ProjectionDefinition> IEventStore.ProjectionDefinitions()
+        => Options.Projections.ProjectionDefinitions();
+
+    /// <summary>
     ///     Whether the daemon should persist agent status, pause reasons and failures onto
     ///     <c>fi_event_progression</c> — the store's own opt-in (fisher#395).
     /// </summary>
