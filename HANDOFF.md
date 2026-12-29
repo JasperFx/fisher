@@ -12,13 +12,30 @@ equivalent for and never will.
 [CLAUDE.md](CLAUDE.md) has the architecture and the SQLite traps. This document is the compliance
 scoreboard and the things that are true right now but not obvious from either.
 
-**6561 tests green on net10.0 and 6602 on net11.0** — 6415 (net10.0) / 6456 (net11.0) in `Fisher.Tests`, 90 in
-`Fisher.AspNetCore.Tests` and 56 in `Fisher.EntityFrameworkCore.Tests`. 3059 (3081 on net11.0) of
-them are shared cross-store compliance tests — 1940 (1945 on net11.0) event sourcing and 1119 (1136 on net11.0) document.
+**6581 tests green on net10.0 and 6622 on net11.0** — 6435 (net10.0) / 6476 (net11.0) in `Fisher.Tests`, 90 in
+`Fisher.AspNetCore.Tests` and 56 in `Fisher.EntityFrameworkCore.Tests`. 3077 (3099 on net11.0) of
+them are shared cross-store compliance tests — 1958 (1963 on net11.0) event sourcing and 1119 (1136 on net11.0) document.
 The 39 tests only net11.0 runs are the union facts of the shared suites (jasperfx#1529), what is left of
 `Fisher.Tests.Unions` (with `union_case_shape_rules`, Q12) and the union-typed events docs sample (`union_event_samples`): C# 15 union types compile there
 alone.
-On JasperFx **3.43.0** / Weasel **10.6.2**, and the .NET 11 GA (11.0.0) Microsoft packages on net11.0.
+On JasperFx **3.43.1** / Weasel **10.6.2**, and the .NET 11 GA (11.0.0) Microsoft packages on net11.0.
+
+## 2026-12-28 night: JasperFx 3.43.1, a pending Store() stays queued through ProjectLatest (marten#6513)
+
+JasperFx 3.43.1 (from 3.43.0), Weasel stays 10.6.2, no compile break.
+
+**marten#6513: Fisher keeps a pending `Store()` of the tracked Inline document**, as Marten does. `ProjectLatest` used
+to let go of the document it folded onto with `session.Eject`, which also unqueued a pending `Store()` of it by
+reference. Marten's `EjectFoldedInstance` calls only `storage.Eject`, which takes the instance out of the identity map
+and leaves the unit of work and (in a dirty-tracked session) the change tracker alone. Fisher now does the same through
+`FisherSession.LetGoOfTrackedDocument`. The database outcome does not change: the change trackers are swept first and
+the inline projection's write lands after the `Store()`, so its changes are not committed. The new shared fact
+`a_pending_store_of_the_inline_document_does_not_survive_project_latest_and_the_commit` (3 rows on each of the six
+FetchLatest enrolments, inline cells only, so 6 pass and 12 skip) pins that, and
+`project_latest_folds_in_place.a_pending_store_of_the_tracked_inline_document_stays_queued` (identity and dirty-tracked,
+red before the change) pins the queued `Store()`. jasperfx#1564 changed a health-check fact only; nothing to do.
+Compliance grows by 18 (`FetchLatestCompliance` and its five siblings +3 each), `Fisher.Tests` by 20. **Gated on net11.0
+only**: the net10.0 halves are the net11.0 deltas.
 
 ## 2026-12-28 evening: JasperFx 3.43, ProjectLatest folds in place (marten#6507), jasperfx#1562
 
@@ -1962,10 +1979,10 @@ Three of the seven turned up a real defect or a wrong premise, which is the usef
 
 ## Where we are against the compliance suites
 
-`JasperFx.Events.ComplianceTests` 3.43.0 ships 133 suites; Fisher enrolls **132 of them, 3059 (3081 on net11.0) tests**, counting
+`JasperFx.Events.ComplianceTests` 3.43.1 ships 133 suites; Fisher enrolls **132 of them, 3077 (3099 on net11.0) tests**, counting
 the vector projection suite from `JasperFx.Events.ComplianceTests.DotNet` beside the two excused (`BackfillCompliance`,
 `ProjectionRolloutCompliance`).
-Fisher passes **3059 (3081 on net11.0) of them, across all
+Fisher passes **3077 (3099 on net11.0) of them, across all
 132 suites**. Every suite compiles; every one is also subclassed and running. The five that did not
 pass on the 2.65.0 pin were the upstream ones described at the top of this file, and 2.66.0 closed
 all five.
@@ -2135,9 +2152,9 @@ naming.
 **Green on all one hundred thirty-two is not the same as feature-complete.** The suites cover what is portable
 across stores; "Deliberate gaps" below is still the honest list of what Fisher does not do.
 
-### Green — 132 suites, 3059 (3081 on net11.0) tests
+### Green — 132 suites, 3077 (3099 on net11.0) tests
 
-Event sourcing — 100 suites, 1940 (1945 on net11.0) tests:
+Event sourcing — 100 suites, 1958 (1963 on net11.0) tests:
 
 | Suite | Tests |
 |---|---|
@@ -2169,7 +2186,7 @@ Event sourcing — 100 suites, 1940 (1945 on net11.0) tests:
 | `StrongTypedIdentityCompliance` | 23 |
 | `FetchForWritingCompliance` | 33 |
 | `StreamQueryPlanCompliance` | 13 |
-| `FetchLatestCompliance` | 59 |
+| `FetchLatestCompliance` | 62 |
 | `PendingEventAgeCompliance` | 12 |
 | `EventRangeCountCompliance` | 12 |
 | `ProjectionLagHealthCheckCompliance` | 16 |
@@ -2215,7 +2232,7 @@ Event sourcing — 100 suites, 1940 (1945 on net11.0) tests:
 | `DcbDateOnlyTagCompliance` | 6 |
 | `AggregationConventionCompliance` | 30 |
 | `AsyncFetchForWritingCompliance` | 41 |
-| `AsyncFetchLatestCompliance` | 68 |
+| `AsyncFetchLatestCompliance` | 71 |
 | `DaemonErrorHandlingCompliance` | 3 |
 | `DcbConjoinedTenancyCompliance` | 13 |
 | `DcbTagLifecycleCompliance` | 42 |
@@ -2226,18 +2243,18 @@ Event sourcing — 100 suites, 1940 (1945 on net11.0) tests:
 | `ExtendedProgressionCompliance` | 21 |
 | `HighWaterAdvanceCompliance` | 7 |
 | `LiveFetchForWritingCompliance` | 33 |
-| `LiveFetchLatestCompliance` | 59 |
+| `LiveFetchLatestCompliance` | 62 |
 | `MultiDatabaseDaemonCompliance` | 3 |
 | `MultiDatabaseTenancyCompliance` | 23 |
 | `ProjectionValidationCompliance` | 7 |
 | `ReadYourWritesCompliance` | 9 |
 | `StreamIdentityGuardCompliance` | 18 |
 | `StringKeyedAsyncFetchForWritingCompliance` | 41 |
-| `StringKeyedAsyncFetchLatestCompliance` | 68 |
+| `StringKeyedAsyncFetchLatestCompliance` | 71 |
 | `StringKeyedFetchForWritingCompliance` | 33 |
-| `StringKeyedFetchLatestCompliance` | 59 |
+| `StringKeyedFetchLatestCompliance` | 62 |
 | `StringKeyedLiveFetchForWritingCompliance` | 33 |
-| `StringKeyedLiveFetchLatestCompliance` | 59 |
+| `StringKeyedLiveFetchLatestCompliance` | 62 |
 | `TenantPartitionedEventsCompliance` | 11 |
 | `TransientBatchBuildCompliance` | 9 |
 | `VectorProjectionCompliance` | 10 |
