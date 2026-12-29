@@ -26,7 +26,10 @@ public class compliance_suite_inventory
             + "Marten (marten#6421) and Polecat (polecat#1285) do. SupportsProjectionRollouts stays false until then",
         [typeof(RebuildByIdentityCompliance<,,>)] =
             "New in JasperFx 3.44.0 (jasperfx#1321, JasperFx/jasperfx#1569): rebuilding a projection by identity is not "
-            + "ported to Fisher for now. SupportsRebuildByIdentity stays false until it is"
+            + "ported to Fisher for now. SupportsRebuildByIdentity stays false until it is",
+        [typeof(RebuildByIdentityFromTagCompliance<,,>)] =
+            "New in JasperFx 3.44.0 (jasperfx#1570, JasperFx/jasperfx#1569): rebuilding a projection by identity is not "
+            + "ported to Fisher for now, from tag values either. SupportsRebuildByIdentityFromTags stays false until it is"
     };
 
     [Fact]

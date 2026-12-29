@@ -10,12 +10,13 @@ namespace Fisher.Tests.Compliance;
  * these tests cannot drift between the products.
  *
  * Suites were added one at a time as Fisher grew into them, and one hundred thirty-two are enrolled from
- * JasperFx.Events.ComplianceTests 3.44.0-alpha.1 and its JasperFx.Events.ComplianceTests.DotNet companion: 131 of the 134
+ * JasperFx.Events.ComplianceTests 3.44.0-alpha.2 and its JasperFx.Events.ComplianceTests.DotNet companion: 131 of the 135
  * concrete suites the first ships, and the companion's vector projection suite (its ASP.NET Core and EF Core suites
- * are enrolled in Fisher.AspNetCore.Tests and Fisher.EntityFrameworkCore.Tests). The three left out are excused in
+ * are enrolled in Fisher.AspNetCore.Tests and Fisher.EntityFrameworkCore.Tests). The four left out are excused in
  * compliance_suite_inventory: BackfillCompliance (3.7.0) until the backfill half of fisher#643,
- * ProjectionRolloutCompliance (3.40.0) until projection rollouts, fisher#816, and RebuildByIdentityCompliance (3.44.0),
- * whose feature (jasperfx#1321) is not ported to Fisher for now.
+ * ProjectionRolloutCompliance (3.40.0) until projection rollouts, fisher#816, and RebuildByIdentityCompliance and
+ * RebuildByIdentityFromTagCompliance (3.44.0), whose feature (jasperfx#1321, jasperfx#1570) is not ported to Fisher for
+ * now.
  *
  * fisher#790 (JasperFx 3.35/3.36) added the forty-three at the end of this file. JasperFx 3.39 (fisher#814) added no
  * suite, only facts behind new capability flags, which FisherComplianceFixture.Jfx339.cs and

@@ -451,21 +451,21 @@
         <!-- JasperFx 3.43.1 (from 3.43.0): marten#6513 (a pending Store() of the inline document stays queued through
              ProjectLatest, but the inline write at the commit lands after it; Fisher now keeps the queued Store() as
              Marten does) and jasperfx#1564 (the parked-identities health fact waits for the cap to be recorded). -->
-        <PackageVersion Include="JasperFx" Version="3.44.0-alpha.1" />
-        <PackageVersion Include="JasperFx.Events" Version="3.44.0-alpha.1" />
+        <PackageVersion Include="JasperFx" Version="3.44.0-alpha.2" />
+        <PackageVersion Include="JasperFx.Events" Version="3.44.0-alpha.2" />
         <!-- The shared cross-store event sourcing compliance suites. Source-only package: the
              suites compile inside Fisher.Tests so JasperFx's aggregate source generator binds
              Fisher's own session types. See src/Fisher.Tests/Compliance. -->
-        <PackageVersion Include="JasperFx.Events.ComplianceTests" Version="3.44.0-alpha.1" />
+        <PackageVersion Include="JasperFx.Events.ComplianceTests" Version="3.44.0-alpha.2" />
         <!-- jasperfx#1475 (fisher#790): the shared suites for the .NET integrations (ASP.NET Core streaming results,
              EF Core projections, the vector projection). Source-only like the package above. -->
-        <PackageVersion Include="JasperFx.Events.ComplianceTests.DotNet" Version="3.44.0-alpha.1" />
-        <PackageVersion Include="JasperFx.Events.SourceGenerator" Version="3.44.0-alpha.1" />
+        <PackageVersion Include="JasperFx.Events.ComplianceTests.DotNet" Version="3.44.0-alpha.2" />
+        <PackageVersion Include="JasperFx.Events.SourceGenerator" Version="3.44.0-alpha.2" />
         <!-- fisher#815: the shared ETag, conditional-response and cursor-page helpers Fisher.AspNetCore forwards to. -->
-        <PackageVersion Include="JasperFx.Events.AspNetCore" Version="3.44.0-alpha.1" />
+        <PackageVersion Include="JasperFx.Events.AspNetCore" Version="3.44.0-alpha.2" />
         <!-- Fisher.Tests only: the Microsoft.Extensions.AI adapter to IEmbeddingProvider, so the
              vector projection page's provider-wiring sample compiles. Fisher itself never takes it. -->
-        <PackageVersion Include="JasperFx.Events.MicrosoftExtensionsAI" Version="3.44.0-alpha.1" />
+        <PackageVersion Include="JasperFx.Events.MicrosoftExtensionsAI" Version="3.44.0-alpha.2" />
 
         <!-- Weasel 9.46.0 (from 9.42.0, spanning 9.43.0, 9.44.0, 9.45.0 and 9.45.1). JasperFx floor
              2.90.2, which Fisher already pins. Reaching Fisher:

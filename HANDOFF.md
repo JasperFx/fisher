@@ -18,13 +18,14 @@ them are shared cross-store compliance tests — 1960 (1965 on net11.0) event so
 The 39 tests only net11.0 runs are the union facts of the shared suites (jasperfx#1529), what is left of
 `Fisher.Tests.Unions` (with `union_case_shape_rules`, Q12) and the union-typed events docs sample (`union_event_samples`): C# 15 union types compile there
 alone.
-On JasperFx **3.44.0-alpha.1** / Weasel **10.6.2**, and the .NET 11 GA (11.0.0) Microsoft packages on net11.0.
+On JasperFx **3.44.0-alpha.2** / Weasel **10.6.2**, and the .NET 11 GA (11.0.0) Microsoft packages on net11.0.
 
-## 2026-12-29: JasperFx 3.44.0-alpha.1, pins only
+## 2026-12-29: JasperFx 3.44.0-alpha.2, pins only
 
-JasperFx 3.44.0-alpha.1 (from 3.43.1, so 3.43.2 comes with it), Weasel stays 10.6.2, no compile break and no change to
+JasperFx 3.44.0-alpha.2 (from 3.43.1, so 3.43.2 comes with it), Weasel stays 10.6.2, no compile break and no change to
 Fisher itself. Rebuilding a projection by identity (jasperfx#1321, JasperFx/jasperfx#1569) is not ported to Fisher for
-now: `SupportsRebuildByIdentity` stays false and the new `RebuildByIdentityCompliance` suite is excused in
+now, from streams or from tags (jasperfx#1570): `SupportsRebuildByIdentity` and `SupportsRebuildByIdentityFromTags` stay
+false, and the new `RebuildByIdentityCompliance` and `RebuildByIdentityFromTagCompliance` suites are excused in
 `compliance_suite_inventory`. 3.43.2's two marten#6515 write-cache facts pass as they are
 (`AggregateWriteCacheCompliance` 144 → 146), and are the whole of the growth.
 
@@ -1987,9 +1988,9 @@ Three of the seven turned up a real defect or a wrong premise, which is the usef
 
 ## Where we are against the compliance suites
 
-`JasperFx.Events.ComplianceTests` 3.44.0-alpha.1 ships 134 suites; Fisher enrolls **132 of them, 3079 (3101 on net11.0) tests**, counting
-the vector projection suite from `JasperFx.Events.ComplianceTests.DotNet` beside the three excused (`BackfillCompliance`,
-`ProjectionRolloutCompliance`, `RebuildByIdentityCompliance`).
+`JasperFx.Events.ComplianceTests` 3.44.0-alpha.2 ships 135 suites; Fisher enrolls **132 of them, 3079 (3101 on net11.0) tests**, counting
+the vector projection suite from `JasperFx.Events.ComplianceTests.DotNet` beside the four excused (`BackfillCompliance`,
+`ProjectionRolloutCompliance`, `RebuildByIdentityCompliance`, `RebuildByIdentityFromTagCompliance`).
 Fisher passes **3079 (3101 on net11.0) of them, across all
 132 suites**. Every suite compiles; every one is also subclassed and running. The five that did not
 pass on the 2.65.0 pin were the upstream ones described at the top of this file, and 2.66.0 closed
